@@ -1,0 +1,31 @@
+import { NextRequest } from "next/server";
+import mongoose from "mongoose";
+import { connectDB } from "@/server/db/connection";
+import { PrimaryOrder } from "@/server/models/primary-order";
+import { Site } from "@/server/models/site";
+import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+
+/** One purchase order with everything the printable PO document needs. */
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await connectDB();
+  const user = await getAuthenticatedUser();
+  if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+  if (!user.permissions.includes("purchase_order.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
+
+  const order = await PrimaryOrder.findById(id)
+    .populate("vendor", "vendorName contactPerson phone email address city state pincode gst paymentTerms")
+    .populate("project", "projectId name location")
+    .populate("createdBy", "name")
+    .lean<Record<string, unknown> & { project?: { _id: unknown } | null }>();
+  if (!order) return errorResponse("Order not found", "NOT_FOUND", 404);
+
+  const site = order.project
+    ? await Site.findOne({ project: order.project._id, isDeleted: { $ne: true } })
+        .select("name address city state pincode contactPerson contactNumber")
+        .lean()
+    : null;
+
+  return successResponse({ ...order, site });
+}

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
-import { Bell, CheckCircle2, Truck } from "lucide-react";
+import Link from "next/link";
+import { Bell, CheckCircle2, FileText, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Meter } from "@/components/ui/status-badge";
@@ -156,9 +157,14 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
                     <Meter pct={pct} tone={tone} />
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <span className="text-[11px] text-ink-400">Expected {shortDate(o.expectedDate)}</span>
-                      <Button size="sm" variant="secondary" onClick={() => setConfirmOrder(o)}>
-                        <Truck className="h-3.5 w-3.5" /> Delivered
-                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        <Link href={`/procurement/${o._id}`} className="btn-ghost !px-2.5 !py-1 !text-[12px] justify-center">
+                          <FileText className="h-3.5 w-3.5" /> View PO
+                        </Link>
+                        <Button size="sm" variant="secondary" onClick={() => setConfirmOrder(o)}>
+                          <Truck className="h-3.5 w-3.5" /> Delivered
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 );

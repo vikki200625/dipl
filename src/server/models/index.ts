@@ -24,4 +24,5 @@ export { Material, type IMaterial } from "./material";
 export { InventoryLog, type IInventoryLog } from "./inventory-log";
 export { ProjectMaterial, type IProjectMaterial } from "./project-material";
 export { ProjectSiteLog, type IProjectSiteLog } from "./project-site-log";
+export { Challan, type IChallan } from "./challan";
 export { PrimaryOrder, type IPrimaryOrder, PRIMARY_ORDER_DESTINATIONS } from "./primary-order";

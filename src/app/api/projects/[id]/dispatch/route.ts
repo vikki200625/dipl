@@ -47,7 +47,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!requestOnly && quantity > available) {
     return errorResponse(`Only ${available} ${material.unit} available in inventory to dispatch`, "INSUFFICIENT_STOCK", 400);
   }
-  const rate = log?.purchasePrice ?? 0;
+  // Complimentary (free) material never carries a rate; otherwise a cost typed by the user wins over the stock price.
+  const complimentary = body.complimentary === true;
+  const typedRate = body.rate === undefined || body.rate === null || body.rate === "" ? NaN : Number(body.rate);
+  const rate = complimentary ? 0 : typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
 
   try {
     const entry = await ProjectSiteLog.create({
@@ -60,6 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       value: quantity * rate,
       date: new Date(),
       deliveryStatus: requestOnly ? "requested" : "in_transit",
+      complimentary,
       note: body.note,
       createdBy: user.id,
     });

@@ -26,6 +26,8 @@ import {
   Route,
   PackageOpen,
   Send,
+  FilePlus,
+  FileText,
   type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "./permissions";
@@ -51,6 +53,7 @@ export const navigation: NavGroup[] = [
       { label: "Site tracking", href: "/site-tracking", icon: MapPinCheck, permission: "site.visit" },
       { label: "Tasks", href: "/tasks", icon: ListTodo, permission: "task.view" },
       { label: "Service requests", href: "/service", icon: Wrench, permission: "service.view" },
+      { label: "Add PO", href: "/procurement/new", icon: FilePlus, permission: "purchase_order.create" },
       { label: "Invoice capture", href: "/invoices", icon: ScanLine, permission: "goods_receipt.view" },
     ],
   },
@@ -71,6 +74,7 @@ export const navigation: NavGroup[] = [
       { label: "Stock ledger", href: "/inventory/stock-movements", icon: ArrowLeftRight, permission: "inventory.view" },
       { label: "Dispatched", href: "/dispatches", icon: Send, permission: "inventory.view" },
       { label: "SKU master", href: "/inventory/products", icon: Boxes, permission: "product.view" },
+      { label: "Challans", href: "/challans", icon: FileText, permission: "inventory.view" },
       { label: "Bundles", href: "/bundles", icon: PackageOpen, permission: "inventory.view" },
       { label: "Categories", href: "/inventory/categories", icon: Tags, permission: "product.view" },
       { label: "Warehouses", href: "/inventory/warehouses", icon: Warehouse, permission: "warehouse.view" },

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 320" width="220" height="320">
+  <!-- wall pipe -->
+  <path d="M120 40 H160 V60 H180 V74 H160 V260 H182 V290 H150 V90 H120 Z" fill="#fbd9c8"/>
+  <rect x="164" y="52" width="14" height="26" fill="#fbd9c8"/>
+  <!-- reel side bars -->
+  <rect x="18" y="14" width="18" height="136" rx="9" fill="#e11d2e"/>
+  <rect x="104" y="14" width="18" height="136" rx="9" fill="#e11d2e"/>
+  <!-- hose coils -->
+  <rect x="38" y="22" width="14" height="120" rx="7" fill="#161616"/>
+  <rect x="54" y="22" width="14" height="120" rx="7" fill="#161616"/>
+  <rect x="70" y="22" width="14" height="120" rx="7" fill="#161616"/>
+  <rect x="86" y="22" width="14" height="120" rx="7" fill="#161616"/>
+  <!-- label band -->
+  <rect x="10" y="62" width="120" height="44" fill="#161616"/>
+  <text x="70" y="97" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="34" fill="#e11d2e" stroke="#ffffff" stroke-width="1.2">DIPL</text>
+  <!-- hose + nozzle -->
+  <rect x="64" y="106" width="12" height="46" fill="#161616"/>
+  <path d="M60 152 H80 L74 196 H66 Z" fill="#161616"/>
+  <!-- water drops -->
+  <path d="M70 212 q-8 14 0 20 q8 -6 0 -20z" fill="#1d9bd8"/>
+  <path d="M62 242 q-4 8 0 12 q4 -4 0 -12z" fill="#1d9bd8"/>
+</svg>

@@ -1,0 +1,87 @@
+import { connectDB } from "@/server/db/connection";
+import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { InventoryLog } from "@/server/models/inventory-log";
+import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+
+interface Group {
+  _id: { project: unknown; material: unknown };
+  project: { _id: unknown; projectId: string; name: string };
+  material: { _id: unknown; productId: string; name: string; unit: string; size?: string };
+  requested: number;
+  inTransit: number;
+  delivered: number;
+  complimentary: boolean;
+  rate: number;
+  requests: { id: unknown; day: string; quantity: number }[];
+}
+
+/**
+ * Every project with the materials requested for it and how far each has got
+ * (requested → in transit → delivered), next to what inventory can still send.
+ */
+export async function GET() {
+  await connectDB();
+  const user = await getAuthenticatedUser();
+  if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+  if (!user.permissions.includes("inventory.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+
+  const groups = await ProjectSiteLog.aggregate<Group>([
+    { $match: { type: "dispatch", project: { $ne: null } } },
+    {
+      $group: {
+        _id: { project: "$project", material: "$material" },
+        requested: { $sum: { $cond: [{ $eq: ["$deliveryStatus", "requested"] }, "$quantity", 0] } },
+        inTransit: { $sum: { $cond: [{ $eq: ["$deliveryStatus", "in_transit"] }, "$quantity", 0] } },
+        delivered: { $sum: { $cond: [{ $eq: ["$deliveryStatus", "delivered"] }, "$quantity", 0] } },
+        complimentary: { $max: { $cond: ["$complimentary", 1, 0] } },
+        rate: { $last: "$rate" },
+        requests: {
+          $push: {
+            $cond: [
+              { $eq: ["$deliveryStatus", "requested"] },
+              { id: "$_id", day: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, quantity: "$quantity" },
+              "$$REMOVE",
+            ],
+          },
+        },
+      },
+    },
+    { $lookup: { from: "projects", localField: "_id.project", foreignField: "_id", as: "project" } },
+    { $unwind: "$project" },
+    { $match: { "project.isDeleted": { $ne: true } } },
+    { $lookup: { from: "materials", localField: "_id.material", foreignField: "_id", as: "material" } },
+    { $unwind: "$material" },
+    { $addFields: { complimentary: { $eq: ["$complimentary", 1] } } },
+  ]);
+
+  const logs = await InventoryLog.find({ material: { $in: groups.map((g) => g.material._id) } })
+    .select("material quantityToDispatch")
+    .lean<{ material: unknown; quantityToDispatch: number }[]>();
+  const available = new Map(logs.map((l) => [String(l.material), l.quantityToDispatch]));
+
+  const projects = new Map<string, { project: Group["project"]; materials: unknown[]; pending: number }>();
+  for (const g of groups) {
+    const key = String(g.project._id);
+    const entry = projects.get(key) ?? { project: g.project, materials: [], pending: 0 };
+    entry.pending += g.requested;
+    entry.materials.push({
+      materialId: String(g.material._id),
+      productId: g.material.productId,
+      name: g.material.name,
+      size: g.material.size,
+      unit: g.material.unit,
+      requested: g.requested,
+      inTransit: g.inTransit,
+      delivered: g.delivered,
+      complimentary: g.complimentary,
+      rate: g.rate,
+      available: available.get(String(g.material._id)) ?? 0,
+      requests: g.requests.map((r) => ({ id: String(r.id), day: r.day, quantity: r.quantity })),
+    });
+    projects.set(key, entry);
+  }
+
+  return successResponse(
+    [...projects.values()].sort((a, b) => b.pending - a.pending || a.project.name.localeCompare(b.project.name))
+  );
+}

@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
-import { FolderKanban, List, Plus, Search, Send, ShoppingCart } from "lucide-react";
+import { FileText, FolderKanban, List, Plus, Search, Send, ShoppingCart } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -11,7 +12,7 @@ import { Modal } from "@/components/ui/modal";
 import { Chip } from "@/components/ui/status-badge";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
-import { apiFetch, apiPatch } from "@/hooks/use-api";
+import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
 import { inr, qty, shortDate } from "@/lib/format";
 
 interface Dispatch {
@@ -44,6 +45,9 @@ export default function DispatchesPage() {
   const [loading, setLoading] = useState(true);
   const [dispatching, setDispatching] = useState(false);
   const [sending, setSending] = useState(false);
+  const [challanBusy, setChallanBusy] = useState(false);
+  const [challanError, setChallanError] = useState("");
+  const router = useRouter();
 
   function load() {
     apiFetch("/api/dispatches?limit=100&sort=-date").then((j) => {
@@ -59,6 +63,16 @@ export default function DispatchesPage() {
     }
     setSending(false);
     load();
+  }
+
+  // Opens the challan for this project and day, generating it on first use.
+  async function openChallan(projectId: string, date: string) {
+    setChallanBusy(true);
+    setChallanError("");
+    const res = await apiPost("/api/challans", { project: projectId, date });
+    setChallanBusy(false);
+    if (res.success === false) return setChallanError(res.error?.message ?? "Could not open the challan.");
+    router.push(`/challans/${res.data._id}`);
   }
 
   useEffect(() => {
@@ -255,8 +269,21 @@ export default function DispatchesPage() {
               ) : (
                 <span />
               )}
-              {selectedDay.project && <MaterialArrivedButton projectId={selectedDay.project._id} onArrived={load} />}
+              <div className="flex items-center gap-2">
+                {selectedDay.project && selectedDay.rows.some((r) => r.deliveryStatus === "in_transit" || r.deliveryStatus === "delivered") && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={challanBusy}
+                    onClick={() => openChallan(selectedDay.project!._id, selectedDay.key)}
+                  >
+                    <FileText className="h-3.5 w-3.5" /> {challanBusy ? "Opening…" : "Challan"}
+                  </Button>
+                )}
+                {selectedDay.project && <MaterialArrivedButton projectId={selectedDay.project._id} onArrived={load} />}
+              </div>
             </div>
+            {challanError && <p className="text-[12.5px] text-neg">{challanError}</p>}
             <div className="border border-paper-200 overflow-x-auto">
               <table className="w-full min-w-[520px]">
                 <thead>

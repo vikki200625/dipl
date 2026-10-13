@@ -14,6 +14,8 @@ import { GlobalSearch } from "./global-search";
 function isActive(pathname: string, href: string) {
   if (href === "/app") return pathname === "/app";
   if (href === "/inventory") return pathname === "/inventory";
+  // "Add PO" lives under /procurement, so the Procurement entry must not also light up on it.
+  if (href === "/procurement") return pathname === href || (pathname.startsWith(href + "/") && pathname !== "/procurement/new");
   return pathname === href || pathname.startsWith(href + "/");
 }
 

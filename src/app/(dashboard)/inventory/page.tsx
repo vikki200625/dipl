@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { FolderKanban, Search } from "lucide-react";
+import { ProjectMaterialsModal } from "@/components/inventory/project-materials-modal";
 import { clsx } from "clsx";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -11,6 +12,7 @@ import { useFetch, apiFetch } from "@/hooks/use-api";
 import { inr, inrShort, qty } from "@/lib/format";
 import { IncomingOrdersBell } from "@/components/inventory/incoming-orders-bell";
 import { LowStockAlertBell } from "@/components/inventory/low-stock-alert-bell";
+import { useRouter } from "next/navigation";
 
 /* ── types ── */
 interface StockRow {
@@ -54,6 +56,8 @@ export default function InventoryStockPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [sheet, setSheet] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const router = useRouter();
+  const [projectsOpen, setProjectsOpen] = useState(false);
 
   const extra = useMemo(() => {
     const p: Record<string, string> = { sort: "-totalValue", limit: "50" };
@@ -136,7 +140,10 @@ export default function InventoryStockPage() {
         description="Every stock line valued at its purchase rate — one row per material."
         actions={
           <div className="flex items-center gap-2">
-            <LowStockAlertBell />
+            <button type="button" onClick={() => setProjectsOpen(true)} className="btn-ghost">
+            <FolderKanban className="h-4 w-4" /> Project materials
+          </button>
+          <LowStockAlertBell />
             <IncomingOrdersBell
               onDelivered={() => {
                 refetch();
@@ -214,7 +221,17 @@ export default function InventoryStockPage() {
         data={data}
         loading={loading}
         emptyMessage="No stock lines match."
+        onRowClick={(r) => router.push(`/inventory/stock/${r._id}`)}
         pagination={{ page, pages, total, onPageChange: setPage }}
+      />
+
+      <ProjectMaterialsModal
+        open={projectsOpen}
+        onClose={() => setProjectsOpen(false)}
+        onChanged={() => {
+          refetch();
+          loadSummary();
+        }}
       />
     </div>
   );

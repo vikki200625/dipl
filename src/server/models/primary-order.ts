@@ -23,6 +23,9 @@ export interface IPrimaryOrder extends Document {
   vendor: mongoose.Types.ObjectId;    // ref → Vendor
   lines: IPrimaryOrderLine[];
   totalAmount: number;
+  freight?: number;                   // extra charge added before GST
+  gstPercent?: number;                // total GST rate, split equally into SGST + CGST on the PO document
+  paymentTerms?: string;
   expectedDate: Date;
   destination: PrimaryOrderDestination;
   project?: mongoose.Types.ObjectId;  // required when destination === "project"
@@ -54,6 +57,9 @@ const PrimaryOrderSchema = new Schema<IPrimaryOrder>(
     vendor: { type: Schema.Types.ObjectId, ref: "Vendor", required: true },
     lines: { type: [PrimaryOrderLineSchema], validate: (v: unknown[]) => v.length > 0 },
     totalAmount: { type: Number, default: 0 },
+    freight: { type: Number, default: 0, min: 0 },
+    gstPercent: { type: Number, default: 18, min: 0, max: 28 },
+    paymentTerms: { type: String, trim: true },
     expectedDate: { type: Date, required: true },
     destination: { type: String, enum: PRIMARY_ORDER_DESTINATIONS, required: true, default: "inventory" },
     project: { type: Schema.Types.ObjectId, ref: "Project" },

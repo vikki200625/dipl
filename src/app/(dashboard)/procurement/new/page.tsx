@@ -22,6 +22,7 @@ import {
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
+import { VendorModal } from "@/components/procurement/vendor-modal";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inr, qty } from "@/lib/format";
 
@@ -142,6 +143,7 @@ function NewPrimaryOrderForm() {
   const [vendorId, setVendorId] = useState("");
   const vendor = vendors.find((v) => v._id === vendorId);
   const [vendorSearch, setVendorSearch] = useState("");
+  const [vendorModalOpen, setVendorModalOpen] = useState(false);
   const [vendorHighlighted, setVendorHighlighted] = useState(0);
   const vendorBoxRef = useRef<HTMLDivElement>(null);
 
@@ -168,6 +170,9 @@ function NewPrimaryOrderForm() {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState(() => searchParams.get("project") ?? "");
   const [notes, setNotes] = useState("");
+  const [freight, setFreight] = useState("");
+  const [gstPercent, setGstPercent] = useState("18");
+  const [paymentTerms, setPaymentTerms] = useState("");
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -345,6 +350,9 @@ function NewPrimaryOrderForm() {
       destination,
       project: destination === "project" ? projectId : undefined,
       notes,
+      freight,
+      gstPercent,
+      paymentTerms,
     });
     setSaving(false);
 
@@ -352,7 +360,8 @@ function NewPrimaryOrderForm() {
       setError(res.error?.message ?? "Could not place the order.");
       return;
     }
-    router.push("/procurement");
+    // Show the order that was just placed.
+    router.push(res.data?._id ? `/procurement/${res.data._id}` : "/procurement");
   }
 
   return (
@@ -380,12 +389,30 @@ function NewPrimaryOrderForm() {
         </div>
       )}
 
+      <VendorModal
+        open={vendorModalOpen}
+        onClose={() => setVendorModalOpen(false)}
+        onCreated={(v) => {
+          setVendors((list) => [...list, v].sort((a, b) => a.vendorName.localeCompare(b.vendorName)));
+          setVendorId(v._id);
+        }}
+      />
+
       {/* ── 1. Vendor ── */}
       <section className="card-pad space-y-4">
         <StepHeader step={1} title="Vendor" description="Select who this order is placed with." done={vendorDone} />
         <div className="relative" ref={vendorBoxRef}>
-          <div className="label mb-1.5">
-            Vendor <span className="text-neg">*</span>
+          <div className="mb-1.5 flex items-center justify-between">
+            <div className="label">
+              Vendor <span className="text-neg">*</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setVendorModalOpen(true)}
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-600 hover:text-ink-900"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add new vendor
+            </button>
           </div>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
@@ -765,6 +792,12 @@ function NewPrimaryOrderForm() {
             ))}
           </FormSelect>
         )}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <FormInput label="Freight (₹)" type="number" min="0" value={freight} onChange={(e) => setFreight(e.target.value)} />
+          <FormInput label="GST %" type="number" min="0" max="28" value={gstPercent} onChange={(e) => setGstPercent(e.target.value)} />
+          <FormInput label="Payment terms" value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} />
+        </div>
 
         <FormTextarea label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </section>

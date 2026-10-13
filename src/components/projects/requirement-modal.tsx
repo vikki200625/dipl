@@ -36,6 +36,17 @@ interface Line {
   unit: string;
   quantity: string;
   rate: string;
+  /** extra material outside the expected list, supplied free of charge — its rate is not stored */
+  complimentary?: boolean;
+}
+
+interface CatalogHit {
+  _id: string;
+  productId: string;
+  name: string;
+  unit: string;
+  size?: string;
+  available: number;
 }
 
 /**
@@ -66,6 +77,26 @@ export function RequirementModal({
   const [submitting, setSubmitting] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
+  /* additional (complimentary) materials — searched across the whole catalogue */
+  const [extraOpen, setExtraOpen] = useState(false);
+  const [extraSearch, setExtraSearch] = useState("");
+  const [extraHits, setExtraHits] = useState<CatalogHit[]>([]);
+
+  useEffect(() => {
+    const term = extraSearch.trim();
+    if (!extraOpen || term.length < 2) return;
+    let live = true;
+    const t = setTimeout(() => {
+      apiFetch(`/api/materials?limit=15&search=${encodeURIComponent(term)}`).then((j) => {
+        if (live && j.success) setExtraHits(j.data);
+      });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [extraSearch, extraOpen]);
+
   useEffect(() => {
     if (!open) return;
     apiFetch("/api/materials?limit=500").then(
@@ -88,6 +119,9 @@ export function RequirementModal({
     setOpenedWith(open);
     if (open) {
       setLines([]);
+      setExtraOpen(false);
+      setExtraSearch("");
+      setExtraHits([]);
       setSearch("");
       setError("");
       setDropdownOpen(false);
@@ -113,6 +147,17 @@ export function RequirementModal({
     setHighlighted(0);
     setError("");
     // stays open so the next material can be picked straight away
+  }
+
+  function addComplimentary(m: CatalogHit) {
+    setLines((prev) =>
+      prev.some((l) => l.productId === m._id)
+        ? prev
+        : [...prev, { productId: m._id, sku: m.productId, name: m.name, unit: m.unit, quantity: "1", rate: "0", complimentary: true }]
+    );
+    setExtraSearch("");
+    setExtraHits([]);
+    setError("");
   }
 
   function updateLine(i: number, patch: Partial<Line>) {
@@ -160,6 +205,8 @@ export function RequirementModal({
         material: l.productId,
         quantity: Number(l.quantity),
         requestOnly: true,
+        // complimentary lines carry no cost at all; the others keep the cost typed here
+        ...(l.complimentary ? { complimentary: true } : { rate: l.rate }),
       });
       if (res.success === false) {
         setSubmitting(false);
@@ -174,16 +221,18 @@ export function RequirementModal({
   return (
     <Modal open={open} onClose={onClose} title="Add material requirement" maxWidth="max-w-3xl">
       <p className="text-[12.5px] text-ink-500 mb-4">
-        Only materials already in this project&apos;s Expected Materials can be requested here.
+        Pick from this project&apos;s Expected Materials and set the cost. Anything else goes in as an additional
+        material — supplied free, so no rate is stored for it.
       </p>
 
-      {materials.length === 0 ? (
-        <p className="text-[13px] text-ink-400">
-          No expected materials yet — add some from &ldquo;Expected materials&rdquo; first.
-        </p>
-      ) : (
+      {(
         <div className="space-y-4">
-          <div className="relative" ref={boxRef}>
+          {materials.length === 0 && (
+            <p className="text-[13px] text-ink-400">
+              No expected materials yet — add some from &ldquo;Expected materials&rdquo;, or add additional materials below.
+            </p>
+          )}
+          {materials.length > 0 && <div className="relative" ref={boxRef}>
             <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
             <input
               type="text"
@@ -251,11 +300,60 @@ export function RequirementModal({
                 No expected materials match “{search.trim()}”.
               </div>
             )}
+          </div>}
+
+          {/* Additional materials: any catalogue item, supplied free of charge */}
+          <div className="border border-paper-200 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[13px] font-medium text-ink-900">Additional materials</div>
+                <p className="text-[11.5px] text-ink-500">Complimentary — added without a rate, so no cost is booked.</p>
+              </div>
+              <button type="button" onClick={() => setExtraOpen((o) => !o)} className="btn-ghost !px-2.5 !py-1 !text-[12px]">
+                {extraOpen ? "Hide" : "Add additional material"}
+              </button>
+            </div>
+            {extraOpen && (
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Search the whole catalogue by name or code…"
+                  value={extraSearch}
+                  onChange={(e) => setExtraSearch(e.target.value)}
+                  className="field !pl-8"
+                />
+                {extraSearch.trim().length >= 2 && extraHits.length > 0 && (
+                  <div className="absolute z-10 mt-1 w-full max-h-56 overflow-y-auto card divide-y divide-paper-200 shadow-lg">
+                    {extraHits
+                      .filter((h) => !lines.some((l) => l.productId === h._id))
+                      .map((h) => (
+                        <button
+                          key={h._id}
+                          type="button"
+                          onClick={() => addComplimentary(h)}
+                          className="w-full text-left px-3 py-2 flex items-center justify-between gap-3 hover:bg-paper-100"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-ink-900 truncate">{h.name}</div>
+                            <div className="text-[11.5px] text-ink-400 font-mono">
+                              {h.productId}
+                              {h.size && ` · ${h.size}`}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 text-[12px] tnum text-ink-700">{qty(h.available, h.unit)} in stock</div>
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {lines.length === 0 ? (
             <p className="text-[12.5px] text-ink-400 text-center py-4 border border-dashed border-paper-300">
-              Search above and add materials to this requirement.
+              Add materials to this requirement.
             </p>
           ) : (
             <div className="border border-paper-200 overflow-x-auto">
@@ -287,7 +385,10 @@ export function RequirementModal({
                             />
                           )}
                           <div>
-                            <div className="text-[12.5px] text-ink-900">{l.name}</div>
+                            <div className="text-[12.5px] text-ink-900">
+                              {l.name}
+                              {l.complimentary && <span className="ml-1.5 chip bg-paper-200 text-ink-600">Complimentary</span>}
+                            </div>
                             <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
                             {specs && <div className="text-[11px] text-ink-400">{specs}</div>}
                           </div>
@@ -310,14 +411,18 @@ export function RequirementModal({
                         />
                       </td>
                       <td className="px-2 py-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={l.rate}
-                          onChange={(e) => updateLine(i, { rate: e.target.value })}
-                          className="field !py-1.5 !text-[12.5px] text-right"
-                        />
+                        {l.complimentary ? (
+                          <div className="text-right text-[12px] text-ink-400">Free</div>
+                        ) : (
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={l.rate}
+                            onChange={(e) => updateLine(i, { rate: e.target.value })}
+                            className="field !py-1.5 !text-[12.5px] text-right"
+                          />
+                        )}
                       </td>
                       <td className="px-2 py-1.5 text-right tnum text-[12.5px] font-medium">
                         {inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))}

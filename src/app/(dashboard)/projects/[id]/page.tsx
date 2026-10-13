@@ -19,6 +19,7 @@ import { inr, inrShort, qty, shortDate } from "@/lib/format";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 import { ProjectFormModal, type ProjectInput } from "../project-form";
 import { RequirementModal, type RequirementMaterial } from "@/components/projects/requirement-modal";
+import { ProjectPurchaseOrders } from "@/components/projects/project-purchase-orders";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
 import { DownloadReportButton } from "@/components/projects/download-report-button";
 
@@ -530,6 +531,8 @@ export default function ProjectDetailPage() {
           </div>
         )}
       </section>
+
+      <ProjectPurchaseOrders projectId={id} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section>

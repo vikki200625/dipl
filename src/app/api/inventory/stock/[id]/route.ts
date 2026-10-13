@@ -1,0 +1,245 @@
+import { NextRequest } from "next/server";
+import mongoose from "mongoose";
+import { connectDB } from "@/server/db/connection";
+import { InventoryLog } from "@/server/models/inventory-log";
+import { Material } from "@/server/models/material";
+import { PrimaryOrder } from "@/server/models/primary-order";
+import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { Product } from "@/server/models/product";
+import { Vendor } from "@/server/models/vendor";
+import { VendorInvoice } from "@/server/models/vendor-invoice";
+import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+
+/**
+ * Everything about one stock line: the material itself, what is on hand,
+ * which vendor orders it came from (with rates), and where it has been sent.
+ * `id` is the inventory-log id shown in the stock table.
+ */
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await connectDB();
+  const user = await getAuthenticatedUser();
+  if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+  if (!user.permissions.includes("inventory.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
+
+  const log = await InventoryLog.findById(id).lean();
+  if (!log) return errorResponse("Stock line not found", "NOT_FOUND", 404);
+  const material = await Material.findById(log.material).lean();
+  if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
+
+  // Vendor invoices point at the SKU master (Product), not at Material, so the two are
+  // matched through the shared code (Product.sku = Material.productId) or the exact name.
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const linkedProducts = await Product.find({
+    isDeleted: { $ne: true },
+    $or: [
+      { sku: { $regex: `^${escape(material.productId)}$`, $options: "i" } },
+      { name: { $regex: `^${escape(material.name)}$`, $options: "i" } },
+    ],
+  })
+    .select("_id sku")
+    .lean<{ _id: mongoose.Types.ObjectId; sku: string }[]>();
+  const linkedIds = [...linkedProducts.map((p) => p._id), log.material];
+
+  const [orders, siteLogs, invoices, allVendors] = await Promise.all([
+    PrimaryOrder.find({ "lines.material": log.material })
+      .populate("vendor", "vendorName contactPerson phone email city gst paymentTerms")
+      .populate("project", "projectId name")
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean(),
+    ProjectSiteLog.find({ material: log.material })
+      .populate("project", "projectId name")
+      .sort({ date: -1 })
+      .lean(),
+    VendorInvoice.find({ "lines.product": { $in: linkedIds } })
+      .populate("vendor", "vendorName")
+      .populate("warehouse", "name")
+      .sort({ date: -1 })
+      .limit(50)
+      .lean(),
+    Vendor.find({ isDeleted: { $ne: true } })
+      .select("vendorName contactPerson phone email address city state gst paymentTerms productsSupplied notes")
+      .lean(),
+  ]);
+
+  const invoiceRows = invoices.map((inv) => {
+    const line = (inv.lines as { product: unknown; quantity: number; rate: number; gstPercent: number }[]).find((l) =>
+      linkedIds.some((i) => String(i) === String(l.product))
+    )!;
+    return {
+      invoiceId: String(inv._id),
+      invoiceNo: inv.invoiceNo,
+      status: inv.status,
+      date: inv.date,
+      vendor: inv.vendor as unknown as { _id: unknown; vendorName: string } | null,
+      warehouse: (inv.warehouse as unknown as { name: string } | null)?.name ?? null,
+      quantity: line.quantity,
+      rate: line.rate,
+      gstPercent: line.gstPercent,
+      amount: line.quantity * line.rate * (1 + (line.gstPercent ?? 0) / 100),
+    };
+  });
+
+  // Vendors whose "products supplied" list mentions this material (by code, name or category).
+  const terms = [material.productId, material.name, material.category, material.subCategory, material.sheet]
+    .filter((t): t is string => !!t)
+    .map((t) => t.toLowerCase());
+  const lists = (v: { productsSupplied?: string[] }) =>
+    (v.productsSupplied ?? [])
+      .flatMap((e) => String(e).split(","))
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.length >= 3)
+      .some((e) => terms.some((t) => t === e || t.includes(e) || e.includes(t)));
+
+  const purchases = orders.map((o) => {
+    const line = (o.lines as { material: unknown; quantity: number; rate: number; amount: number }[]).find(
+      (l) => String(l.material) === String(log.material)
+    )!;
+    return {
+      orderId: String(o._id),
+      orderNo: o.orderNo,
+      status: o.status,
+      destination: o.destination,
+      project: o.project ?? null,
+      vendor: o.vendor ?? null,
+      quantity: line.quantity,
+      rate: line.rate,
+      amount: line.amount,
+      expectedDate: o.expectedDate,
+      orderedAt: o.createdAt,
+      deliveredAt: o.deliveredAt ?? null,
+    };
+  });
+
+  type ProjectRef = { _id: unknown; projectId: string; name: string };
+  const byProject = new Map<
+    string,
+    { project: ProjectRef; dispatched: number; inTransit: number; consumed: number; returned: number; lastAt: Date }
+  >();
+  for (const s of siteLogs) {
+    const p = s.project as unknown as ProjectRef | null;
+    if (!p) continue;
+    const key = String(p._id);
+    const row = byProject.get(key) ?? { project: p, dispatched: 0, inTransit: 0, consumed: 0, returned: 0, lastAt: s.date };
+    if (s.type === "dispatch") {
+      if (s.deliveryStatus === "delivered") row.dispatched += s.quantity;
+      else row.inTransit += s.quantity;
+    } else if (s.type === "consumed") row.consumed += s.quantity;
+    else row.returned += s.quantity;
+    if (s.date > row.lastAt) row.lastAt = s.date;
+    byProject.set(key, row);
+  }
+
+  const lastPurchase = purchases.find((p) => p.status === "delivered") ?? null;
+
+  // One card per vendor, combining every way this material ties to them.
+  type VendorCard = {
+    _id: string;
+    vendorName: string;
+    contactPerson?: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    city?: string;
+    state?: string;
+    gst?: string;
+    paymentTerms?: string;
+    listedAsSupplier: boolean;
+    orders: number;
+    invoices: number;
+    totalQty: number;
+    lastRate: number | null;
+    lastDate: Date | null;
+    lowestRate: number | null;
+  };
+  const cards = new Map<string, VendorCard>();
+  const cardFor = (id: string) => {
+    const v = allVendors.find((x) => String(x._id) === id);
+    if (!v) return null;
+    let c = cards.get(id);
+    if (!c) {
+      c = {
+        _id: id,
+        vendorName: v.vendorName,
+        contactPerson: v.contactPerson,
+        phone: v.phone,
+        email: v.email,
+        address: v.address,
+        city: v.city,
+        state: v.state,
+        gst: v.gst,
+        paymentTerms: v.paymentTerms,
+        listedAsSupplier: lists(v),
+        orders: 0,
+        invoices: 0,
+        totalQty: 0,
+        lastRate: null,
+        lastDate: null,
+        lowestRate: null,
+      };
+      cards.set(id, c);
+    }
+    return c;
+  };
+  const note = (c: VendorCard, qty: number, rate: number, when: Date) => {
+    c.totalQty += qty;
+    if (!c.lastDate || when > c.lastDate) {
+      c.lastDate = when;
+      c.lastRate = rate;
+    }
+    c.lowestRate = c.lowestRate === null ? rate : Math.min(c.lowestRate, rate);
+  };
+  for (const v of allVendors) if (lists(v)) cardFor(String(v._id));
+  for (const o of orders) {
+    const v = o.vendor as unknown as { _id: unknown } | null;
+    const c = v && cardFor(String(v._id));
+    const line = purchases.find((p) => p.orderId === String(o._id));
+    if (c && line) {
+      c.orders += 1;
+      note(c, line.quantity, line.rate, new Date(o.deliveredAt ?? o.createdAt));
+    }
+  }
+  for (const i of invoiceRows) {
+    const c = i.vendor && cardFor(String(i.vendor._id));
+    if (c) {
+      c.invoices += 1;
+      if (i.status === "posted") note(c, i.quantity, i.rate, new Date(i.date));
+    }
+  }
+  const vendors = [...cards.values()].sort(
+    (a, b) => +(b.lastDate ?? 0) - +(a.lastDate ?? 0) || Number(b.listedAsSupplier) - Number(a.listedAsSupplier)
+  );
+
+  return successResponse({
+    material,
+    stock: {
+      id: String(log._id),
+      quantity: log.quantity,
+      quantityToDispatch: log.quantityToDispatch,
+      sentOut: log.quantity - log.quantityToDispatch,
+      purchasePrice: log.purchasePrice,
+      totalValue: log.quantity * log.purchasePrice,
+      availableValue: log.quantityToDispatch * log.purchasePrice,
+      addedAt: log.addedAt,
+      updatedAt: log.updatedAt,
+      note: log.note ?? null,
+    },
+    lastPurchase,
+    purchases,
+    invoices: invoiceRows,
+    vendors,
+    projects: [...byProject.values()].sort((a, b) => +new Date(b.lastAt) - +new Date(a.lastAt)),
+    recentMovements: siteLogs.slice(0, 15).map((s) => ({
+      _id: String(s._id),
+      type: s.type,
+      quantity: s.quantity,
+      rate: s.rate,
+      deliveryStatus: s.deliveryStatus,
+      date: s.date,
+      note: s.note ?? null,
+      project: s.project,
+    })),
+  });
+}

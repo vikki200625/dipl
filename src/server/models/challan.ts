@@ -1,0 +1,50 @@
+import mongoose, { Schema, type Document } from "mongoose";
+
+/**
+ * Delivery challan — the transport document for everything dispatched to one
+ * project on one day. The goods themselves are not copied here: the lines are
+ * read live from the project's in-transit / delivered dispatches for that day,
+ * so this only stores the document number and the transport details.
+ */
+export const TRANSPORT_MODES = ["Road", "Rail", "Air"] as const;
+
+export interface IChallan extends Document {
+  challanNo: string;
+  project: mongoose.Types.ObjectId;
+  dispatchDate: string; // yyyy-mm-dd (UTC), same day-bucketing as the Dispatched page
+  transportMode: (typeof TRANSPORT_MODES)[number];
+  vehicleNumber?: string;
+  ewayBillNo?: string;
+  reason: string;
+  placeOfSupply?: string;
+  timeOfSupply?: string;
+  gstPercent: number;
+  createdBy?: mongoose.Types.ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ChallanSchema = new Schema<IChallan>(
+  {
+    challanNo: { type: String, required: true, unique: true, trim: true },
+    project: { type: Schema.Types.ObjectId, ref: "Project", required: true },
+    dispatchDate: { type: String, required: true },
+    transportMode: { type: String, enum: TRANSPORT_MODES, default: "Road" },
+    vehicleNumber: { type: String, trim: true },
+    ewayBillNo: { type: String, trim: true },
+    reason: { type: String, trim: true, default: "Transfer" },
+    placeOfSupply: { type: String, trim: true },
+    timeOfSupply: { type: String, trim: true },
+    gstPercent: { type: Number, default: 18, min: 0, max: 28 },
+    createdBy: { type: Schema.Types.ObjectId, ref: "User" },
+  },
+  { timestamps: true }
+);
+
+ChallanSchema.index({ project: 1, dispatchDate: 1 }, { unique: true });
+ChallanSchema.index({ createdAt: -1 });
+
+// In dev, hot reload re-runs this file; drop the cached model so schema changes apply without a restart.
+if (process.env.NODE_ENV !== "production" && mongoose.models.Challan) mongoose.deleteModel("Challan");
+
+export const Challan = mongoose.models.Challan || mongoose.model<IChallan>("Challan", ChallanSchema);
