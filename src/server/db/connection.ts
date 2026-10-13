@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { requireEnv } from "@/lib/env";
 import "@/server/models/user";
 import "@/server/models/role";
 import "@/server/models/customer";
@@ -27,7 +28,7 @@ import "@/server/models/inventory-log";
 import "@/server/models/project-site-log";
 import "@/server/models/primary-order";
 
-const MONGODB_URI = process.env.MONGODB_URI || "mongodb+srv://abhishekautowhat11_db_user:KaV0OyXkYQRqvsG5@cluster0.j4m8qrf.mongodb.net/firesafe";
+const MONGODB_URI = requireEnv("MONGODB_URI");
 
 interface MongooseCache {
   conn: typeof mongoose | null;

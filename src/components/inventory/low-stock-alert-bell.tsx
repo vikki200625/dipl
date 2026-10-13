@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
-import { AlertTriangle, ShoppingCart, FolderKanban, List } from "lucide-react";
+import { AlertTriangle, ShoppingCart, FolderKanban, List, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/hooks/use-api";
 import { qty } from "@/lib/format";
@@ -138,6 +138,13 @@ export function LowStockAlertBell() {
             <span className="text-[13px] font-semibold text-ink-900">Low stock</span>
             <div className="flex items-center gap-2">
               <span className="text-[11.5px] text-ink-400">{count} below minimum</span>
+              <button
+                type="button"
+                onClick={() => router.push("/inventory/low-stock")}
+                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-ink-700 hover:text-ink-900"
+              >
+                Full report <ExternalLink className="h-3 w-3" />
+              </button>
               {count > 0 && (
                 <div className="flex gap-0.5">
                   <button
@@ -176,7 +183,15 @@ export function LowStockAlertBell() {
               {items.slice(0, 20).map((i) => (
                 <LowStockRow key={i._id} i={i} />
               ))}
-              {count > 20 && <div className="px-4 py-2 text-center text-[11.5px] text-ink-400">+ {count - 20} more below minimum</div>}
+              {count > 20 && (
+                <button
+                  type="button"
+                  onClick={() => router.push("/inventory/low-stock")}
+                  className="w-full px-4 py-2 text-center text-[11.5px] text-ink-500 hover:text-ink-900"
+                >
+                  + {count - 20} more below minimum — view full report
+                </button>
+              )}
               <div className="px-4 py-3">
                 <Button size="sm" className="w-full" onClick={() => orderShortfall(items)}>
                   <ShoppingCart className="h-3.5 w-3.5" /> Order the shortfall ({count})

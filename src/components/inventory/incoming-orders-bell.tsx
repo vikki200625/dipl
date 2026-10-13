@@ -29,6 +29,8 @@ interface IncomingOrder {
   expectedDate: string;
   createdAt: string;
   status: string;
+  destination: "inventory" | "project";
+  project?: { _id: string; projectId: string; name: string };
 }
 
 /** How close an order is to its expected delivery date. */
@@ -68,7 +70,9 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
   const boxRef = useRef<HTMLDivElement>(null);
 
   function load() {
-    apiFetch("/api/primary-orders?destination=inventory&status=placed&sort=expectedDate&limit=50").then((j) => {
+    // Both destinations: an order "direct to project" still needs someone to confirm the
+    // vendor shipped it before it can show up as "in transit" on that project's own page.
+    apiFetch("/api/primary-orders?status=placed&sort=expectedDate&limit=50").then((j) => {
       if (j.success) setOrders(j.data);
     });
   }
@@ -142,6 +146,9 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
                         <div className="text-[11.5px] text-ink-400">
                           {o.orderNo} · {o.lines.length} item{o.lines.length === 1 ? "" : "s"} · {inr(o.totalAmount)}
                         </div>
+                        <div className="text-[11px] text-ink-500 truncate">
+                          → {o.destination === "project" ? o.project?.name ?? "Project" : "Inventory"}
+                        </div>
                       </div>
                       <span
                         className={clsx(
@@ -185,8 +192,17 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
           <div className="space-y-4">
             <p className="text-[13px] text-ink-500">
               Review order <span className="font-medium text-ink-900">{confirmOrder.orderNo}</span> from{" "}
-              <span className="font-medium text-ink-900">{confirmOrder.vendor?.vendorName}</span> before adding it
-              to inventory.
+              <span className="font-medium text-ink-900">{confirmOrder.vendor?.vendorName}</span>{" "}
+              {confirmOrder.destination === "project" ? (
+                <>
+                  before sending it to{" "}
+                  <span className="font-medium text-ink-900">{confirmOrder.project?.name}</span>. Once approved, it
+                  shows up under <span className="font-medium text-ink-900">Material arrived</span> on that
+                  project's page until someone there confirms it reached site.
+                </>
+              ) : (
+                "before adding it to inventory."
+              )}
             </p>
 
             <div className="border border-paper-200 overflow-x-auto">
@@ -225,7 +241,13 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
               </Button>
               <Button onClick={confirmDelivery} disabled={delivering}>
                 <CheckCircle2 className="h-4 w-4" />
-                {delivering ? "Adding to inventory…" : "Approve & add to inventory"}
+                {confirmOrder.destination === "project"
+                  ? delivering
+                    ? "Sending to project…"
+                    : "Approve & send to project"
+                  : delivering
+                    ? "Adding to inventory…"
+                    : "Approve & add to inventory"}
               </Button>
             </div>
           </div>

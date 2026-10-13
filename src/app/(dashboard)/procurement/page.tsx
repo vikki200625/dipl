@@ -14,6 +14,7 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { Meter, StatusBadge, Chip } from "@/components/ui/status-badge";
 import { LineEditor, blankLine, type LineDraft, type SkuOption } from "@/components/procurement/line-editor";
 import { LowStockAlertBell } from "@/components/inventory/low-stock-alert-bell";
+import { IncomingOrdersBell } from "@/components/inventory/incoming-orders-bell";
 import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { inr, inrShort, qty, shortDate } from "@/lib/format";
@@ -379,6 +380,7 @@ function ProcurementPageInner() {
         actions={
           <div className="flex items-center gap-2">
             <LowStockAlertBell />
+            <IncomingOrdersBell />
             {canCreate && (
               <>
                 <Link href="/procurement/new">

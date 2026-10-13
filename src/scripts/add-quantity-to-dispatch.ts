@@ -1,7 +1,8 @@
 import mongoose from "mongoose";
+import { requireEnv } from "../lib/env";
 import { InventoryLog } from "../server/models/inventory-log";
 
-const MONGODB_URI = process.env.MONGODB_URI || "mongodb+srv://abhishekautowhat11_db_user:KaV0OyXkYQRqvsG5@cluster0.j4m8qrf.mongodb.net/firesafe";
+const MONGODB_URI = requireEnv("MONGODB_URI");
 
 /**
  * One-time migration: add `quantityToDispatch` to every inventory_logs doc,

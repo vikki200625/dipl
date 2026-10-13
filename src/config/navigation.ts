@@ -28,6 +28,7 @@ import {
   Send,
   FilePlus,
   FileText,
+  AlertTriangle,
   type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "./permissions";
@@ -71,6 +72,7 @@ export const navigation: NavGroup[] = [
   {
     label: "Records",
     items: [
+      { label: "Low stock", href: "/inventory/low-stock", icon: AlertTriangle, permission: "product.view" },
       { label: "Stock ledger", href: "/inventory/stock-movements", icon: ArrowLeftRight, permission: "inventory.view" },
       { label: "Dispatched", href: "/dispatches", icon: Send, permission: "inventory.view" },
       { label: "SKU master", href: "/inventory/products", icon: Boxes, permission: "product.view" },
