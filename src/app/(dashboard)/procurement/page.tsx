@@ -49,6 +49,18 @@ interface Summary {
   vendors: { id: string; name: string; value: number; invoices: number }[];
 }
 
+interface ShortageRow {
+  _id: string;
+  project?: { _id: string; projectId: string; name: string };
+  productId: string;
+  name: string;
+  unit: string;
+  requiredQty: number;
+  availableQty: number;
+  quantity: number;
+  createdAt: string;
+}
+
 interface InvoiceRow {
   _id: string;
   invoiceNo: string;
@@ -299,6 +311,7 @@ function ProcurementPageInner() {
   const [status, setStatus] = useState("");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const [shortages, setShortages] = useState<ShortageRow[]>([]);
   const [raisePoInitial] = useState(() => parseRaisePoParam(searchParams.get("raisePo")));
   const [creating, setCreating] = useState(() => !!raisePoInitial);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -308,6 +321,7 @@ function ProcurementPageInner() {
 
   const loadSide = useCallback(() => {
     apiFetch("/api/procurement/summary").then((j) => j.success && setSummary(j.data));
+    apiFetch("/api/material-shortages").then((j) => j.success && setShortages(j.data));
     if (canSeeInvoices) apiFetch("/api/invoices?limit=8").then((j) => j.success && setInvoices(j.data));
   }, [canSeeInvoices]);
   useEffect(() => {
@@ -442,6 +456,77 @@ function ProcurementPageInner() {
           pagination={{ page, pages, total, onPageChange: setPage }}
         />
       </section>
+
+      {shortages.length > 0 && (
+        <section>
+          <SectionHeader
+            title="Material shortage"
+            description={`${shortages.length} item${shortages.length === 1 ? "" : "s"} project requirements asked for beyond what inventory could dispatch.`}
+          />
+          <div className="card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th className="th">Material</th>
+                    <th className="th">Project</th>
+                    <th className="th text-right">Required</th>
+                    <th className="th text-right">From inventory</th>
+                    <th className="th text-right">Short</th>
+                    <th className="th">Raised</th>
+                    <th className="th" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {shortages.map((s) => (
+                    <tr key={s._id} className="hover:bg-paper-100/80">
+                      <td className="td">
+                        <div className="font-medium text-ink-900">{s.name}</div>
+                        <div className="font-mono text-[11px] text-ink-400">{s.productId}</div>
+                      </td>
+                      <td className="td">
+                        {s.project ? (
+                          <Link href={`/projects/${s.project._id}`} className="link text-[12.5px]">
+                            {s.project.name}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="tdn">{qty(s.requiredQty, s.unit)}</td>
+                      <td className="tdn">{qty(s.availableQty, s.unit)}</td>
+                      <td className="tdn font-semibold text-warn">{qty(s.quantity, s.unit)}</td>
+                      <td className="td tnum whitespace-nowrap">{shortDate(s.createdAt)}</td>
+                      <td className="td text-right whitespace-nowrap">
+                        {canCreate && s.project && (
+                          <>
+                            <Link
+                              href={`/procurement/new?destination=project&project=${s.project._id}`}
+                              className="link text-[12.5px]"
+                            >
+                              Raise PO
+                            </Link>
+                            <button
+                              type="button"
+                              className="link ml-3 text-[12.5px]"
+                              onClick={async () => {
+                                await apiPatch(`/api/material-shortages/${s._id}`, { status: "ordered" });
+                                loadSide();
+                              }}
+                            >
+                              Mark ordered
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
         {canSeeInvoices && (

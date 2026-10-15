@@ -53,8 +53,10 @@ interface CatalogHit {
  * "Add material requirement" — pick any number of this project's own
  * Expected Materials (nothing outside that list) and say how much of each is
  * needed. This only raises the requirement; it shows up on the Dispatches
- * page as "requested" and stock doesn't actually leave the warehouse until
- * someone dispatches it from there.
+ * page as "requested" (reserved off the material's quantityToDispatch) and
+ * stock doesn't actually leave the warehouse until someone dispatches it from
+ * there. Anything beyond quantityToDispatch is logged as a shortage on the
+ * Procurement page.
  */
 export function RequirementModal({
   open,
@@ -200,6 +202,7 @@ export function RequirementModal({
 
     setSubmitting(true);
     setError("");
+    let anyShort = false;
     for (const l of lines) {
       const res = await apiPost(`/api/projects/${projectId}/dispatch`, {
         material: l.productId,
@@ -212,10 +215,12 @@ export function RequirementModal({
         setSubmitting(false);
         return setError(`${l.name}: ${res.error?.message ?? "could not add"}`);
       }
+      if (res.data?.short > 0) anyShort = true;
     }
     setSubmitting(false);
     onClose();
-    router.push("/dispatches");
+    // Whatever inventory couldn't cover is waiting under "Material shortage" on Procurement.
+    router.push(anyShort ? "/procurement" : "/dispatches");
   }
 
   return (

@@ -27,6 +27,7 @@ export interface IProjectSiteLog extends Document {
   // stage that counts toward the project's Allocated total.
   deliveryStatus: "requested" | "in_transit" | "delivered";
   complimentary?: boolean; // supplied free of charge — rate and value stay 0
+  reserved?: boolean;      // a "requested" entry whose quantity was already taken off quantityToDispatch when it was raised
   deliveredAt?: Date;
   deliveredBy?: mongoose.Types.ObjectId;
   note?: string;
@@ -51,6 +52,7 @@ const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
     date: { type: Date, required: true, default: Date.now },
     deliveryStatus: { type: String, enum: ["requested", "in_transit", "delivered"], default: "delivered" },
     complimentary: { type: Boolean, default: false },
+    reserved: { type: Boolean, default: false },
     deliveredAt: { type: Date },
     deliveredBy: { type: Schema.Types.ObjectId, ref: "User" },
     note: { type: String, trim: true },

@@ -5,6 +5,7 @@ import { Project } from "@/server/models/project";
 import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { MaterialShortage } from "@/server/models/material-shortage";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -53,34 +54,76 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const rate = complimentary ? 0 : typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
 
   try {
-    const entry = await ProjectSiteLog.create({
-      project: project._id,
-      material: material._id,
-      productId: material.productId,
-      type: "dispatch",
-      quantity,
-      rate,
-      value: quantity * rate,
-      date: new Date(),
-      deliveryStatus: requestOnly ? "requested" : "in_transit",
-      complimentary,
-      note: body.note,
-      createdBy: user.id,
-    });
+    // A requirement reserves what inventory can give (quantityToDispatch, never the received total);
+    // whatever it can't cover becomes a shortage for Procurement to order.
+    let reserve = quantity;
+    if (requestOnly) {
+      reserve = 0;
+      if (log && available > 0) {
+        const want = Math.min(quantity, available);
+        const taken = await InventoryLog.updateOne(
+          { _id: log._id, quantityToDispatch: { $gte: want } },
+          { $inc: { quantityToDispatch: -want } }
+        );
+        if (taken.modifiedCount === 1) reserve = want;
+      }
+    }
+    const shortQty = requestOnly ? quantity - reserve : 0;
 
-    if (!requestOnly && log) {
-      await InventoryLog.updateOne({ _id: log._id }, { $inc: { quantityToDispatch: -quantity } });
+    let entry = null;
+    if (reserve > 0 || !requestOnly) {
+      entry = await ProjectSiteLog.create({
+        project: project._id,
+        material: material._id,
+        productId: material.productId,
+        type: "dispatch",
+        quantity: reserve,
+        rate,
+        value: reserve * rate,
+        date: new Date(),
+        deliveryStatus: requestOnly ? "requested" : "in_transit",
+        reserved: requestOnly,
+        complimentary,
+        note: body.note,
+        createdBy: user.id,
+      });
+
+      if (!requestOnly && log) {
+        await InventoryLog.updateOne({ _id: log._id }, { $inc: { quantityToDispatch: -quantity } });
+      }
+
+      await createAuditLog({
+        userId: user.id,
+        action: "create",
+        module: "project_site_logs",
+        recordId: entry._id.toString(),
+        newValue: { project: project._id.toString(), material: material.productId, quantity: reserve },
+      });
     }
 
-    await createAuditLog({
-      userId: user.id,
-      action: "create",
-      module: "project_site_logs",
-      recordId: entry._id.toString(),
-      newValue: { project: project._id.toString(), material: material.productId, quantity },
-    });
+    let shortage = null;
+    if (shortQty > 0) {
+      shortage = await MaterialShortage.create({
+        project: project._id,
+        material: material._id,
+        productId: material.productId,
+        name: material.name,
+        unit: material.unit,
+        requiredQty: quantity,
+        availableQty: reserve,
+        quantity: shortQty,
+        createdBy: user.id,
+      });
+      await createAuditLog({
+        userId: user.id,
+        action: "create",
+        module: "material_shortages",
+        recordId: shortage._id.toString(),
+        newValue: { project: project._id.toString(), material: material.productId, short: shortQty },
+      });
+    }
 
-    return successResponse(entry, 201);
+    return successResponse({ entry, shortage, reserved: reserve, short: shortQty }, 201);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not dispatch the material.";
     return errorResponse(message, "DISPATCH_ERROR", 500);

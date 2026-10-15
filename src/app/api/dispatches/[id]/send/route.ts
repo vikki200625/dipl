@@ -24,10 +24,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (entry.deliveryStatus !== "requested")
     return errorResponse("This has already been dispatched", "ALREADY_DISPATCHED", 409);
 
-  const log = await InventoryLog.findOne({ material: entry.material });
-  const available = log?.quantityToDispatch ?? 0;
-  if (entry.quantity > available) {
-    return errorResponse(`Only ${available} available in inventory to dispatch`, "INSUFFICIENT_STOCK", 400);
+  // A reserved requirement already came off quantityToDispatch when it was raised.
+  const log = entry.reserved ? null : await InventoryLog.findOne({ material: entry.material });
+  if (!entry.reserved) {
+    const available = log?.quantityToDispatch ?? 0;
+    if (entry.quantity > available) {
+      return errorResponse(`Only ${available} available in inventory to dispatch`, "INSUFFICIENT_STOCK", 400);
+    }
   }
 
   entry.deliveryStatus = "in_transit";
