@@ -29,3 +29,15 @@ export function timeAgo(d: string | Date) {
   if (s < 86400 * 7) return `${Math.floor(s / 86400)}d ago`;
   return shortDate(d);
 }
+
+/** Whole days elapsed since `d` (0 if it was today). */
+export function daysSince(d: string | Date) {
+  return Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000));
+}
+
+/** 1 → "1st", 2 → "2nd", 11 → "11th", 23 → "23rd" */
+export function ordinal(n: number) {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
+}

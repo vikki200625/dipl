@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Download, FileSpreadsheet, FileText } from "lucide-react";
+import { ChevronDown, ClipboardCheck, Download, FileSpreadsheet, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function DownloadReportButton({ projectId }: { projectId: string }) {
@@ -16,7 +16,7 @@ export function DownloadReportButton({ projectId }: { projectId: string }) {
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
-  function download(format: "pdf" | "excel") {
+  function download(format: "pdf" | "excel" | "grn") {
     // The endpoint sends Content-Disposition: attachment, so a plain anchor click
     // downloads the file without navigating away from this page.
     const a = document.createElement("a");
@@ -48,6 +48,13 @@ export function DownloadReportButton({ projectId }: { projectId: string }) {
             className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
           >
             <FileSpreadsheet className="h-4 w-4 text-ink-400 shrink-0" /> Download as Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => download("grn")}
+            className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+          >
+            <ClipboardCheck className="h-4 w-4 text-ink-400 shrink-0" /> Download GRN
           </button>
         </div>
       )}

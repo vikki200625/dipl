@@ -1,0 +1,222 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, FileSpreadsheet, Printer } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { apiFetch } from "@/hooks/use-api";
+import { ordinal, shortDate } from "@/lib/format";
+
+interface Column {
+  day: string;
+  challanNo: string | null;
+  total: number;
+}
+interface Item {
+  materialId: string;
+  description: string;
+  unit: string;
+  byDay: Record<string, number>;
+  total: number;
+  cumulative: number;
+  remark: string;
+}
+interface Grn {
+  _id: string;
+  grnNo: string;
+  sequence: number;
+  days: string[];
+  createdAt: string;
+  createdBy?: { name: string } | null;
+  summary: {
+    project: { _id: string; projectId: string; name: string; location?: string; customer?: { companyName: string } };
+    columns: Column[];
+    items: Item[];
+    total: number;
+    cumulativeTotal: number;
+  };
+}
+
+const paperDate = (day: string) => day.split("-").reverse().join("-");
+const cell = "border border-black px-2 py-1.5";
+const head = `${cell} bg-[#8EA9DB]`;
+const yellow = `${cell} bg-[#FFFF00]`;
+
+export default function GrnDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const router = useRouter();
+  const [state, setState] = useState<{ id: string; grn?: Grn; error?: string } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    apiFetch(`/api/grns/${id}`)
+      .then((j) => live && setState(j.success ? { id, grn: j.data } : { id, error: j.error?.message ?? "Could not load the GRN" }))
+      .catch(() => live && setState({ id, error: "Network error" }));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+
+  const current = state && state.id === id ? state : null;
+  const g = current?.grn;
+  const s = g?.summary;
+
+  function downloadExcel() {
+    const a = document.createElement("a");
+    a.href = `/api/grns/${id}/excel`;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function print() {
+    if (!g) return;
+    const previous = document.title;
+    document.title = `GRN ${g.grnNo}`;
+    const restore = () => {
+      document.title = previous;
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    window.print();
+  }
+
+  return (
+    <div className="space-y-8">
+      <style>{`
+        @media print {
+          @page { size: A4 landscape; margin: 8mm; }
+          body * { visibility: hidden !important; }
+          #grn-paper, #grn-paper * { visibility: visible !important; }
+          #grn-paper { position: absolute; left: 0; top: 0; width: 100%; }
+        }
+      `}</style>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <button type="button" onClick={() => router.back()} className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-500 hover:text-ink-900">
+          <ArrowLeft className="h-3.5 w-3.5" /> Back
+        </button>
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={print} disabled={!g}>
+            <Printer className="h-4 w-4" /> Print / PDF
+          </Button>
+          <Button onClick={downloadExcel} disabled={!g}>
+            <FileSpreadsheet className="h-4 w-4" /> Download Excel
+          </Button>
+        </div>
+      </div>
+
+      {!current ? (
+        <div className="space-y-2">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-4 w-3/4 bg-paper-200 animate-pulse" />
+          ))}
+        </div>
+      ) : current.error || !g || !s ? (
+        <p className="text-[13px] text-neg">{current.error}</p>
+      ) : (
+        <>
+          <div className="print:hidden">
+            <div className="text-[12px] text-ink-400 font-mono">{g.grnNo}</div>
+            <h1 className="text-[22px] font-semibold text-ink-900">{ordinal(g.sequence)} GRN · {s.project.name}</h1>
+            <p className="text-[13px] text-ink-500 mt-1">
+              <Link href={`/projects/${s.project._id}`} className="link">
+                {s.project.projectId}
+              </Link>
+              {s.project.customer ? ` · ${s.project.customer.companyName}` : ""} · Generated {shortDate(g.createdAt)}
+              {g.createdBy ? ` by ${g.createdBy.name}` : ""} · {s.items.length} item{s.items.length === 1 ? "" : "s"}, {s.total.toLocaleString("en-IN")} qty received
+            </p>
+          </div>
+
+          <div id="grn-paper" className="overflow-x-auto bg-white text-black">
+            <table className="w-full border-collapse text-[12px] font-semibold" style={{ fontFamily: "'Bookman Old Style', Georgia, serif" }}>
+              <thead>
+                <tr>
+                  <th colSpan={6 + s.columns.length} className={`${cell} text-[15px]`}>
+                    {g.grnNo} — {ordinal(g.sequence).toUpperCase()} GRN — CHALLAN SUMMARY
+                  </th>
+                </tr>
+                <tr>
+                  <th colSpan={6 + s.columns.length} className={`${cell} bg-[#A9D08E]`}>
+                    {[`${s.project.projectId} · ${s.project.name}`, s.project.customer?.companyName, s.project.location].filter(Boolean).join("   |   ")}
+                  </th>
+                </tr>
+                <tr>
+                  <th colSpan={2} className={head}>MATERIAL DESCRIPTION</th>
+                  <th className={head}>UNITS</th>
+                  {s.columns.length > 0 && (
+                    <th colSpan={s.columns.length} className={head}>
+                      THIS QTY · {ordinal(g.sequence).toUpperCase()} GRN
+                    </th>
+                  )}
+                  <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY RECEIVED</th>
+                  <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY FROM 1ST GRN</th>
+                  <th rowSpan={3} className={`${head} min-w-40`}>REMARK</th>
+                </tr>
+                <tr>
+                  <th className={cell} />
+                  <th className={`${cell} text-left`}>Challan No :</th>
+                  <th className={cell} />
+                  {s.columns.map((c) => (
+                    <th key={c.day} className={`${cell} font-mono`}>
+                      {c.challanNo ?? "—"}
+                    </th>
+                  ))}
+                </tr>
+                <tr>
+                  <th className={cell}>Sr. No.</th>
+                  <th className={`${cell} text-left`}>Challan Date :</th>
+                  <th className={cell} />
+                  {s.columns.map((c) => (
+                    <th key={c.day} className={`${cell} whitespace-nowrap`}>
+                      {paperDate(c.day)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {s.items.length === 0 && (
+                  <tr>
+                    <td colSpan={6 + s.columns.length} className={`${cell} text-center italic font-normal`}>
+                      Nothing delivered on this GRN&apos;s days any more.
+                    </td>
+                  </tr>
+                )}
+                {s.items.map((item, i) => (
+                  <tr key={item.materialId}>
+                    <td className={`${cell} text-center`}>{i + 1}</td>
+                    <td className={cell}>{item.description}</td>
+                    <td className={`${cell} text-center`}>{item.unit}</td>
+                    {s.columns.map((c) => (
+                      <td key={c.day} className={`${cell} text-center`}>
+                        {item.byDay[c.day] ?? ""}
+                      </td>
+                    ))}
+                    <td className={`${yellow} text-center`}>{item.total}</td>
+                    <td className={`${yellow} text-center`}>{item.cumulative}</td>
+                    <td className={`${cell} text-[11px]`}>{item.remark}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td className={head} />
+                  <td className={head}>TOTAL</td>
+                  <td className={head} />
+                  {s.columns.map((c) => (
+                    <td key={c.day} className={`${head} text-center`}>
+                      {c.total}
+                    </td>
+                  ))}
+                  <td className={`${yellow} text-center`}>{s.total}</td>
+                  <td className={`${yellow} text-center`}>{s.cumulativeTotal}</td>
+                  <td className={head} />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
