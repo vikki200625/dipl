@@ -5,11 +5,13 @@ import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
-import { Menu, X } from "lucide-react";
+import { ChevronDown, Menu, X } from "lucide-react";
 import { navigation } from "@/config/navigation";
 import { BRAND } from "@/config/brand";
 import { LogoMark, ThemeToggle } from "@/components/brand";
 import { GlobalSearch } from "./global-search";
+
+const COLLAPSIBLE_GROUPS = new Set(["Administration"]);
 
 function isActive(pathname: string, href: string) {
   if (href === "/app") return pathname === "/app";
@@ -23,8 +25,18 @@ export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
   const [open, setOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["Administration"]));
   const permissions = (session?.user?.permissions as string[]) || [];
   const role = (session?.user as { role?: string } | undefined)?.role;
+
+  function toggleGroup(label: string) {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(label)) next.delete(label);
+      else next.add(label);
+      return next;
+    });
+  }
 
   const [lastPath, setLastPath] = useState(pathname);
   if (lastPath !== pathname) {
@@ -61,35 +73,56 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto px-2.5 pb-4 space-y-5">
         {navigation.map((group) => {
-          const items = group.items.filter((i) => !i.permission || permissions.includes(i.permission));
+          const items = group.items.filter((i) => {
+            if (!i.permission) return true;
+            const required = Array.isArray(i.permission) ? i.permission : [i.permission];
+            return required.some((p) => permissions.includes(p));
+          });
           if (items.length === 0) return null;
+          const collapsible = COLLAPSIBLE_GROUPS.has(group.label);
+          const hasActiveItem = items.some((i) => isActive(pathname, i.href));
+          const collapsed = collapsible && collapsedGroups.has(group.label) && !hasActiveItem;
           return (
             <div key={group.label}>
-              <div className="px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">
-                {group.label}
-              </div>
-              <div className="space-y-0.5">
-                {items.map((item) => {
-                  const Icon = item.icon;
-                  const active = isActive(pathname, item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      className={clsx(
-                        "relative flex items-center gap-2.5 px-2.5 py-2.5 lg:py-[8px] text-[14px] lg:text-[13px] transition-colors duration-150",
-                        active
-                          ? "bg-paper-200 text-ink-900 font-medium"
-                          : "text-ink-600 hover:bg-paper-200/70 hover:text-ink-900"
-                      )}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} />
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </div>
+              {collapsible ? (
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.label)}
+                  aria-expanded={!collapsed}
+                  className="w-full flex items-center justify-between px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400 hover:text-ink-700"
+                >
+                  <span>{group.label}</span>
+                  <ChevronDown className={clsx("w-3 h-3 transition-transform", collapsed && "-rotate-90")} strokeWidth={2} />
+                </button>
+              ) : (
+                <div className="px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">
+                  {group.label}
+                </div>
+              )}
+              {!collapsed && (
+                <div className="space-y-0.5">
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const active = isActive(pathname, item.href);
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        aria-current={active ? "page" : undefined}
+                        className={clsx(
+                          "relative flex items-center gap-2.5 px-2.5 py-2.5 lg:py-[8px] text-[14px] lg:text-[13px] transition-colors duration-150",
+                          active
+                            ? "bg-paper-200 text-ink-900 font-medium"
+                            : "text-ink-600 hover:bg-paper-200/70 hover:text-ink-900"
+                        )}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} />
+                        <span className="truncate">{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           );
         })}

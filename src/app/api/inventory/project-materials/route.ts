@@ -61,6 +61,9 @@ export async function GET() {
 
   const projects = new Map<string, { project: Group["project"]; materials: unknown[]; pending: number }>();
   for (const g of groups) {
+    // Nothing left to act on — already fully delivered, so drop it instead of leaving a dead row forever.
+    if (g.requested === 0 && g.inTransit === 0) continue;
+
     const key = String(g.project._id);
     const entry = projects.get(key) ?? { project: g.project, materials: [], pending: 0 };
     entry.pending += g.requested;

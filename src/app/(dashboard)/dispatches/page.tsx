@@ -26,6 +26,7 @@ interface Dispatch {
   deliveryStatus?: "requested" | "in_transit" | "delivered";
   project?: { _id: string; projectId: string; name: string };
   material?: { _id: string; name: string; category: string; make?: string; size?: string; unit: string };
+  available?: number;
   createdBy?: { name: string };
 }
 
@@ -260,16 +261,23 @@ export default function DispatchesPage() {
         maxWidth="max-w-2xl"
       >
         {selectedDay && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
+          <div className="space-y-5">
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-paper-200">
               {selectedDay.project ? (
-                <p className="text-[12.5px] text-ink-500">
-                  {selectedDay.project.name} · {selectedDay.rows.length} material{selectedDay.rows.length === 1 ? "" : "s"}
-                </p>
+                <div className="min-w-0">
+                  <div className="font-serif text-[17px] leading-tight text-ink-900 truncate">{selectedDay.project.name}</div>
+                  <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-ink-400">
+                    <span className="font-mono">{selectedDay.project.projectId}</span>
+                    <span>·</span>
+                    <span>
+                      {selectedDay.rows.length} material{selectedDay.rows.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                </div>
               ) : (
                 <span />
               )}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {selectedDay.project && selectedDay.rows.some((r) => r.deliveryStatus === "in_transit" || r.deliveryStatus === "delivered") && (
                   <Button
                     size="sm"
@@ -284,49 +292,56 @@ export default function DispatchesPage() {
               </div>
             </div>
             {challanError && <p className="text-[12.5px] text-neg">{challanError}</p>}
-            <div className="border border-paper-200 overflow-x-auto">
-              <table className="w-full min-w-[520px]">
-                <thead>
-                  <tr>
-                    <th className="th">Material</th>
-                    <th className="th text-right">Qty</th>
-                    <th className="th text-right">Rate</th>
-                    <th className="th text-right">Value</th>
-                    <th className="th">By</th>
-                    <th className="th">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedDay.rows.map((r) => (
-                    <tr key={r._id}>
-                      <td className="px-2 py-1.5">
-                        <div className="text-[12.5px] font-medium text-ink-900">{r.material?.name ?? r.productId}</div>
-                        <div className="text-[11px] text-ink-400">
-                          {r.productId}
-                          {r.material?.size && ` · ${r.material.size}`}
-                          {r.material?.make && ` · ${r.material.make}`}
-                          {!groupByProject && r.project && ` · ${r.project.name}`}
-                        </div>
-                      </td>
-                      <td className="px-2 py-1.5 text-right tnum text-[12.5px]">{qty(r.quantity, r.material?.unit ?? "")}</td>
-                      <td className="px-2 py-1.5 text-right tnum text-[12.5px]">{inr(r.rate)}</td>
-                      <td className="px-2 py-1.5 text-right tnum text-[12.5px] font-medium">{inr(r.value)}</td>
-                      <td className="px-2 py-1.5 text-[11.5px] text-ink-500">{r.createdBy?.name ?? "—"}</td>
-                      <td className="px-2 py-1.5">
-                        {r.deliveryStatus === "requested" ? (
-                          <Chip tone="amber">Requested</Chip>
-                        ) : r.deliveryStatus === "in_transit" ? (
-                          <Chip tone="blue">In transit</Chip>
-                        ) : (
-                          <Chip tone="green">Delivered</Chip>
-                        )}
-                      </td>
+            <div className="border border-paper-200">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px]">
+                  <thead>
+                    <tr>
+                      <th className="th w-[38%]">Material</th>
+                      <th className="th text-right">Qty</th>
+                      <th className="th text-right">In stock</th>
+                      <th className="th text-right">Rate</th>
+                      <th className="th text-right">Value</th>
+                      <th className="th">By</th>
+                      <th className="th text-right">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="flex justify-end px-3 py-2 border-t border-paper-200 text-[13px]">
-                <span className="font-semibold text-ink-900 tnum">Total {inr(selectedDay.total)}</span>
+                  </thead>
+                  <tbody>
+                    {selectedDay.rows.map((r) => (
+                      <tr key={r._id} className="hover:bg-paper-100/60 transition-colors">
+                        <td className="td">
+                          <div className="text-[13px] font-medium text-ink-900">{r.material?.name ?? r.productId}</div>
+                          <div className="mt-0.5 text-[11px] text-ink-400 font-mono">
+                            {r.productId}
+                            {r.material?.size && <span className="font-sans"> · {r.material.size}</span>}
+                            {r.material?.make && <span className="font-sans"> · {r.material.make}</span>}
+                            {!groupByProject && r.project && <span className="font-sans"> · {r.project.name}</span>}
+                          </div>
+                        </td>
+                        <td className="tdn">{qty(r.quantity, r.material?.unit ?? "")}</td>
+                        <td className="tdn text-ink-400">{qty(r.available ?? 0, r.material?.unit ?? "")}</td>
+                        <td className="tdn text-ink-500">{inr(r.rate)}</td>
+                        <td className="tdn font-semibold text-ink-900">{inr(r.value)}</td>
+                        <td className="td text-ink-500">{r.createdBy?.name ?? "—"}</td>
+                        <td className="td text-right">
+                          {r.deliveryStatus === "requested" ? (
+                            <Chip tone="amber">Requested</Chip>
+                          ) : r.deliveryStatus === "in_transit" ? (
+                            <Chip tone="blue">In transit</Chip>
+                          ) : (
+                            <Chip tone="green">Delivered</Chip>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex items-center justify-between gap-3 bg-paper-100 px-4 py-3 border-t border-paper-200">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-500">
+                  Total · {selectedDay.rows.length} line{selectedDay.rows.length === 1 ? "" : "s"}
+                </span>
+                <span className="font-serif text-[19px] text-ink-900 tnum">{inr(selectedDay.total)}</span>
               </div>
             </div>
 
@@ -347,7 +362,7 @@ export default function DispatchesPage() {
 
             {selectedDay.rows.some((r) => r.note) && (
               <div className="border-t border-paper-200 pt-3 space-y-1.5">
-                <div className="text-[11px] uppercase tracking-wide text-ink-400">Notes</div>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-400">Notes</div>
                 {selectedDay.rows
                   .filter((r) => r.note)
                   .map((r) => (

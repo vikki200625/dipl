@@ -70,7 +70,10 @@ export function GlobalSearch() {
     const matches: NavMatch[] = [];
     for (const group of navigation) {
       for (const item of group.items) {
-        if (item.permission && !permissions.includes(item.permission)) continue;
+        if (item.permission) {
+          const required = Array.isArray(item.permission) ? item.permission : [item.permission];
+          if (!required.some((p) => permissions.includes(p))) continue;
+        }
         if (item.label.toLowerCase().includes(q)) matches.push({ type: "page", href: item.href, label: item.label });
       }
     }

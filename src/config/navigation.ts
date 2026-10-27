@@ -10,10 +10,8 @@ import {
   Tags,
   Warehouse,
   ArrowLeftRight,
-  Store,
   Wrench,
   Users,
-  Building2,
   BarChart3,
   FileBox,
   UserCog,
@@ -29,6 +27,7 @@ import {
   FilePlus,
   FileText,
   AlertTriangle,
+  Contact,
   type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "./permissions";
@@ -37,7 +36,8 @@ export interface NavItem {
   label: string;
   href: string;
   icon: LucideIcon;
-  permission?: Permission;
+  /** A single permission, or a list where having any one of them is enough. */
+  permission?: Permission | Permission[];
 }
 
 export interface NavGroup {
@@ -86,15 +86,12 @@ export const navigation: NavGroup[] = [
   },
   {
     label: "People",
-    items: [
-      { label: "Customers", href: "/customers", icon: Building2, permission: "customer.view" },
-      { label: "Vendors", href: "/vendors", icon: Store, permission: "vendor.view" },
-      { label: "Team", href: "/team", icon: Users, permission: "employee.view" },
-    ],
+    items: [{ label: "Contacts", href: "/contacts", icon: Contact, permission: ["customer.view", "vendor.view"] }],
   },
   {
     label: "Administration",
     items: [
+      { label: "Team", href: "/team", icon: Users, permission: "employee.view" },
       { label: "Users", href: "/admin/users", icon: UserCog, permission: "user.view" },
       { label: "Roles & permissions", href: "/admin/roles", icon: Shield, permission: "role.view" },
       { label: "Audit trail", href: "/admin/audit-logs", icon: ScrollText, permission: "audit.view" },

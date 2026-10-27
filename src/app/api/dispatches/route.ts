@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { InventoryLog } from "@/server/models/inventory-log";
 import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams } from "@/lib/api-utils";
 
 /**
@@ -36,5 +37,16 @@ export async function GET(req: NextRequest) {
     ProjectSiteLog.countDocuments(filter),
   ]);
 
-  return paginatedResponse(rows, total, page, limit);
+  // Current stock on hand per material — so the dispatch log can show what's left, not just what went out.
+  const materialIds = [...new Set(rows.map((r) => r.material && String((r.material as { _id: unknown })._id)).filter(Boolean))];
+  const stockLogs = await InventoryLog.find({ material: { $in: materialIds } })
+    .select("material quantityToDispatch")
+    .lean<{ material: unknown; quantityToDispatch: number }[]>();
+  const stockByMaterial = new Map(stockLogs.map((l) => [String(l.material), l.quantityToDispatch]));
+  const withStock = rows.map((r) => ({
+    ...r,
+    available: r.material ? (stockByMaterial.get(String((r.material as { _id: unknown })._id)) ?? 0) : 0,
+  }));
+
+  return paginatedResponse(withStock, total, page, limit);
 }

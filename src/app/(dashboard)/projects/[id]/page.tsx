@@ -9,7 +9,7 @@ import { SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { FormInput, FormSelect } from "@/components/ui/form-field";
+import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { Chip, Meter, StatusBadge } from "@/components/ui/status-badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -203,9 +203,31 @@ export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const canEdit = usePermission("project.edit");
   const canIssue = usePermission("inventory.issue");
+  const canRaiseTicket = usePermission("service.create");
   const [d, setD] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [modal, setModal] = useState<"edit" | "cost" | "boq" | "requirement" | null>(null);
+  const [raisingTicket, setRaisingTicket] = useState(false);
+  const [ticketDesc, setTicketDesc] = useState("");
+  const [ticketBusy, setTicketBusy] = useState(false);
+  const [ticketError, setTicketError] = useState("");
+
+  async function raiseTicket() {
+    if (!d || !ticketDesc.trim()) return setTicketError("Describe the problem.");
+    setTicketBusy(true);
+    setTicketError("");
+    const res = await apiPost("/api/service-requests", {
+      serviceId: `TKT-${Date.now()}`,
+      customer: d.project.customer?._id,
+      complaint: ticketDesc.trim(),
+      priority: "medium",
+      notes: `Raised from project ${d.project.projectId} — ${d.project.name}`,
+    });
+    setTicketBusy(false);
+    if (res.success === false) return setTicketError(res.error?.message ?? "Could not raise the ticket.");
+    setRaisingTicket(false);
+    setTicketDesc("");
+  }
 
   const load = useCallback(() => {
     apiFetch(`/api/projects/${id}/overview`).then((j) =>
@@ -640,9 +662,16 @@ export default function ProjectDetailPage() {
             title="Sites"
             description="Buildings and locations under this project."
             actions={
-              <Link href="/sites" className="link text-[12.5px] inline-flex items-center gap-1">
-                All sites <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
+              <div className="flex items-center gap-3">
+                {canRaiseTicket && (
+                  <Button size="sm" variant="secondary" onClick={() => setRaisingTicket(true)}>
+                    Raise ticket
+                  </Button>
+                )}
+                <Link href="/sites" className="link text-[12.5px] inline-flex items-center gap-1">
+                  All sites <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             }
           />
           <div className="card divide-y divide-paper-200">
@@ -706,6 +735,27 @@ export default function ProjectDetailPage() {
         projectId={id}
         materials={requirementMaterials}
       />
+      <Modal open={raisingTicket} onClose={() => !ticketBusy && setRaisingTicket(false)} title="Raise ticket" maxWidth="max-w-lg">
+        <div className="space-y-4">
+          <FormTextarea
+            label="Problem description"
+            placeholder="Describe the problem…"
+            rows={5}
+            value={ticketDesc}
+            onChange={(e) => setTicketDesc(e.target.value)}
+            autoFocus
+          />
+          {ticketError && <p className="text-[13px] text-neg">{ticketError}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setRaisingTicket(false)} disabled={ticketBusy}>
+              Cancel
+            </Button>
+            <Button onClick={raiseTicket} disabled={ticketBusy}>
+              {ticketBusy ? "Raising…" : "Raise ticket"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
