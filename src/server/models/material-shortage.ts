@@ -15,6 +15,7 @@ export interface IMaterialShortage extends Document {
   availableQty: number;               // what inventory could give at that moment (reserved for the project)
   quantity: number;                   // requiredQty − availableQty — what has to be procured
   status: "open" | "ordered";
+  expectedDate?: Date;                // when the project needs this material by
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +32,7 @@ const MaterialShortageSchema = new Schema<IMaterialShortage>(
     availableQty: { type: Number, required: true, min: 0, default: 0 },
     quantity: { type: Number, required: true, min: 0 },
     status: { type: String, enum: ["open", "ordered"], default: "open" },
+    expectedDate: { type: Date },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }

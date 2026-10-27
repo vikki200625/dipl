@@ -74,6 +74,7 @@ export function RequirementModal({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
+  const [expectedDate, setExpectedDate] = useState("");
   const [catalog, setCatalog] = useState<Record<string, CatalogDetail>>({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -121,6 +122,7 @@ export function RequirementModal({
     setOpenedWith(open);
     if (open) {
       setLines([]);
+      setExpectedDate("");
       setExtraOpen(false);
       setExtraSearch("");
       setExtraHits([]);
@@ -199,6 +201,7 @@ export function RequirementModal({
     if (lines.length === 0) return setError("Add at least one material.");
     if (lines.some((l) => !(Number(l.quantity) > 0)))
       return setError("Every line needs a quantity above zero.");
+    if (!expectedDate) return setError("Expected delivery date is required.");
 
     setSubmitting(true);
     setError("");
@@ -208,6 +211,7 @@ export function RequirementModal({
         material: l.productId,
         quantity: Number(l.quantity),
         requestOnly: true,
+        expectedDate,
         // complimentary lines carry no cost at all; the others keep the cost typed here
         ...(l.complimentary ? { complimentary: true } : { rate: l.rate }),
       });
@@ -456,13 +460,26 @@ export function RequirementModal({
             </div>
           )}
 
+          <div className="max-w-[220px]">
+            <label htmlFor="requirement-expected-date" className="block text-[12.5px] font-medium text-ink-700 mb-1">
+              Expected delivery date <span className="text-neg">*</span>
+            </label>
+            <input
+              id="requirement-expected-date"
+              type="date"
+              value={expectedDate}
+              onChange={(e) => setExpectedDate(e.target.value)}
+              className={clsx("field", !expectedDate && "!border-neg")}
+            />
+          </div>
+
           {error && <p className="text-[12.5px] text-neg">{error}</p>}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={submitRequirement} disabled={lines.length === 0 || submitting}>
+            <Button onClick={submitRequirement} disabled={lines.length === 0 || !expectedDate || submitting}>
               {submitting ? "Adding…" : "Add requirement"}
             </Button>
           </div>

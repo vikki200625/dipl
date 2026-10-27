@@ -24,6 +24,7 @@ interface Dispatch {
   date: string;
   note?: string;
   deliveryStatus?: "requested" | "in_transit" | "delivered";
+  expectedDate?: string;
   project?: { _id: string; projectId: string; name: string };
   material?: { _id: string; name: string; category: string; make?: string; size?: string; unit: string };
   available?: number;
@@ -156,6 +157,21 @@ export default function DispatchesPage() {
           {g.rows.length} material{g.rows.length === 1 ? "" : "s"}
         </span>
       ),
+    },
+    {
+      key: "expected",
+      label: "Expected delivery",
+      render: (g) => {
+        const dates = [...new Set(g.rows.filter((r) => r.deliveryStatus === "requested" && r.expectedDate).map((r) => r.expectedDate!))];
+        if (dates.length === 0) return <span className="text-ink-300">—</span>;
+        dates.sort();
+        return (
+          <span className="text-[12.5px] text-ink-700 whitespace-nowrap">
+            {shortDate(dates[0])}
+            {dates.length > 1 && <span className="text-ink-400"> +{dates.length - 1}</span>}
+          </span>
+        );
+      },
     },
     {
       key: "total",
@@ -325,7 +341,12 @@ export default function DispatchesPage() {
                         <td className="td text-ink-500">{r.createdBy?.name ?? "—"}</td>
                         <td className="td text-right">
                           {r.deliveryStatus === "requested" ? (
-                            <Chip tone="amber">Requested</Chip>
+                            <>
+                              <Chip tone="amber">Requested</Chip>
+                              {r.expectedDate && (
+                                <div className="mt-1 text-[11px] text-ink-400 whitespace-nowrap">Expected {shortDate(r.expectedDate)}</div>
+                              )}
+                            </>
                           ) : r.deliveryStatus === "in_transit" ? (
                             <Chip tone="blue">In transit</Chip>
                           ) : (

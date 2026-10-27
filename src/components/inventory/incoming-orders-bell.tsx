@@ -125,9 +125,14 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
 
         {open && (
           <div className="absolute right-0 z-30 mt-2 w-[380px] max-h-[28rem] overflow-y-auto card shadow-lg divide-y divide-paper-200">
-            <div className="px-4 py-2.5 border-b border-paper-200 flex items-center justify-between">
+            <div className="px-4 py-2.5 border-b border-paper-200 flex items-center justify-between gap-2">
               <span className="text-[13px] font-semibold text-ink-900">Incoming orders</span>
-              <span className="text-[11.5px] text-ink-400">{count} pending</span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11.5px] text-ink-400">{count} pending</span>
+                <Link href="/procurement/incoming" className="link text-[11.5px] whitespace-nowrap">
+                  View in detail
+                </Link>
+              </div>
             </div>
             {count === 0 ? (
               <div className="px-4 py-8 text-center text-[12.5px] text-ink-400">
@@ -198,7 +203,7 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
                   before sending it to{" "}
                   <span className="font-medium text-ink-900">{confirmOrder.project?.name}</span>. Once approved, it
                   shows up under <span className="font-medium text-ink-900">Material arrived</span> on that
-                  project's page until someone there confirms it reached site.
+                  project&apos;s page until someone there confirms it reached site.
                 </>
               ) : (
                 "before adding it to inventory."

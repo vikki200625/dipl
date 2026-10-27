@@ -42,6 +42,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
 
   const requestOnly = body.requestOnly === true;
+  if (requestOnly && !body.expectedDate) return errorResponse("Expected delivery date is required", "VALIDATION_ERROR", 400);
 
   const log = await InventoryLog.findOne({ material: material._id });
   const available = log?.quantityToDispatch ?? 0;
@@ -83,6 +84,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         date: new Date(),
         deliveryStatus: requestOnly ? "requested" : "in_transit",
         reserved: requestOnly,
+        expectedDate: requestOnly && body.expectedDate ? new Date(body.expectedDate) : undefined,
         complimentary,
         note: body.note,
         createdBy: user.id,
@@ -112,6 +114,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         requiredQty: quantity,
         availableQty: reserve,
         quantity: shortQty,
+        expectedDate: body.expectedDate ? new Date(body.expectedDate) : undefined,
         createdBy: user.id,
       });
       await createAuditLog({

@@ -5,10 +5,11 @@ import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { ChevronDown, MoreVertical, Menu, X } from "lucide-react";
 import { navigation } from "@/config/navigation";
 import { BRAND } from "@/config/brand";
-import { LogoMark, ThemeToggle } from "@/components/brand";
+import { LogoMark, IconThemeToggle } from "@/components/brand";
+import { Modal } from "@/components/ui/modal";
 import { GlobalSearch } from "./global-search";
 
 const COLLAPSIBLE_GROUPS = new Set(["Administration"]);
@@ -25,9 +26,12 @@ export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
   const [open, setOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["Administration"]));
   const permissions = (session?.user?.permissions as string[]) || [];
   const role = (session?.user as { role?: string } | undefined)?.role;
+  const email = (session?.user as { email?: string } | undefined)?.email;
+  const initial = session?.user?.name?.trim().charAt(0).toUpperCase() || "?";
 
   function toggleGroup(label: string) {
     setCollapsedGroups((prev) => {
@@ -128,27 +132,21 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="px-4 py-4 border-t border-paper-200 space-y-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="hidden lg:block">
-          <ThemeToggle />
-        </div>
-        <button
-          type="button"
-          onClick={() => signOut({ callbackUrl: "/" })}
-          className="w-full text-left text-[12px] font-medium text-ink-600 hover:text-ink-900 border border-paper-300 bg-paper-50 hover:bg-paper-100 px-3 py-2.5 transition-colors"
-        >
-          Sign out
-        </button>
+      <div className="px-2.5 py-3 border-t border-paper-200 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {session?.user && (
-          <div className="bg-paper-100 border border-paper-200 px-3 py-2.5">
-            <div className="text-[10px] uppercase tracking-[0.12em] text-ink-400">Signed in</div>
-            <div className="text-[12.5px] font-semibold text-ink-800 mt-0.5 truncate">{session.user.name}</div>
-            {role && (
-              <div className="text-[11px] text-ink-400 mt-0.5 capitalize truncate">
-                {role.replace(/_/g, " ").toLowerCase()}
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => setAccountOpen(true)}
+            className="w-full flex items-center gap-2.5 px-1.5 py-2 hover:bg-paper-100 transition-colors"
+          >
+            <span className="grid place-items-center h-8 w-8 rounded-full bg-ink-900 text-paper-50 text-[12.5px] font-semibold shrink-0">
+              {initial}
+            </span>
+            <span className="min-w-0 flex-1 text-left text-[12.5px] font-medium text-ink-900 truncate">
+              {session.user.name}
+            </span>
+            <MoreVertical className="h-4 w-4 text-ink-400 shrink-0" strokeWidth={1.8} />
+          </button>
         )}
       </div>
     </>
@@ -171,9 +169,16 @@ export function Sidebar() {
           <LogoMark size="sm" />
           <span className="text-[13px] font-semibold text-ink-900 truncate">{BRAND.name}</span>
         </Link>
-        <div className="ml-auto shrink-0">
-          <ThemeToggle />
-        </div>
+        {session?.user && (
+          <button
+            type="button"
+            onClick={() => setAccountOpen(true)}
+            aria-label="Account"
+            className="ml-auto shrink-0 h-9 w-9 grid place-items-center text-ink-600 hover:text-ink-900"
+          >
+            <MoreVertical className="h-5 w-5" strokeWidth={1.8} />
+          </button>
+        )}
       </div>
 
       {open && (
@@ -196,6 +201,40 @@ export function Sidebar() {
       >
         {panel}
       </aside>
+
+      <Modal open={accountOpen} onClose={() => setAccountOpen(false)} title="Account" maxWidth="max-w-sm">
+        {session?.user && (
+          <div className="space-y-5">
+            <div className="flex items-center gap-3">
+              <span className="grid place-items-center h-11 w-11 rounded-full bg-ink-900 text-paper-50 text-[16px] font-semibold shrink-0">
+                {initial}
+              </span>
+              <div className="min-w-0">
+                <div className="text-[14px] font-semibold text-ink-900 truncate">{session.user.name}</div>
+                {email && <div className="text-[12px] text-ink-400 truncate">{email}</div>}
+                {role && (
+                  <div className="text-[11px] text-ink-400 mt-0.5 capitalize truncate">
+                    {role.replace(/_/g, " ").toLowerCase()}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-[12.5px] font-medium text-ink-700">Appearance</span>
+              <IconThemeToggle />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => signOut({ callbackUrl: "/" })}
+              className="w-full text-left text-[12px] font-medium text-ink-600 hover:text-ink-900 border border-paper-300 bg-paper-50 hover:bg-paper-100 px-3 py-2.5 transition-colors"
+            >
+              Sign out
+            </button>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }
