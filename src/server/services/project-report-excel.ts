@@ -249,11 +249,10 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
     }
   }
 
-  // ── Movements sheet ──
+  // ── Movements sheet, bifurcated day-wise ──
   if (transactions.length > 0) {
     const moveSheet = workbook.addWorksheet("Movements");
     moveSheet.columns = [
-      { header: "Date", key: "date", width: 14 },
       { header: "Movement", key: "type", width: 18 },
       { header: "Code", key: "sku", width: 14 },
       { header: "Material", key: "name", width: 32 },
@@ -261,21 +260,44 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
       { header: "Value", key: "value", width: 16 },
     ];
     styleHeaderRow1(moveSheet);
-    for (const t of transactions as unknown as {
+
+    type Move = {
       createdAt: string;
       type: string;
       quantity: number;
       product?: { sku: string; name: string; unit: string; purchasePrice?: number };
-    }[]) {
-      const row = moveSheet.addRow({
-        date: new Date(t.createdAt).toLocaleDateString("en-IN"),
-        type: t.type.replace(/_/g, " "),
-        sku: t.product?.sku ?? "",
-        name: t.product?.name ?? "",
-        quantity: `${t.quantity} ${t.product?.unit ?? ""}`.trim(),
-        value: t.quantity * (t.product?.purchasePrice ?? 0),
-      });
-      row.getCell("value").numFmt = RUPEE_FMT;
+    };
+    const byDay = new Map<string, Move[]>();
+    for (const t of transactions as unknown as Move[]) {
+      const key = new Date(t.createdAt).toISOString().slice(0, 10);
+      const bucket = byDay.get(key) ?? [];
+      bucket.push(t);
+      byDay.set(key, bucket);
+    }
+    const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
+
+    for (const [key, rowsForDay] of days) {
+      const dayValue = rowsForDay.reduce((s, t) => s + t.quantity * (t.product?.purchasePrice ?? 0), 0);
+      const dayLabel = new Date(key).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+      const dayRow = moveSheet.addRow([`${dayLabel}  ·  ${rowsForDay.length} movement${rowsForDay.length === 1 ? "" : "s"}`]);
+      moveSheet.mergeCells(dayRow.number, 1, dayRow.number, 4);
+      dayRow.eachCell({ includeEmpty: true }, (cell) => (cell.fill = TOTAL_FILL));
+      dayRow.font = { bold: true, size: 9.5, color: INK };
+      dayRow.getCell(5).value = dayValue;
+      dayRow.getCell(5).numFmt = RUPEE_FMT;
+      dayRow.getCell(5).font = { bold: true, size: 9.5, color: INK };
+      dayRow.getCell(5).alignment = { horizontal: "right" };
+
+      for (const t of rowsForDay) {
+        const row = moveSheet.addRow({
+          type: t.type.replace(/_/g, " "),
+          sku: t.product?.sku ?? "",
+          name: t.product?.name ?? "",
+          quantity: `${t.quantity} ${t.product?.unit ?? ""}`.trim(),
+          value: t.quantity * (t.product?.purchasePrice ?? 0),
+        });
+        row.getCell("value").numFmt = RUPEE_FMT;
+      }
     }
   }
 

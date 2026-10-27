@@ -11,8 +11,13 @@ import { computeEconomics, SITE_MOVES } from "@/server/services/project-economic
 /**
  * Everything the project detail page (and its PDF/Excel export) shows for one project.
  * Pulled into one place so the on-screen overview and the downloaded report can never drift apart.
+ *
+ * `fullHistory` widens the movements fetch from the on-screen "recent 20" to the whole
+ * project's history, so the downloaded report can bifurcate materials day-wise without
+ * missing anything older than the last 20 movements.
  */
-export async function getProjectOverviewData(id: string) {
+export async function getProjectOverviewData(id: string, opts?: { fullHistory?: boolean }) {
+  const movementLimit = opts?.fullHistory ? 2000 : 20;
   const project = await Project.findOne({ _id: id, isDeleted: { $ne: true } })
     .populate("customer", "companyName contactPerson city")
     .populate("projectManager", "name")
@@ -29,13 +34,13 @@ export async function getProjectOverviewData(id: string) {
       .populate("product", "sku name unit purchasePrice")
       .populate("createdBy", "name")
       .sort({ createdAt: -1 })
-      .limit(20)
+      .limit(movementLimit)
       .lean(),
     ProjectSiteLog.find({ project: oid })
       .populate("material", "productId name unit category")
       .populate("createdBy", "name")
       .sort({ date: -1 })
-      .limit(20)
+      .limit(movementLimit)
       .lean(),
     Site.find({ project: oid, isDeleted: { $ne: true } }).select("siteId name city status").lean(),
     Task.find({ project: oid, isDeleted: { $ne: true }, status: { $ne: "completed" } })
@@ -60,10 +65,10 @@ export async function getProjectOverviewData(id: string) {
     };
   });
 
-  // Combine and sort by date descending, take top 20
+  // Combine and sort by date descending, take the top N (20 on screen, full history for reports)
   const allTransactions = [...oldTransactions, ...newTransactions]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, 20);
+    .slice(0, movementLimit);
 
   return {
     project,

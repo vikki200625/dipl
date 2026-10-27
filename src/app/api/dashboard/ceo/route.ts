@@ -44,7 +44,7 @@ export async function GET() {
 
     PrimaryOrder.countDocuments({ createdAt: todayFilter }),
     PrimaryOrder.find({ createdAt: todayFilter })
-      .populate("vendor", "companyName")
+      .populate("vendor", "vendorName")
       .select("orderNo vendor totalAmount status lines")
       .sort({ createdAt: -1 })
       .limit(10)
@@ -58,7 +58,7 @@ export async function GET() {
       expectedDate: todayFilter,
       status: { $ne: "delivered" },
     })
-      .populate("vendor", "companyName")
+      .populate("vendor", "vendorName")
       .populate("project", "projectId name")
       .select("orderNo vendor totalAmount status expectedDate lines project")
       .sort({ expectedDate: 1 })

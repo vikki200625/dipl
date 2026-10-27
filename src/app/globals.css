@@ -435,4 +435,15 @@
   .field:focus {
     border-color: rgb(var(--ink-700));
   }
+
+  @keyframes hard-blink {
+    0%, 45% { opacity: 1; }
+    50%, 95% { opacity: 0; }
+    100% { opacity: 1; }
+  }
+  .blink-badge {
+    background: #DC2626;
+    color: #fff;
+    animation: hard-blink 1.1s step-end infinite;
+  }
 }

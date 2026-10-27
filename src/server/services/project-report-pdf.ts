@@ -327,15 +327,14 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
     drawTable(doc, costCols, costs as unknown as Record<string, unknown>[], { rowHeight: 16 });
   }
 
-  // ── Recent movements ──
+  // ── Material movements, day-wise ──
   if (transactions.length > 0) {
-    sectionTitle(doc, "Recent movements", "Latest stock movements recorded against this project.");
-    const moveCols: Col[] = [
-      { label: "Date", width: 55, render: (r) => shortDate(r.createdAt as string) },
-      { label: "Movement", width: 90, render: (r) => (r.type as string).replace(/_/g, " ") },
+    sectionTitle(doc, "Material movements — day-wise", "Every stock movement against this project, bifurcated by the day it happened.");
+    const dayCols: Col[] = [
+      { label: "Movement", width: 100, render: (r) => (r.type as string).replace(/_/g, " ") },
       {
         label: "Material",
-        width: 195,
+        width: 260,
         render: (r) => {
           const prod = r.product as { sku?: string; name?: string } | undefined;
           return prod ? `${prod.sku ?? ""} ${prod.name ?? ""}`.trim() : "—";
@@ -349,12 +348,41 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
       },
       {
         label: "Value",
-        width: 70,
+        width: 95,
         align: "right",
         render: (r) => rs((r.quantity as number) * ((r.product as { purchasePrice?: number } | undefined)?.purchasePrice ?? 0)),
       },
     ];
-    drawTable(doc, moveCols, transactions as unknown as Record<string, unknown>[], { rowHeight: 16 });
+
+    // Group into one bucket per calendar day, oldest day first so the report reads like a log.
+    const byDay = new Map<string, Record<string, unknown>[]>();
+    for (const t of transactions as unknown as Record<string, unknown>[]) {
+      const key = new Date(t.createdAt as string).toISOString().slice(0, 10);
+      const bucket = byDay.get(key) ?? [];
+      bucket.push(t);
+      byDay.set(key, bucket);
+    }
+    const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
+
+    for (const [key, rowsForDay] of days) {
+      const dayValue = rowsForDay.reduce(
+        (s, r) => s + (r.quantity as number) * ((r.product as { purchasePrice?: number } | undefined)?.purchasePrice ?? 0),
+        0
+      );
+      // Reserve room for the day label plus its header row and first row, so a day never
+      // ends up alone at the bottom of a page with its table pushed onto the next one.
+      ensureSpace(doc, 16 + 18 + 16);
+      doc
+        .font("Helvetica-Bold")
+        .fontSize(9)
+        .fillColor(INK)
+        .text(shortDate(key), PAGE_MARGIN, doc.y, { continued: true })
+        .font("Helvetica")
+        .fillColor(MUTED)
+        .text(`  ·  ${rowsForDay.length} movement${rowsForDay.length === 1 ? "" : "s"}  ·  ${rs(dayValue)}`);
+      doc.moveDown(0.2);
+      drawTable(doc, dayCols, rowsForDay, { rowHeight: 16 });
+    }
   }
 
   // ── Sites & tasks ──

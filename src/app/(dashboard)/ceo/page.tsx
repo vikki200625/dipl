@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { clsx } from "clsx";
 import {
   Send,
   ShoppingCart,
@@ -33,16 +34,16 @@ interface CeoData {
   posRaisedDetails: {
     _id: string;
     orderNo: string;
-    vendor?: { companyName: string };
+    vendor?: { vendorName: string };
     totalAmount: number;
     status: string;
-    lines: { name: string }[];
+    lines: { name: string; quantity: number; unit: string }[];
   }[];
   posDueToday: number;
   posDueDetails: {
     _id: string;
     orderNo: string;
-    vendor?: { companyName: string };
+    vendor?: { vendorName: string };
     totalAmount: number;
     status: string;
     expectedDate: string;
@@ -193,25 +194,32 @@ export default function CeoDashboardPage() {
           count={data.posRaised}
           empty="No POs raised today"
           link="/procurement"
+          alertBadge
         >
-          {data.posRaisedDetails.map((po) => (
-            <div key={po._id} className="flex items-center justify-between gap-3 py-2.5 border-b border-paper-100 last:border-0">
-              <div className="min-w-0">
-                <div className="text-[13px] font-medium text-ink-900 truncate">
-                  {po.orderNo}
+          {data.posRaisedDetails.map((po) => {
+            const totalQty = po.lines.reduce((s, l) => s + (l.quantity || 0), 0);
+            const sameUnit = po.lines.every((l) => l.unit === po.lines[0]?.unit);
+            return (
+              <div key={po._id} className="flex items-center justify-between gap-3 py-2.5 border-b border-paper-100 last:border-0">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium text-ink-900 truncate">
+                    {po.orderNo}
+                  </div>
+                  <div className="text-[11.5px] text-ink-400 truncate">
+                    {po.vendor?.vendorName ?? "—"} · {po.lines.length} item{po.lines.length !== 1 && "s"}
+                    {" · "}
+                    {totalQty} {sameUnit ? (po.lines[0]?.unit ?? "units") : "units"} ordered
+                  </div>
                 </div>
-                <div className="text-[11.5px] text-ink-400 truncate">
-                  {po.vendor?.companyName ?? "—"} · {po.lines.length} item{po.lines.length !== 1 && "s"}
+                <div className="flex items-center gap-2 shrink-0">
+                  <Chip tone={po.status === "delivered" ? "green" : po.status === "placed" ? "blue" : "slate"}>
+                    {po.status}
+                  </Chip>
+                  <span className="text-[13px] font-medium text-ink-700 tnum">{inr(po.totalAmount)}</span>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Chip tone={po.status === "delivered" ? "green" : po.status === "placed" ? "blue" : "slate"}>
-                  {po.status}
-                </Chip>
-                <span className="text-[13px] font-medium text-ink-700 tnum">{inr(po.totalAmount)}</span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </DetailSection>
 
         {/* Deliveries due today */}
@@ -229,7 +237,7 @@ export default function CeoDashboardPage() {
                   {po.orderNo}
                 </div>
                 <div className="text-[11.5px] text-ink-400 truncate">
-                  {po.vendor?.companyName ?? "—"}
+                  {po.vendor?.vendorName ?? "—"}
                   {po.project && <> · {po.project.name}</>}
                 </div>
               </div>
@@ -281,6 +289,7 @@ function DetailSection({
   count,
   empty,
   link,
+  alertBadge,
   children,
 }: {
   title: string;
@@ -288,6 +297,8 @@ function DetailSection({
   count: number;
   empty: string;
   link: string;
+  /** Badge blinks red instead of the usual quiet ink badge — for counts that need immediate attention. */
+  alertBadge?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -297,7 +308,12 @@ function DetailSection({
           <span className="text-ink-400">{icon}</span>
           <span className="text-[14px] font-semibold text-ink-900">{title}</span>
           {count > 0 && (
-            <span className="inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-ink-900 text-paper-50 text-[11px] font-semibold tnum">
+            <span
+              className={clsx(
+                "inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full text-[11px] font-semibold tnum",
+                alertBadge ? "blink-badge" : "bg-ink-900 text-paper-50"
+              )}
+            >
               {count}
             </span>
           )}

@@ -6,7 +6,7 @@ import { PackageSearch, Search, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, qty } from "@/lib/format";
+import { inr } from "@/lib/format";
 
 export interface PickerSku {
   _id: string;
@@ -15,36 +15,11 @@ export interface PickerSku {
   unit: string;
   purchasePrice?: number;
   category?: string;
-  available?: number; // current stock — present on items already resolved by the server
 }
 
 export interface ExpectedItem {
   product: PickerSku;
   planned: string;
-}
-
-/** stock remaining after taking this expected qty out — null while the qty field is empty */
-function stockDelta(stockQty: number, planned: string) {
-  const n = Number(planned);
-  if (!planned || !(n >= 0)) return null;
-  return stockQty - n;
-}
-
-/** live "+29 left" / "−15 short" readout next to a quantity input */
-function DeltaTag({ delta, unit }: { delta: number | null; unit: string }) {
-  if (delta === null) return null;
-  if (delta < 0) {
-    return (
-      <span className="text-[10.5px] font-semibold tabular-nums text-neg whitespace-nowrap" title="Not enough in stock — order the shortfall">
-        {delta} short
-      </span>
-    );
-  }
-  return (
-    <span className="text-[10.5px] font-semibold tabular-nums text-pos whitespace-nowrap" title={`${delta} ${unit} left in stock after this`}>
-      +{delta} left
-    </span>
-  );
 }
 
 function ProductPicker({
@@ -78,14 +53,13 @@ function ProductPicker({
     Promise.all([apiFetch("/api/materials?limit=500&sort=name"), apiFetch("/api/materials?summary=true")]).then(([p, s]) => {
       if (p.success)
         setProducts(
-          p.data.map((m: { _id: string; productId: string; name: string; unit: string; purchasePrice: number; category: string; available?: number; quantity?: number }) => ({
+          p.data.map((m: { _id: string; productId: string; name: string; unit: string; purchasePrice: number; category: string }) => ({
             _id: m._id,
             sku: m.productId,
             name: m.name,
             unit: m.unit,
             purchasePrice: m.purchasePrice,
             category: m.category,
-            available: m.available ?? m.quantity ?? 0,
           }))
         );
       if (s.success) setCategories(s.data.categories ?? []);
@@ -149,7 +123,6 @@ function ProductPicker({
               <th className="th">Material</th>
               <th className="th">Category</th>
               <th className="th text-right">Rate</th>
-              <th className="th text-right">In stock</th>
               <th className="th w-32 text-right">Expected qty</th>
             </tr>
           </thead>
@@ -157,14 +130,14 @@ function ProductPicker({
             {!loaded &&
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i}>
-                  <td colSpan={6} className="td">
+                  <td colSpan={5} className="td">
                     <div className="h-3.5 w-2/3 bg-paper-200 animate-pulse" />
                   </td>
                 </tr>
               ))}
             {loaded && shown.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-[13px] text-ink-400">
+                <td colSpan={5} className="px-4 py-10 text-center text-[13px] text-ink-400">
                   No materials match.
                 </td>
               </tr>
@@ -182,7 +155,6 @@ function ProductPicker({
                   </td>
                   <td className="td text-[12px] text-ink-500">{p.category || "—"}</td>
                   <td className="tdn">{p.purchasePrice ? inr(p.purchasePrice) : "—"}</td>
-                  <td className="tdn text-ink-500">{qty(p.available ?? 0, p.unit)}</td>
                   <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
                     <input
                       type="number"
@@ -193,9 +165,6 @@ function ProductPicker({
                       onChange={(e) => setPicked({ ...picked, [p._id]: e.target.value })}
                       className="field !py-1.5 text-right"
                     />
-                    <div className="mt-1 text-right">
-                      <DeltaTag delta={stockDelta(p.available ?? 0, picked[p._id] ?? "")} unit={p.unit} />
-                    </div>
                   </td>
                 </tr>
               );
@@ -284,9 +253,6 @@ export function ExpectedMaterials({
                         className={clsx("field !py-1.5 text-right", !(Number(i.planned) > 0) && "!border-neg")}
                       />
                       <span className="text-[11px] text-ink-400 w-8">{i.product.unit}</span>
-                    </div>
-                    <div className="mt-1 text-right">
-                      <DeltaTag delta={stockDelta(i.product.available ?? 0, i.planned)} unit={i.product.unit} />
                     </div>
                   </td>
                   <td className="tdn">{i.product.purchasePrice ? inr(i.product.purchasePrice) : "—"}</td>
