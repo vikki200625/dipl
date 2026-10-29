@@ -9,6 +9,7 @@ import { Product } from "@/server/models/product";
 import { Vendor } from "@/server/models/vendor";
 import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+import { createAuditLog } from "@/lib/audit";
 
 /**
  * Everything about one stock line: the material itself, what is on hand,
@@ -242,4 +243,71 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       project: s.project,
     })),
   });
+}
+
+/** Edits the material behind a stock line (name, make, size, unit, reorder level) and its purchase rate. */
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await connectDB();
+  const user = await getAuthenticatedUser();
+  if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+  if (!user.permissions.includes("inventory.edit")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
+
+  const log = await InventoryLog.findById(id);
+  if (!log) return errorResponse("Stock line not found", "NOT_FOUND", 404);
+  const material = await Material.findById(log.material);
+  if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
+
+  const body = await req.json();
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : undefined);
+
+  const name = text(body.name);
+  if (name !== undefined) {
+    if (!name) return errorResponse("Name is required", "VALIDATION_ERROR", 400);
+    material.name = name;
+  }
+  const unit = text(body.unit);
+  if (unit !== undefined) {
+    if (!unit) return errorResponse("Unit is required", "VALIDATION_ERROR", 400);
+    material.unit = unit;
+  }
+  for (const k of ["make", "modelNo", "size"] as const) {
+    const v = text(body[k]);
+    if (v !== undefined) material[k] = v;
+  }
+  if (body.minStock !== undefined) {
+    const n = Number(body.minStock);
+    if (!(n >= 0)) return errorResponse("Reorder level cannot be negative", "VALIDATION_ERROR", 400);
+    material.minStock = n;
+  }
+
+  const previousPrice = log.purchasePrice;
+  if (body.purchasePrice !== undefined) {
+    const p = Number(body.purchasePrice);
+    if (!(p >= 0)) return errorResponse("Rate cannot be negative", "VALIDATION_ERROR", 400);
+    log.purchasePrice = p;
+    log.totalValue = log.quantity * p;
+  }
+
+  try {
+    await material.save();
+    await log.save();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("E11000"))
+      return errorResponse("Another material already has the same name, size, make, model and unit", "DUPLICATE", 409);
+    return errorResponse("Could not save the changes", "UPDATE_ERROR", 400);
+  }
+
+  await createAuditLog({
+    userId: user.id,
+    action: "update",
+    module: "materials",
+    recordId: material._id.toString(),
+    previousValue: { purchasePrice: previousPrice },
+    newValue: { name: material.name, purchasePrice: log.purchasePrice, minStock: material.minStock },
+  });
+
+  return successResponse({ ok: true });
 }

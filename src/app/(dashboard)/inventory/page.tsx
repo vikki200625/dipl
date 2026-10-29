@@ -12,7 +12,7 @@ import { useFetch, apiFetch } from "@/hooks/use-api";
 import { inr, inrShort, qty } from "@/lib/format";
 import { IncomingOrdersBell } from "@/components/inventory/incoming-orders-bell";
 import { LowStockAlertBell } from "@/components/inventory/low-stock-alert-bell";
-import { useRouter } from "next/navigation";
+import { StockQuickView } from "@/components/inventory/stock-quick-view";
 
 /* ── types ── */
 interface StockRow {
@@ -56,7 +56,7 @@ export default function InventoryStockPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [sheet, setSheet] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const router = useRouter();
+  const [openStock, setOpenStock] = useState<string | null>(null);
   const [projectsOpen, setProjectsOpen] = useState(false);
 
   const extra = useMemo(() => {
@@ -221,8 +221,17 @@ export default function InventoryStockPage() {
         data={data}
         loading={loading}
         emptyMessage="No stock lines match."
-        onRowClick={(r) => router.push(`/inventory/stock/${r._id}`)}
+        onRowClick={(r) => setOpenStock(r._id)}
         pagination={{ page, pages, total, onPageChange: setPage }}
+      />
+
+      <StockQuickView
+        stockId={openStock}
+        onClose={() => setOpenStock(null)}
+        onChanged={() => {
+          refetch();
+          loadSummary();
+        }}
       />
 
       <ProjectMaterialsModal
