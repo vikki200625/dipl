@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import mongoose from "mongoose";
+import { notifyInTransit } from "@/server/services/whatsapp";
 import { connectDB } from "@/server/db/connection";
 import { Project } from "@/server/models/project";
 import { Material } from "@/server/models/material";
@@ -92,6 +93,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
       if (!requestOnly && log) {
         await InventoryLog.updateOne({ _id: log._id }, { $inc: { quantityToDispatch: -quantity } });
+      }
+      if (!requestOnly) {
+        const entryId = entry._id;
+        after(() => notifyInTransit([entryId]));
       }
 
       await createAuditLog({

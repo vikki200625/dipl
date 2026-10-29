@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import mongoose from "mongoose";
+import { notifyInTransit } from "@/server/services/whatsapp";
 import { connectDB } from "@/server/db/connection";
 import { PrimaryOrder, type IPrimaryOrderLine } from "@/server/models/primary-order";
 import { InventoryLog } from "@/server/models/inventory-log";
@@ -78,7 +79,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         note: `From order ${order.orderNo}`,
         createdBy: user.id,
       }));
-      await ProjectSiteLog.insertMany(logs);
+      const created = await ProjectSiteLog.insertMany(logs);
+      after(() => notifyInTransit(created.map((c) => c._id)));
     }
 
     order.status = "delivered";

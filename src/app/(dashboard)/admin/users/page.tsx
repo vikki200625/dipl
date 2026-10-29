@@ -1,14 +1,20 @@
 "use client";
 
-import { useState } from "react";
-import { UserCog, Plus, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Plus, Search } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
-import { FormInput } from "@/components/ui/form-field";
+import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
+
+interface RoleOption {
+  _id: string;
+  name: string;
+  code: string;
+}
 
 interface User {
   _id: string;
@@ -16,7 +22,7 @@ interface User {
   email: string;
   phone?: string;
   department?: string;
-  role?: string;
+  role?: RoleOption | null;
   isActive: boolean;
   createdAt: string;
 }
@@ -37,8 +43,13 @@ export default function UsersPage() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [searchInput, setSearchInput] = useState("");
+  const [roles, setRoles] = useState<RoleOption[]>([]);
   const { data, loading, page, pages, total, setPage, setSearch, refetch } =
     useFetch<User>("/api/users");
+
+  useEffect(() => {
+    apiFetch("/api/roles?limit=100&sort=name").then((j) => j.success && setRoles(j.data));
+  }, []);
 
   const set = (field: string, value: string | boolean) =>
     setForm((f) => ({ ...f, [field]: value }));
@@ -56,7 +67,7 @@ export default function UsersPage() {
       password: "",
       phone: u.phone || "",
       department: u.department || "",
-      role: (u.role as string) || "",
+      role: u.role?._id || "",
       isActive: u.isActive,
     });
     setEditId(u._id);
@@ -93,6 +104,11 @@ export default function UsersPage() {
     { key: "email", label: "Email" },
     { key: "phone", label: "Phone" },
     { key: "department", label: "Department" },
+    {
+      key: "role",
+      label: "Role",
+      render: (row) => (row.role ? row.role.name : <span className="text-ink-400">—</span>),
+    },
     {
       key: "isActive",
       label: "Status",
@@ -188,12 +204,18 @@ export default function UsersPage() {
             value={form.department}
             onChange={(e) => set("department", e.target.value)}
           />
-          <FormInput
-            label="Role (ObjectId)"
+          <FormSelect
+            label="Role"
             value={form.role}
             onChange={(e) => set("role", e.target.value)}
-            placeholder="Enter role ObjectId"
-          />
+          >
+            <option value="">Select a role</option>
+            {roles.map((r) => (
+              <option key={r._id} value={r._id}>
+                {r.name}
+              </option>
+            ))}
+          </FormSelect>
           <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
             <input
               type="checkbox"

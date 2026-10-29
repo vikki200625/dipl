@@ -8,8 +8,8 @@ import { apiFetch, apiPatch, apiPost, apiPut } from "@/hooks/use-api";
 import { ExpectedMaterials, type ExpectedItem } from "@/components/projects/expected-materials";
 
 export const STATUS_OPTIONS = ["draft", "planning", "approved", "active", "on_hold", "delayed", "completed", "cancelled"];
-const PRIORITY_OPTIONS = ["low", "medium", "high", "critical"];
-const TYPE_OPTIONS = ["New Installation", "Maintenance", "AMC", "Renovation", "Inspection", "Other"];
+export const PRIORITY_OPTIONS = ["low", "medium", "high", "critical"];
+export const TYPE_OPTIONS = ["New Installation", "Maintenance", "AMC", "Renovation", "Inspection", "Other"];
 
 type Ref = string | { _id: string; companyName?: string } | null | undefined;
 
@@ -36,7 +36,7 @@ export interface ProjectInput {
 
 const refId = (r: Ref) => (typeof r === "string" ? r : r?._id ?? "");
 const refName = (r: Ref) => (typeof r === "object" && r ? r.companyName ?? "" : "");
-const label = (s: string) => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+export const label = (s: string) => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 function toForm(p?: ProjectInput | null) {
   return {
@@ -61,7 +61,7 @@ function toForm(p?: ProjectInput | null) {
   };
 }
 
-interface Option {
+export interface Option {
   _id: string;
   companyName?: string;
   name?: string;

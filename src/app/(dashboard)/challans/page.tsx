@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FilePlus, FileText } from "lucide-react";
+import { FilePlus, FileText, FileStack, PackageCheck, Send, Truck } from "lucide-react";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
+import { KpiCard } from "@/components/ui/kpi-card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ActiveChallansCard } from "@/components/challans/active-challans-card";
 import { usePermission } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, shortDate } from "@/lib/format";
+import { inr, inrShort, shortDate } from "@/lib/format";
 
 interface ProjectRef {
   projectId: string;
@@ -57,23 +60,58 @@ export default function ChallansPage() {
     router.push(`/challans/${res.data._id}`);
   }
 
+  const pendingValue = (data?.pending ?? []).reduce((s, p) => s + p.value, 0);
+  const totalValue = (data?.challans ?? []).reduce((s, c) => s + c.value, 0);
+
   return (
     <div className="space-y-10">
       <PageHeader
-        kicker="Inventory · transport documents"
+        // kicker="Inventory · transport documents"
         title="Delivery challans"
-        description="A challan covers everything sent to one project on one day. Generate it once the material is in transit or delivered."
+      // description="A challan covers everything sent to one project on one day. Generate it once the material is in transit or delivered."
       />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <ActiveChallansCard />
+        <KpiCard
+          title="Awaiting a challan"
+          value={data ? data.pending.length : "—"}
+          icon={Send}
+          subtitle={data ? (data.pending.length > 0 ? `${inrShort(pendingValue)} not yet on a challan` : "Nothing waiting") : "Loading…"}
+          tone={data && data.pending.length > 0 ? "warn" : "default"}
+        />
+        <KpiCard
+          title="Challans generated"
+          value={data ? data.challans.length : "—"}
+          icon={FileStack}
+          subtitle={data ? `${inrShort(totalValue)} total` : "Loading…"}
+        />
+        <KpiCard title="Transport modes" value="Road · Rail · Air" icon={Truck} subtitle="Set per challan" />
+      </div>
 
       {error && <p className="text-[13px] text-neg">{error}</p>}
 
       <section>
         <SectionHeader
           title="Ready to generate"
-          description={data ? (data.pending.length ? `${data.pending.length} dispatch day${data.pending.length === 1 ? "" : "s"} without a challan` : "Every sent dispatch already has a challan.") : "Loading…"}
+          description={
+            data
+              ? data.pending.length
+                ? `${data.pending.length} dispatch day${data.pending.length === 1 ? "" : "s"} without a challan`
+                : "Every sent dispatch already has a challan."
+              : "Loading…"
+          }
         />
-        {data && data.pending.length > 0 && (
-          <div className="card overflow-hidden">
+        <div className="card overflow-hidden">
+          {!data ? (
+            <div className="p-6 space-y-2">
+              {[0, 1].map((i) => (
+                <div key={i} className="h-5 bg-paper-100 animate-pulse" />
+              ))}
+            </div>
+          ) : data.pending.length === 0 ? (
+            <EmptyState icon={PackageCheck} title="Nothing waiting" description="Every in-transit or delivered dispatch already has a challan covering it." />
+          ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -82,7 +120,7 @@ export default function ChallansPage() {
                     <th className="th">Project</th>
                     <th className="th text-right">Items</th>
                     <th className="th text-right">Value</th>
-                    <th className="th" />
+                    <th className="th w-44" />
                   </tr>
                 </thead>
                 <tbody>
@@ -106,8 +144,8 @@ export default function ChallansPage() {
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </section>
 
       <section>
@@ -115,8 +153,16 @@ export default function ChallansPage() {
           title="Generated challans"
           description={data ? (data.challans.length ? `${data.challans.length} challan${data.challans.length === 1 ? "" : "s"}` : "No challans generated yet.") : "Loading…"}
         />
-        {data && data.challans.length > 0 && (
-          <div className="card overflow-hidden">
+        <div className="card overflow-hidden">
+          {!data ? (
+            <div className="p-6 space-y-2">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="h-5 bg-paper-100 animate-pulse" />
+              ))}
+            </div>
+          ) : data.challans.length === 0 ? (
+            <EmptyState icon={FileText} title="No challans yet" description="Generate one above once a dispatch is in transit or delivered." />
+          ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -127,7 +173,7 @@ export default function ChallansPage() {
                     <th className="th">Transport</th>
                     <th className="th text-right">Items</th>
                     <th className="th text-right">Value</th>
-                    <th className="th" />
+                    <th className="th w-20" />
                   </tr>
                 </thead>
                 <tbody>
@@ -152,8 +198,8 @@ export default function ChallansPage() {
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </section>
     </div>
   );

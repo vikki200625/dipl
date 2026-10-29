@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
 import { Plus, ArrowUpRight } from "lucide-react";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
@@ -15,7 +14,6 @@ import { usePermission } from "@/hooks/use-permission";
 import { apiFetch } from "@/hooks/use-api";
 import { inr, inrShort, qty } from "@/lib/format";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
-import { ProjectFormModal } from "./project-form";
 
 interface Data {
   summary: {
@@ -85,13 +83,11 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: "
 }
 
 export default function ProjectsPage() {
-  const router = useRouter();
   const canCreate = usePermission("project.create");
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
   const [materialProject, setMaterialProject] = useState("all");
-  const [creating, setCreating] = useState(false);
 
   const load = useCallback(() => {
     apiFetch("/api/projects/economics").then((j) =>
@@ -127,9 +123,11 @@ export default function ProjectsPage() {
         description="Every scope on the books: material allocated, consumed on site, and the live contribution that follows."
         actions={
           canCreate && (
-            <Button onClick={() => setCreating(true)}>
-              <Plus className="h-4 w-4" /> New project
-            </Button>
+            <Link href="/projects/new">
+              <Button>
+                <Plus className="h-4 w-4" /> New project
+              </Button>
+            </Link>
           )
         }
       />
@@ -314,16 +312,6 @@ export default function ProjectsPage() {
           </div>
         </div>
       </section>
-
-      <ProjectFormModal
-        open={creating}
-        onClose={() => setCreating(false)}
-        onSaved={(id) => {
-          setCreating(false);
-          if (id) router.push(`/projects/${id}`);
-          else load();
-        }}
-      />
     </div>
   );
 }

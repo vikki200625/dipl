@@ -8,6 +8,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { VendorDetailModal } from "@/components/procurement/vendor-detail-modal";
 
 interface Vendor {
   _id: string;
@@ -44,6 +45,7 @@ export default function VendorsPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const { data, loading, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Vendor>("/api/vendors");
@@ -106,7 +108,14 @@ export default function VendorsPage() {
       key: "actions",
       label: "",
       render: (row) => (
-        <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            openEdit(row);
+          }}
+        >
           Edit
         </Button>
       ),
@@ -147,9 +156,12 @@ export default function VendorsPage() {
         columns={columns}
         data={data}
         loading={loading}
+        onRowClick={(row) => setDetailId(row._id)}
         emptyMessage="No vendors found. Click 'Add Vendor' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
+
+      <VendorDetailModal vendorId={detailId} onClose={() => setDetailId(null)} />
 
       <Modal
         open={modalOpen}

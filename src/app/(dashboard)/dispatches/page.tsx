@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
 import { FileText, FolderKanban, List, Plus, Search, Send, ShoppingCart } from "lucide-react";
+import { KpiCard } from "@/components/ui/kpi-card";
+import { ActiveChallansCard } from "@/components/challans/active-challans-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -49,6 +51,7 @@ export default function DispatchesPage() {
   const [sending, setSending] = useState(false);
   const [challanBusy, setChallanBusy] = useState(false);
   const [challanError, setChallanError] = useState("");
+  const [today, setToday] = useState<{ lines: number; value: number; projects: number } | null>(null);
   const router = useRouter();
 
   function load() {
@@ -56,6 +59,7 @@ export default function DispatchesPage() {
       if (j.success) setRows(j.data);
       setLoading(false);
     });
+    apiFetch("/api/dispatches/summary").then((j) => j.success && setToday(j.data.today));
   }
 
   async function sendRequested(ids: string[]) {
@@ -193,6 +197,23 @@ export default function DispatchesPage() {
           </Button>
         }
       />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <ActiveChallansCard />
+        <KpiCard
+          title="Dispatched today"
+          value={today ? today.lines : "—"}
+          icon={Send}
+          subtitle={
+            !today
+              ? "Loading…"
+              : today.lines > 0
+                ? `${today.lines} material${today.lines === 1 ? "" : "s"} to ${today.projects} project${today.projects === 1 ? "" : "s"} · ${inr(today.value)}`
+                : "Nothing dispatched yet today"
+          }
+          tone={today && today.lines > 0 ? "pos" : "default"}
+        />
+      </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative w-full lg:w-80">
@@ -383,7 +404,7 @@ export default function DispatchesPage() {
 
             {selectedDay.rows.some((r) => r.note) && (
               <div className="border-t border-paper-200 pt-3 space-y-1.5">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-400">Notes</div>
+                <div className="text-[11px] uppercase tracking-wide text-ink-400">Notes</div>
                 {selectedDay.rows
                   .filter((r) => r.note)
                   .map((r) => (

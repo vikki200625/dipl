@@ -33,6 +33,8 @@ export async function GET() {
     pendingDeliveries,
     totalActiveProjects,
     totalPOValue,
+    totalPOs,
+    totalPOsValue,
   ] = await Promise.all([
     ProjectSiteLog.countDocuments({ type: "dispatch", date: todayFilter }),
     ProjectSiteLog.find({ type: "dispatch", date: todayFilter })
@@ -92,6 +94,9 @@ export async function GET() {
       { $match: { createdAt: todayFilter } },
       { $group: { _id: null, total: { $sum: "$totalAmount" } } },
     ]).then((r) => r[0]?.total ?? 0),
+
+    PrimaryOrder.countDocuments({}),
+    PrimaryOrder.aggregate([{ $group: { _id: null, total: { $sum: "$totalAmount" } } }]).then((r) => r[0]?.total ?? 0),
   ]);
 
   return successResponse({
@@ -108,6 +113,8 @@ export async function GET() {
       pendingDeliveries,
       activeProjects: totalActiveProjects,
       poValueToday: totalPOValue,
+      totalPOs,
+      totalPOsValue,
     },
   });
 }

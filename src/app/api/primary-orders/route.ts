@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import mongoose from "mongoose";
+import { notifyInTransit } from "@/server/services/whatsapp";
 import { connectDB } from "@/server/db/connection";
 import { PrimaryOrder, PRIMARY_ORDER_DESTINATIONS, type IPrimaryOrderLine } from "@/server/models/primary-order";
 import { Material } from "@/server/models/material";
@@ -137,7 +138,8 @@ export async function POST(req: NextRequest) {
         note: `From order ${order.orderNo}`,
         createdBy: user.id,
       }));
-      await ProjectSiteLog.insertMany(logs);
+      const created = await ProjectSiteLog.insertMany(logs);
+      after(() => notifyInTransit(created.map((c) => c._id)));
     }
 
     await createAuditLog({

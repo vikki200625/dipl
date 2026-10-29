@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const publicPrefixes = ["/login", "/api/auth", "/landing/"];
+const publicPrefixes = ["/login", "/api/auth", "/landing/", "/api/whatsapp/webhook"];
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;

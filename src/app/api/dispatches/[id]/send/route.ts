@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import mongoose from "mongoose";
+import { notifyInTransit } from "@/server/services/whatsapp";
 import { connectDB } from "@/server/db/connection";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
@@ -47,6 +48,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     recordId: entry._id.toString(),
     newValue: { deliveryStatus: "in_transit" },
   });
+
+  after(() => notifyInTransit([entry._id]));
 
   const populated = await ProjectSiteLog.findById(id)
     .populate("project", "projectId name")
