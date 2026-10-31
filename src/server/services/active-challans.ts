@@ -17,19 +17,88 @@ interface Line {
   quantity: number;
   value: number;
   date: Date;
-  deliveryStatus: "in_transit" | "delivered";
+  deliveryStatus: "in_transit" | "delivered" | "requested";
   material: { name: string; make?: string; size?: string; unit: string } | null;
 }
 
 const dayOf = (d: Date) => new Date(d).toISOString().slice(0, 10);
 
-export async function getActiveChallans() {
+/**
+ * Requirements that have been raised but not dispatched yet (deliveryStatus
+ * "requested"), grouped by project + day. They have no challan — stock hasn't
+ * left the warehouse — but they're surfaced alongside active challans so the
+ * project in-charge can see what is still pending.
+ */
+async function getPendingRequirements(): Promise<Movement[]> {
+  const lines = await ProjectSiteLog.find({ type: "dispatch", deliveryStatus: "requested", project: { $ne: null } })
+    .populate("project", "projectId name location")
+    .populate("material", "name make size unit")
+    .sort({ date: 1 })
+    .lean<(Line & { project: { _id: mongoose.Types.ObjectId; projectId: string; name: string; location?: string } | null })[]>();
+
+  const byKey = new Map<string, typeof lines>();
+  for (const l of lines) {
+    if (!l.project) continue;
+    const key = `${String(l.project._id)}|${dayOf(l.date)}`;
+    byKey.set(key, [...(byKey.get(key) ?? []), l]);
+  }
+
+  return [...byKey.values()].map((group) => {
+    const p = group[0].project!;
+    const day = dayOf(group[0].date);
+    return {
+      _id: `req-${String(p._id)}-${day}`,
+      challanNo: "",
+      pending: true,
+      dispatchDate: day,
+      transportMode: "",
+      vehicleNumber: undefined,
+      createdAt: group.reduce((min, l) => (l.date < min ? l.date : min), group[0].date),
+      project: { _id: String(p._id), projectId: p.projectId, name: p.name, location: p.location },
+      inTransit: 0,
+      requested: group.length,
+      value: group.reduce((s, l) => s + (l.value ?? 0), 0),
+      lines: group.map((l) => ({
+        _id: String(l._id),
+        productId: l.productId,
+        quantity: l.quantity,
+        deliveryStatus: l.deliveryStatus,
+        material: l.material,
+      })),
+    };
+  });
+}
+
+type Movement = {
+  _id: string;
+  challanNo: string;
+  pending: boolean;
+  dispatchDate: string;
+  transportMode: string;
+  vehicleNumber?: string;
+  createdAt: Date;
+  project: { _id: string; projectId: string; name: string; location?: string };
+  inTransit: number;
+  requested: number;
+  value: number;
+  lines: {
+    _id: string;
+    productId: string;
+    quantity: number;
+    deliveryStatus: "in_transit" | "delivered" | "requested";
+    material: { name: string; make?: string; size?: string; unit: string } | null;
+  }[];
+};
+
+export async function getActiveChallans(): Promise<Movement[]> {
+  const pending = await getPendingRequirements();
+
   // Days with something still in transit, per project.
   const transit = await ProjectSiteLog.aggregate<{ _id: { project: mongoose.Types.ObjectId; day: string } }>([
     { $match: { type: "dispatch", deliveryStatus: "in_transit", project: { $ne: null } } },
     { $group: { _id: { project: "$project", day: { $dateToString: { format: "%Y-%m-%d", date: "$date" } } } } },
   ]);
-  if (transit.length === 0) return [];
+  if (transit.length === 0) return pending;
 
   const challans = await Challan.find({ $or: transit.map((t) => ({ project: t._id.project, dispatchDate: t._id.day })) })
     .populate("project", "projectId name location")
@@ -45,7 +114,7 @@ export async function getActiveChallans() {
         project: { _id: mongoose.Types.ObjectId; projectId: string; name: string; location?: string } | null;
       }[]
     >();
-  if (challans.length === 0) return [];
+  if (challans.length === 0) return pending;
 
   // Every sent line on those days — the delivered ones too, so the challan reads in full.
   const days = challans.map((c) => c.dispatchDate).sort();
@@ -65,19 +134,21 @@ export async function getActiveChallans() {
     byKey.set(key, [...(byKey.get(key) ?? []), l]);
   }
 
-  return challans
+  const challanEntries: Movement[] = challans
     .filter((c) => c.project)
     .map((c) => {
       const own = byKey.get(`${String(c.project!._id)}|${c.dispatchDate}`) ?? [];
       return {
         _id: String(c._id),
         challanNo: c.challanNo,
+        pending: false,
         dispatchDate: c.dispatchDate,
         transportMode: c.transportMode,
         vehicleNumber: c.vehicleNumber,
         createdAt: c.createdAt,
         project: { ...c.project!, _id: String(c.project!._id) },
         inTransit: own.filter((l) => l.deliveryStatus === "in_transit").length,
+        requested: 0,
         value: own.reduce((s, l) => s + (l.value ?? 0), 0),
         lines: own.map((l) => ({
           _id: String(l._id),
@@ -88,6 +159,9 @@ export async function getActiveChallans() {
         })),
       };
     });
+
+  // Challans (goods on the road) first, then the pending requirements.
+  return [...challanEntries, ...pending];
 }
 
 export type ActiveChallan = Awaited<ReturnType<typeof getActiveChallans>>[number];

@@ -33,12 +33,15 @@ export function ActiveChallansModal({ onClose }: { onClose: () => void }) {
       c.project.name.toLowerCase().includes(q) ||
       c.lines.some((l) => (l.material?.name ?? l.productId).toLowerCase().includes(q))
   );
+  const hasPending = (list ?? []).some((c) => c.pending);
 
   return (
     <>
       <Modal open onClose={onClose} title="Active challans" maxWidth="max-w-4xl">
         <div className="space-y-4">
-          <p className="text-[13px] text-ink-500 -mt-1.5">Tap a challan to see its materials.</p>
+          <p className="text-[13px] text-ink-500 -mt-1.5">
+            {hasPending ? "Challans in transit and raised requirements still to be dispatched." : "Tap a challan to see its materials."}
+          </p>
 
           <div className="relative w-full">
             <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
@@ -61,7 +64,7 @@ export function ActiveChallansModal({ onClose }: { onClose: () => void }) {
             </div>
           ) : shown.length === 0 ? (
             <div className="text-center text-[13px] text-ink-400 py-8">
-              {list.length === 0 ? "No active challans — nothing is in transit right now." : "No challan matches that search."}
+              {list.length === 0 ? "Nothing in transit and no requirements pending right now." : "No challan matches that search."}
             </div>
           ) : (
             <div className="border border-paper-200 divide-y divide-paper-200 max-h-[68vh] overflow-y-auto">
@@ -75,19 +78,27 @@ export function ActiveChallansModal({ onClose }: { onClose: () => void }) {
                     className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3.5 text-left hover:bg-paper-100 transition-colors"
                   >
                     <div className="min-w-0 flex items-center gap-3">
-                      <span className="font-mono text-[15px] font-semibold text-ink-900 shrink-0">{c.challanNo}</span>
+                      {c.pending ? (
+                        <Chip tone="amber">Requested</Chip>
+                      ) : (
+                        <span className="font-mono text-[15px] font-semibold text-ink-900 shrink-0">{c.challanNo}</span>
+                      )}
                       <span className="text-[14.5px] font-medium text-ink-800 truncate">{c.project.name}</span>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
                       <span
                         className={clsx("text-[12px] tnum", age >= 3 ? "text-neg font-medium" : "text-ink-400")}
-                        title={`Created ${age === 0 ? "today" : `${age} day${age === 1 ? "" : "s"} ago`}`}
+                        title={`${c.pending ? "Raised" : "Created"} ${age === 0 ? "today" : `${age} day${age === 1 ? "" : "s"} ago`}`}
                       >
                         {age === 0 ? "today" : `${age}d old`}
                       </span>
-                      <Chip tone="blue">
-                        {c.inTransit}/{c.lines.length}
-                      </Chip>
+                      {c.pending ? (
+                        <Chip tone="amber">{c.lines.length} to send</Chip>
+                      ) : (
+                        <Chip tone="blue">
+                          {c.inTransit}/{c.lines.length}
+                        </Chip>
+                      )}
                       <span className="text-[14px] font-semibold text-ink-900 tnum">{inr(c.value)}</span>
                     </div>
                   </button>
