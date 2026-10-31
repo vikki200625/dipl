@@ -6,6 +6,7 @@ import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { DeliveryNotice } from "@/server/models/delivery-notice";
 import { DeliveryIssue } from "@/server/models/delivery-issue";
 import { WhatsAppMessage } from "@/server/models/whatsapp-message";
+import { User } from "@/server/models/user";
 import { openChallanForDay, getChallanShareToken } from "@/server/services/challan";
 
 /**
@@ -20,6 +21,11 @@ import { openChallanForDay, getChallanShareToken } from "@/server/services/chall
  *   WHATSAPP_TEMPLATE_NAME    approved template name (default: material_in_transit)
  *   WHATSAPP_TEMPLATE_LANG    template language code (default: en)
  *   WHATSAPP_DEFAULT_COUNTRY_CODE  prefixed to 10-digit numbers (default: 91)
+ *   WHATSAPP_DISPATCH_TEMPLATE_PREFIX  e.g. "dispatch_notice_" — when set (and PUBLIC_APP_URL is https),
+ *                             dispatches go out as one table message with the challan PDF attached,
+ *                             using the approved templates "<prefix>1" … "<prefix>6" (one per row count)
+ *   PUBLIC_APP_URL            the https address Meta can reach, used for the challan PDF link
+ *                             (falls back to NEXTAUTH_URL)
  */
 const GRAPH = "https://graph.facebook.com/v21.0";
 
@@ -138,15 +144,6 @@ function sendInTransitTemplate(to: string, params: string[], deliverPayload: str
   );
 }
 
-/** Sends a PDF (or other document) by public link — e.g. the delivery challan alongside the in-transit notice. */
-export function sendDocument(to: string, link: string, filename: string, caption: string, sentByName?: string) {
-  return sendAndLog(
-    to,
-    { to, type: "document", document: { link, filename, caption } },
-    { type: "document", text: `${filename}: ${caption}`, sentByName }
-  );
-}
-
 // Template variables cannot contain newlines, tabs or runs of spaces.
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -155,10 +152,112 @@ function summarise(lines: { name: string; qty: number; unit: string }[]) {
   return clean(text.length > 400 ? `${text.slice(0, 397)}...` : text);
 }
 
+/** Most item rows one table message can hold; anything beyond is folded into a "+N more" row. */
+const MAX_TABLE_ROWS = 6;
+
+const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+
+interface DispatchLine {
+  name: string;
+  qty: number;
+  unit: string;
+  value: number;
+}
+
 /**
- * Tells the project's manager and engineer, on WhatsApp, that material is in
- * transit — with a "Material delivered" button. Never throws: a WhatsApp
- * problem must not break a dispatch.
+ * Table rows for the message. A template body cannot hold a variable with line
+ * breaks, so every row is its own variable on its own line of the template —
+ * which is why there is one approved template per row count.
+ */
+function tableRows(lines: DispatchLine[]): string[] {
+  const rowOf = (l: DispatchLine, i: number) => clean(`${i + 1}. ${l.name} | ${num(l.qty)} ${l.unit} | ${inr(l.value)}`).slice(0, 250);
+  if (lines.length <= MAX_TABLE_ROWS) return lines.map(rowOf);
+  const shown = lines.slice(0, MAX_TABLE_ROWS - 1).map(rowOf);
+  return [...shown, `+${lines.length - (MAX_TABLE_ROWS - 1)} more items - see the challan`];
+}
+
+/**
+ * One message: the challan PDF as the header, the item table in the body, and
+ * the "Material delivered" / "Report an issue" buttons. A template (unlike a
+ * plain message) can carry the PDF and reach someone who has not written to us.
+ */
+function sendDispatchTemplate(
+  to: string,
+  o: {
+    prefix: string;
+    project: string;
+    code: string;
+    lines: DispatchLine[];
+    challanNo: string;
+    challanUrl: string;
+    deliverPayload: string;
+    issuePayload: string;
+  }
+) {
+  const rows = tableRows(o.lines);
+  const templateName = `${o.prefix}${rows.length}`;
+  const total = inr(o.lines.reduce((s, l) => s + l.value, 0));
+  const bodyParams = [clean(o.project), clean(o.code), ...rows, total, o.challanNo];
+  return sendAndLog(
+    to,
+    {
+      to,
+      type: "template",
+      template: {
+        name: templateName,
+        language: { code: process.env.WHATSAPP_TEMPLATE_LANG || "en" },
+        components: [
+          { type: "header", parameters: [{ type: "document", document: { link: o.challanUrl, filename: `${o.challanNo}.pdf` } }] },
+          { type: "body", parameters: bodyParams.map((text) => ({ type: "text", text })) },
+          { type: "button", sub_type: "quick_reply", index: "0", parameters: [{ type: "payload", payload: o.deliverPayload }] },
+          { type: "button", sub_type: "quick_reply", index: "1", parameters: [{ type: "payload", payload: o.issuePayload }] },
+        ],
+      },
+    },
+    { type: "template", text: `${o.challanNo} · ${o.project} (${o.code})\n${rows.join("\n")}\nTotal ${total}`, templateName }
+  );
+}
+
+/** Phones to alert for a project: the Project Managers it is allotted to, else the project's own manager/engineer. */
+async function recipientsFor(project: {
+  _id: unknown;
+  projectManager?: unknown;
+  projectEngineer?: unknown;
+}): Promise<{ name: string; phone: string }[]> {
+  const assigned = await User.find({ assignedProjects: project._id, isActive: true, isDeleted: { $ne: true } })
+    .select("name phone")
+    .lean<{ name: string; phone?: string }[]>();
+
+  const seen = new Set<string>();
+  const out: { name: string; phone: string }[] = [];
+  const add = (name: string, raw?: string) => {
+    if (!raw) return;
+    const phone = normalizePhone(raw);
+    if (phone.length < 11 || seen.has(phone)) return;
+    seen.add(phone);
+    out.push({ name, phone });
+  };
+
+  for (const u of assigned) add(u.name, u.phone);
+  if (out.length > 0) return out;
+
+  const people = [project.projectManager, project.projectEngineer] as (
+    | { name: string; phone?: string; status?: string; isDeleted?: boolean }
+    | null
+    | undefined
+  )[];
+  for (const p of people) {
+    if (!p || p.isDeleted || p.status === "inactive") continue;
+    add(p.name, p.phone);
+  }
+  return out;
+}
+
+/**
+ * Tells the Project Managers a project is allotted to, on WhatsApp, that material
+ * is in transit — with "Material delivered" / "Report an issue" buttons. Never
+ * throws: a WhatsApp problem must not break a dispatch.
  */
 export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)[]) {
   try {
@@ -170,14 +269,21 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
       .lean();
     if (logs.length === 0) return;
 
-    // A batch is always for one project, but group defensively.
-    const byProject = new Map<string, typeof logs>();
+    // One message per project per dispatch day — the same bucketing the Dispatched page and challans use.
+    const groups = new Map<string, { projectId: string; day: string; logs: typeof logs }>();
     for (const l of logs) {
-      const key = String(l.project);
-      byProject.set(key, [...(byProject.get(key) ?? []), l]);
+      const day = new Date(l.date).toISOString().slice(0, 10);
+      const key = `${String(l.project)}|${day}`;
+      const g = groups.get(key) ?? { projectId: String(l.project), day, logs: [] };
+      g.logs.push(l);
+      groups.set(key, g);
     }
 
-    for (const [projectId, projectLogs] of byProject) {
+    const prefix = process.env.WHATSAPP_DISPATCH_TEMPLATE_PREFIX;
+    const base = (process.env.PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "").replace(/\/$/, "");
+    const canAttachChallan = Boolean(prefix) && base.startsWith("https://");
+
+    for (const { projectId, day, logs: projectLogs } of groups.values()) {
       const project = await Project.findById(projectId)
         .select("projectId name projectManager projectEngineer")
         .populate("projectManager", "name phone status isDeleted")
@@ -185,44 +291,26 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
         .lean();
       if (!project) continue;
 
-      const people = [project.projectManager, project.projectEngineer] as unknown as (
-        | { name: string; phone: string; status?: string; isDeleted?: boolean }
-        | null
-        | undefined
-      )[];
-      const seen = new Set<string>();
-      const recipients: { name: string; phone: string }[] = [];
-      for (const p of people) {
-        if (!p?.phone || p.isDeleted || p.status === "inactive") continue;
-        const phone = normalizePhone(p.phone);
-        if (phone.length < 11 || seen.has(phone)) continue;
-        seen.add(phone);
-        recipients.push({ name: p.name, phone });
-      }
+      const recipients = await recipientsFor(project);
       if (recipients.length === 0) {
-        console.warn(`[whatsapp] project ${project.projectId} has no manager/engineer with a phone number; nothing sent`);
+        console.warn(`[whatsapp] project ${project.projectId} has no allotted Project Manager with a phone number; nothing sent`);
         continue;
       }
 
-      const materials = summarise(
-        projectLogs.map((l) => {
-          const m = l.material as unknown as { name?: string; unit?: string } | null;
-          return { name: m?.name ?? l.productId, qty: l.quantity, unit: m?.unit ?? "" };
-        })
-      );
+      const lines: DispatchLine[] = projectLogs.map((l) => {
+        const m = l.material as unknown as { name?: string; unit?: string } | null;
+        return { name: m?.name ?? l.productId, qty: l.quantity, unit: m?.unit ?? "", value: l.value ?? l.quantity * (l.rate ?? 0) };
+      });
 
-      // All these logs were dispatched today, so one challan covers the whole batch.
-      const today = new Date().toISOString().slice(0, 10);
-      let challanLink: string | null = null;
-      try {
-        const challan = await openChallanForDay(String(project._id), today);
-        const base = (process.env.NEXTAUTH_URL || "").replace(/\/$/, "");
-        if (challan && base) {
-          const token = await getChallanShareToken(challan._id);
-          if (token) challanLink = `${base}/api/whatsapp/challan-pdf/${token}`;
+      let challan: { no: string; url: string } | null = null;
+      if (canAttachChallan) {
+        try {
+          const doc = await openChallanForDay(String(project._id), day);
+          const token = doc ? await getChallanShareToken(doc._id) : null;
+          if (doc && token) challan = { no: doc.challanNo, url: `${base}/api/whatsapp/challan-pdf/${token}` };
+        } catch (err) {
+          console.error("[whatsapp] could not prepare the challan for WhatsApp", err);
         }
-      } catch (err) {
-        console.error("[whatsapp] could not prepare the challan for WhatsApp", err);
       }
 
       for (const r of recipients) {
@@ -232,12 +320,23 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
           recipientName: r.name,
           recipientPhone: r.phone,
         });
-        const result = await sendInTransitTemplate(
-          r.phone,
-          [clean(project.name), clean(project.projectId), materials],
-          `${DELIVER_PAYLOAD_PREFIX}${notice._id}`,
-          `${ISSUE_PAYLOAD_PREFIX}${notice._id}`
-        );
+        const deliverPayload = `${DELIVER_PAYLOAD_PREFIX}${notice._id}`;
+        const issuePayload = `${ISSUE_PAYLOAD_PREFIX}${notice._id}`;
+
+        const result =
+          challan && prefix
+            ? await sendDispatchTemplate(r.phone, {
+                prefix,
+                project: project.name,
+                code: project.projectId,
+                lines,
+                challanNo: challan.no,
+                challanUrl: challan.url,
+                deliverPayload,
+                issuePayload,
+              })
+            : await sendInTransitTemplate(r.phone, [clean(project.name), clean(project.projectId), summarise(lines)], deliverPayload, issuePayload);
+
         if (result.ok) {
           notice.waMessageId = result.id;
         } else {
@@ -246,10 +345,6 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
           console.error(`[whatsapp] could not notify ${r.name}: ${result.error}`);
         }
         await notice.save();
-
-        if (challanLink) {
-          await sendDocument(r.phone, challanLink, "Delivery Challan.pdf", `Delivery challan for ${project.name}`);
-        }
       }
     }
   } catch (err) {

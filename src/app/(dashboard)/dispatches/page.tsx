@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
-import { Chip } from "@/components/ui/status-badge";
+import { Chip, type Tone } from "@/components/ui/status-badge";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
 import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
@@ -41,6 +41,33 @@ interface DateGroup {
   total: number;
 }
 
+const STATUS_META: Record<string, { label: string; tone: Tone }> = {
+  delivered: { label: "Delivered", tone: "green" },
+  in_transit: { label: "In transit", tone: "blue" },
+  requested: { label: "Requested", tone: "amber" },
+};
+const STATUS_ORDER = ["delivered", "in_transit", "requested"] as const;
+
+function DispatchStatus({ rows }: { rows: Dispatch[] }) {
+  const counts: Record<string, number> = {};
+  for (const r of rows) {
+    const s = r.deliveryStatus ?? "requested";
+    counts[s] = (counts[s] ?? 0) + 1;
+  }
+  const present = STATUS_ORDER.filter((s) => counts[s]);
+  if (present.length === 0) return <span className="text-ink-300">—</span>;
+  if (present.length === 1) return <Chip tone={STATUS_META[present[0]].tone}>{STATUS_META[present[0]].label}</Chip>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {present.map((s) => (
+        <Chip key={s} tone={STATUS_META[s].tone}>
+          {counts[s]} {STATUS_META[s].label.toLowerCase()}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
 export default function DispatchesPage() {
   const [searchInput, setSearchInput] = useState("");
   const [selectedKey, setSelectedKey] = useState<{ date: string; projectKey: string } | null>(null);
@@ -64,9 +91,7 @@ export default function DispatchesPage() {
 
   async function sendRequested(ids: string[]) {
     setSending(true);
-    for (const id of ids) {
-      await apiPatch(`/api/dispatches/${id}/send`, {});
-    }
+    await apiPatch("/api/dispatches/send", { ids });
     setSending(false);
     load();
   }
@@ -161,6 +186,11 @@ export default function DispatchesPage() {
           {g.rows.length} material{g.rows.length === 1 ? "" : "s"}
         </span>
       ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (g) => <DispatchStatus rows={g.rows} />,
     },
     {
       key: "expected",
