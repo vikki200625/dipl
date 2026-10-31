@@ -1,0 +1,48 @@
+DIPL — Dual Plate NRV price update, WITH 40% discount applied
+Review only — nothing changed in the database yet.
+==============================================================================================================
+
+--- Existing items: price change ---
+Code      Item                                   Old (DB)   List price   Final (-40%)
+--------------------------------------------------------------------------------------------------------------
+VLV-030   Dual Plate NRV P.N -16 Kg · 2 1/2" · C&R  Rs. 5,626    Rs. 3,500      Rs. 2,100
+VLV-031   Dual Plate NRV P.N -16 Kg · 2" · C&R  Rs. 1,944    Rs. 2,850      Rs. 1,710
+VLV-032   Dual Plate NRV P.N -16 Kg · 3" · C&R  Rs. 4,694    Rs. 3,650      Rs. 2,190
+VLV-033   Dual Plate NRV P.N -16 Kg · 4" · C&R  Rs. 1,371    Rs. 4,600      Rs. 2,760
+VLV-034   Dual Plate NRV P.N -16 Kg · 6" · C&R  Rs. 6,175    Rs. 8,100      Rs. 4,860
+VLV-035   Dual Plate NRV P.N -16 Kg · 8" · C&R  Rs. 6,302   Rs. 12,500      Rs. 7,500
+VLV-036   Dual Plate NRV P.N -20 Kg · 2 1/2" · C&R    Rs. 825    Rs. 3,900      Rs. 2,340
+VLV-037   Dual Plate NRV P.N -20 Kg · 2" · C&R  Rs. 4,240    Rs. 3,150      Rs. 1,890
+VLV-038   Dual Plate NRV P.N -20 Kg · 3" · C&R  Rs. 1,810    Rs. 4,150      Rs. 2,490
+VLV-039   Dual Plate NRV P.N -20 Kg · 4" · C&R  Rs. 3,036    Rs. 5,750      Rs. 3,450
+VLV-040   Dual Plate NRV P.N -20 Kg · 6" · C&R  Rs. 2,171    Rs. 9,750      Rs. 5,850
+VLV-041   Dual Plate NRV P.N -20 Kg · 8" · C&R  Rs. 7,317   Rs. 15,000      Rs. 9,000
+VLV-042   Dual Plate NRV P.N -25 Kg · 2 1/2" · C&R  Rs. 5,948    Rs. 4,300      Rs. 2,580
+VLV-043   Dual Plate NRV P.N -25 Kg · 2" · C&R  Rs. 5,099    Rs. 3,425      Rs. 2,055
+VLV-044   Dual Plate NRV P.N -25 Kg · 3" · C&R  Rs. 4,885    Rs. 4,800      Rs. 2,880
+VLV-045   Dual Plate NRV P.N -25 Kg · 4" · C&R    Rs. 706    Rs. 7,500      Rs. 4,500
+VLV-046   Dual Plate NRV P.N -25 Kg · 6" · C&R  Rs. 3,952   Rs. 11,650      Rs. 6,990
+VLV-047   Dual Plate NRV P.N -25 Kg · 8" · C&R  Rs. 5,969   Rs. 24,000     Rs. 14,400
+
+--- New items to create (not in database yet) ---
+Proposed code   Item                                   List price   Final (-40%)
+--------------------------------------------------------------------------------------------------------------
+VLV-073         Dual Plate NRV P.N -10 Kg · 2" · C&R Rs. 2,500      Rs. 1,500
+VLV-074         Dual Plate NRV P.N -10 Kg · 2 1/2" · C&R Rs. 2,950      Rs. 1,770
+VLV-075         Dual Plate NRV P.N -10 Kg · 3" · C&R Rs. 3,200      Rs. 1,920
+VLV-076         Dual Plate NRV P.N -10 Kg · 4" · C&R Rs. 4,000      Rs. 2,400
+VLV-077         Dual Plate NRV P.N -10 Kg · 6" · C&R Rs. 7,100      Rs. 4,260
+VLV-078         Dual Plate NRV P.N -10 Kg · 8" · C&RRs. 10,500      Rs. 6,300
+VLV-079         Dual Plate NRV P.N -16 Kg · 5" · C&R Rs. 7,150      Rs. 4,290
+VLV-080         Dual Plate NRV P.N -20 Kg · 5" · C&R Rs. 7,950      Rs. 4,770
+VLV-081         Dual Plate NRV P.N -25 Kg · 5" · C&R Rs. 8,950      Rs. 5,370
+VLV-082         Dual Plate NRV P.N -16 Kg · 10" · C&RRs. 20,500     Rs. 12,300
+VLV-083         Dual Plate NRV P.N -20 Kg · 10" · C&RRs. 22,500     Rs. 13,500
+VLV-084         Dual Plate NRV P.N -25 Kg · 10" · C&RRs. 34,500     Rs. 20,700
+VLV-085         Dual Plate NRV P.N -16 Kg · 12" · C&RRs. 27,500     Rs. 16,500
+VLV-086         Dual Plate NRV P.N -20 Kg · 12" · C&RRs. 32,000     Rs. 19,200
+VLV-087         Dual Plate NRV P.N -25 Kg · 12" · C&RRs. 46,000     Rs. 27,600
+
+All: category Valves, make C&R, unit Nos, minStock 15 (same as existing Dual Plate NRV items).
+Discount: 40% off the list price you provided, applied to every row above.
+Not included this round: PN40 rating (you chose not to add it).

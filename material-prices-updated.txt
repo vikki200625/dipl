@@ -1,0 +1,44 @@
+DIPL — Butterfly valve price update, WITH 40% discount applied
+Review only — nothing changed in the database yet.
+==============================================================================================================
+
+--- Existing items: price change ---
+Code      Item                                   Old (DB)   List price   Final (-40%)
+--------------------------------------------------------------------------------------------------------------
+VLV-010   Butter Fly P.N -10 Kg · 2 1/2" · C&R  Rs. 4,200    Rs. 2,450      Rs. 1,470
+VLV-011   Butter Fly P.N -10 Kg · 2" · C&R      Rs. 1,774    Rs. 2,200      Rs. 1,320
+VLV-017   Butter Fly P.N -16 Kg · 8" · C&R      Rs. 4,692   Rs. 11,500      Rs. 6,900
+VLV-016   Butter Fly P.N -16 Kg · 6" · C&R      Rs. 1,131    Rs. 6,800      Rs. 4,080
+VLV-015   Butter Fly P.N -16 Kg · 4" · C&R      Rs. 5,027    Rs. 4,150      Rs. 2,490
+VLV-014   Butter Fly P.N -16 Kg · 3" · C&R      Rs. 6,943    Rs. 2,950      Rs. 1,770
+VLV-012   Butter Fly P.N -16 Kg · 2 1/2" · C&R  Rs. 5,033    Rs. 2,750      Rs. 1,650
+VLV-013   Butter Fly P.N -16 Kg · 2" · C&R      Rs. 6,104    Rs. 2,450      Rs. 1,470
+VLV-023   Butter Fly P.N -20 Kg · 8" · C&R      Rs. 8,144   Rs. 13,500      Rs. 8,100
+VLV-022   Butter Fly P.N -20 Kg · 6" · C&R        Rs. 775    Rs. 7,900      Rs. 4,740
+VLV-021   Butter Fly P.N -20 Kg · 4" · C&R      Rs. 7,790    Rs. 4,750      Rs. 2,850
+VLV-020   Butter Fly P.N -20 Kg · 3" · C&R      Rs. 3,598    Rs. 3,200      Rs. 1,920
+VLV-018   Butter Fly P.N -20 Kg · 2 1/2" · C&R  Rs. 3,308    Rs. 2,950      Rs. 1,770
+VLV-019   Butter Fly P.N -20 Kg · 2" · C&R      Rs. 3,948    Rs. 2,700      Rs. 1,620
+VLV-029   Butter Fly P.N -25 Kg · 8" · C&R      Rs. 2,914   Rs. 19,500     Rs. 11,700
+VLV-028   Butter Fly P.N -25 Kg · 6" · C&R      Rs. 6,071    Rs. 8,350      Rs. 5,010
+VLV-027   Butter Fly P.N -25 Kg · 4" · C&R      Rs. 3,234    Rs. 5,350      Rs. 3,210
+VLV-026   Butter Fly P.N -25 Kg · 3" · C&R      Rs. 2,847    Rs. 3,600      Rs. 2,160
+VLV-024   Butter Fly P.N -25 Kg · 2 1/2" · C&R    Rs. 917    Rs. 3,200      Rs. 1,920
+
+--- New items to create (not in database yet) ---
+Proposed code   Item                                  List price   Final (-40%)
+--------------------------------------------------------------------------------------------------------------
+VLV-062         Butter Fly P.N -10 Kg · 1 1/2" · C&R   Rs. 1,950      Rs. 1,170
+VLV-063         Butter Fly P.N -16 Kg · 1 1/2" · C&R   Rs. 2,150      Rs. 1,290
+VLV-064         Butter Fly P.N -20 Kg · 1 1/2" · C&R   Rs. 2,300      Rs. 1,380
+VLV-065         Butter Fly P.N -10 Kg · 5" · C&R       Rs. 4,500      Rs. 2,700
+VLV-066         Butter Fly P.N -16 Kg · 5" · C&R       Rs. 5,100      Rs. 3,060
+VLV-067         Butter Fly P.N -20 Kg · 5" · C&R       Rs. 6,350      Rs. 3,810
+VLV-068         Butter Fly P.N -25 Kg · 5" · C&R       Rs. 7,350      Rs. 4,410
+VLV-069         Butter Fly P.N -10 Kg · 10" · C&R     Rs. 21,000     Rs. 12,600
+VLV-070         Butter Fly P.N -16 Kg · 10" · C&R     Rs. 23,000     Rs. 13,800
+VLV-071         Butter Fly P.N -20 Kg · 10" · C&R     Rs. 26,500     Rs. 15,900
+VLV-072         Butter Fly P.N -25 Kg · 10" · C&R     Rs. 31,500     Rs. 18,900
+
+All: category Valves, make C&R, unit Nos, minStock 15 (same as existing VLV-010..061 butterfly valves).
+Discount: 40% off the list price you provided, applied to every row above.

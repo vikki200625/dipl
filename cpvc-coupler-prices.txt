@@ -1,0 +1,19 @@
+DIPL — CPVC FlameGuard Fittings: Coupler — matched against database
+Review only — nothing changed in the database yet.
+====================================================================================================
+
+--- Matched against existing: "C PVC Fire/S Coupler" ---
+Code      Size            Old (DB)   New (Ex Factory)
+----------------------------------------------------------------------------------------------------
+PVC-008   1"                 Rs. 426   Rs. 87
+PVC-007   1 1/4"             Rs. 215   Rs. 133
+PVC-006   1 1/2"             Rs. 135   Rs. 190
+PVC-010   2"                 Rs. 259   Rs. 270
+PVC-009   2 1/2"             Rs. 136   Rs. 500
+
+--- NOT found (no existing plain Coupler at these sizes) ---
+3/4"   Rs. 55   -- no existing C PVC Fire/S Coupler at this size
+3"     Rs. 700  -- no existing C PVC Fire/S Coupler at this size
+
+--- Left untouched: different product, not a match ---
+PVC-016   C PVC Fire/S Female Coupler · 1 x 1/2" · Rs. 449  -- this is a Female Coupler, a different item, not the plain Coupler in this table

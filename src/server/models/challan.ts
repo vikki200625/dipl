@@ -19,6 +19,8 @@ export interface IChallan extends Document {
   placeOfSupply?: string;
   timeOfSupply?: string;
   gstPercent: number;
+  /** Opaque id that lets the PDF be fetched without a login — e.g. by Meta's servers for a WhatsApp attachment. */
+  shareToken?: string;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -36,6 +38,7 @@ const ChallanSchema = new Schema<IChallan>(
     placeOfSupply: { type: String, trim: true },
     timeOfSupply: { type: String, trim: true },
     gstPercent: { type: Number, default: 18, min: 0, max: 28 },
+    shareToken: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }
@@ -43,6 +46,7 @@ const ChallanSchema = new Schema<IChallan>(
 
 ChallanSchema.index({ project: 1, dispatchDate: 1 }, { unique: true });
 ChallanSchema.index({ createdAt: -1 });
+ChallanSchema.index({ shareToken: 1 });
 
 // In dev, hot reload re-runs this file; drop the cached model so schema changes apply without a restart.
 if (process.env.NODE_ENV !== "production" && mongoose.models.Challan) mongoose.deleteModel("Challan");

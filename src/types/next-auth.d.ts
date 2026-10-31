@@ -8,13 +8,12 @@ declare module "next-auth" {
       email: string;
       role: string;
       permissions: string[];
+      assignedProjects: string[];
     };
   }
 
   interface User {
     id: string;
-    role: string;
-    permissions: string[];
   }
 }
 
@@ -23,5 +22,6 @@ declare module "next-auth/jwt" {
     id: string;
     role: string;
     permissions: string[];
+    assignedProjects: string[];
   }
 }

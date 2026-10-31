@@ -29,6 +29,8 @@ import {
   ClipboardCheck,
   AlertTriangle,
   Contact,
+  MessageCircle,
+  ShieldAlert,
   type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "./permissions";
@@ -46,6 +48,39 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+/**
+ * Roles other than Admin only ever see a hand-picked subset of pages, regardless of
+ * which granular permissions their role carries — this keeps a permission flag shared
+ * across pages (e.g. "inventory.view" also guarding Stock ledger, Dispatched, Challans)
+ * from leaking an unrelated page into a role's sidebar just because the flag matches.
+ */
+export const ROLE_PAGE_ALLOWLIST: Record<string, string[]> = {
+  PROJECT_MANAGER: ["/projects"],
+  PROCUREMENT: [
+    "/procurement",
+    "/procurement/new",
+    "/projects",
+    "/inventory",
+    "/grn",
+    "/profitability",
+    "/reports",
+    "/inventory/low-stock",
+    "/inventory/stock-movements",
+    "/dispatches",
+    "/delivery-issues",
+    "/inventory/products",
+    "/challans",
+  ],
+};
+
+/** The first page a role should land on — whatever shows first in their restricted sidebar. */
+export function getHomeHref(role?: string | null): string {
+  const allowed = role ? ROLE_PAGE_ALLOWLIST[role] : undefined;
+  if (!allowed) return "/app";
+  const firstItem = navigation.flatMap((g) => g.items).find((i) => allowed.includes(i.href));
+  return firstItem?.href ?? "/app";
+}
+
 export const navigation: NavGroup[] = [
   {
     label: "Operate",
@@ -55,6 +90,7 @@ export const navigation: NavGroup[] = [
       { label: "Site tracking", href: "/site-tracking", icon: MapPinCheck, permission: "site.visit" },
       { label: "Tasks", href: "/tasks", icon: ListTodo, permission: "task.view" },
       { label: "Service requests", href: "/service", icon: Wrench, permission: "service.view" },
+      { label: "WhatsApp", href: "/whatsapp", icon: MessageCircle, permission: "settings.view" },
       { label: "Add PO", href: "/procurement/new", icon: FilePlus, permission: "purchase_order.create" },
       { label: "Invoice capture", href: "/invoices", icon: ScanLine, permission: "goods_receipt.view" },
     ],
@@ -77,6 +113,7 @@ export const navigation: NavGroup[] = [
       { label: "Low stock", href: "/inventory/low-stock", icon: AlertTriangle, permission: "product.view" },
       { label: "Stock ledger", href: "/inventory/stock-movements", icon: ArrowLeftRight, permission: "inventory.view" },
       { label: "Dispatched", href: "/dispatches", icon: Send, permission: "inventory.view" },
+      { label: "Delivery issues", href: "/delivery-issues", icon: ShieldAlert, permission: "inventory.view" },
       { label: "SKU master", href: "/inventory/products", icon: Boxes, permission: "product.view" },
       { label: "Challans", href: "/challans", icon: FileText, permission: "inventory.view" },
       // { label: "Bundles", href: "/bundles", icon: PackageOpen, permission: "inventory.view" },

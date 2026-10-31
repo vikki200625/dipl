@@ -27,6 +27,10 @@ import "@/server/models/material";
 import "@/server/models/inventory-log";
 import "@/server/models/project-site-log";
 import "@/server/models/primary-order";
+import "@/server/models/whatsapp-message";
+import "@/server/models/delivery-issue";
+import "@/server/models/delivery-notice";
+import "@/server/models/challan";
 
 const MONGODB_URI = requireEnv("MONGODB_URI");
 

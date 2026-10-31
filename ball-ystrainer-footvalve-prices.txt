@@ -1,0 +1,39 @@
+DIPL — Ball Valve / Y-Strainer / Foot Valve price check
+Review only — nothing changed in the database yet. No discount applied yet.
+====================================================================================================
+
+--- Ball Valve (PN40) — C&R only, per your choice ---
+Code       Item                                        Old (DB)      New (list)
+VLV-007    Bass Screwed Ball valve · 1/2" (15mm) · C&R   Rs. 848  Rs. 480
+VLV-005    Bass Screwed Ball valve · 1" (25mm) · C&R  Rs. 1,069  Rs. 940
+Not in database yet (C&R, no existing size to match):
+  3/4" (20mm)     Rs. 630
+  1 1/4" (32mm)   Rs. 1,650
+  1 1/2" (40mm)   Rs. 2,300
+  2" (50mm)       Rs. 3,650
+(ANTICA ball valves VLV-006, VLV-008, VLV-009 left untouched, as requested.)
+
+--- Y-Strainer (PN16) — entirely new product line, 0 existing ---
+  25mm    Rs. 2,150
+  32mm    Rs. 2,500
+  40mm    Rs. 3,200
+  50mm    Rs. 4,350
+  65mm    Rs. 5,150
+  80mm    Rs. 6,350
+  100mm   Rs. 10,500
+  125mm   Rs. 14,750
+  150mm   Rs. 19,250
+  200mm   Rs. 32,500
+  250mm   Rs. 56,500
+
+--- Foot Valve (PN16) — make Normex ---
+Code       Item                                        Old (DB)      New (list)
+VLV-048    Foot Valves Flanged · 3" (80mm) · Normex   Rs. 3,518  Rs. 5,150
+VLV-049    Foot Valves Flanged · 4" (100mm) · Normex  Rs. 6,694  Rs. 7,950
+VLV-050    Foot Valves Flanged · 6" (150mm) · Normex  Rs. 6,478  Rs. 17,500
+VLV-051    Foot Valves Flanged · 8" (200mm) · Normex  Rs. 8,487  Rs. 32,750
+Not in database yet (Normex, no existing size to match):
+  2" (50mm)       Rs. 2,750
+  2 1/2" (65mm)   Rs. 3,250
+  5" (125mm)      Rs. 13,500
+  10" (250mm)     Rs. 75,250

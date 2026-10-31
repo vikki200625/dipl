@@ -35,24 +35,25 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         await User.updateOne({ _id: user._id }, { lastLogin: new Date() });
 
-        const role = await Role.findById(user.role);
-
-        return {
-          id: user._id.toString(),
-          name: user.name,
-          email: user.email,
-          role: role?.code || "VIEWER",
-          permissions: role?.permissions ? [...role.permissions] : [],
-        };
+        return { id: user._id.toString(), name: user.name, email: user.email };
       },
     }),
   ],
   callbacks: {
     async jwt({ token, user }) {
-      if (user) {
-        token.id = user.id;
-        token.role = (user as unknown as { role: string }).role;
-        token.permissions = (user as unknown as { permissions: string[] }).permissions;
+      if (user) token.id = user.id;
+      // Re-read role, permissions and project assignments from the DB on every request
+      // (not just at sign-in) so an admin's changes apply immediately, without the
+      // affected user having to sign out and back in.
+      if (token.id) {
+        await connectDB();
+        const dbUser = await User.findById(token.id).lean();
+        if (dbUser) {
+          const role = await Role.findById(dbUser.role).lean();
+          token.role = role?.code || "PROJECT_MANAGER";
+          token.permissions = role?.permissions ? [...role.permissions] : [];
+          token.assignedProjects = (dbUser.assignedProjects || []).map((p: { toString(): string }) => p.toString());
+        }
       }
       return token;
     },
@@ -61,6 +62,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.id = token.id as string;
         (session.user as unknown as { role: string }).role = token.role as string;
         (session.user as unknown as { permissions: string[] }).permissions = token.permissions as string[];
+        (session.user as unknown as { assignedProjects: string[] }).assignedProjects = token.assignedProjects as string[];
       }
       return session;
     },

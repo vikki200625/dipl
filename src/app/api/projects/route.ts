@@ -19,6 +19,9 @@ export async function GET(req: NextRequest) {
       if (p.get("priority")) f.priority = p.get("priority");
       return f;
     },
+    // A Project Manager only ever sees the projects assigned on their user record.
+    scopeFn: (user) =>
+      user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : null,
   });
 }
 

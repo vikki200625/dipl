@@ -10,6 +10,9 @@ import {
 import { createAuditLog } from "@/lib/audit";
 import type { Permission } from "@/config/permissions";
 import type { Model } from "mongoose";
+import type { getAuthenticatedUser as GetAuthUser } from "@/lib/api-utils";
+
+type AuthUser = NonNullable<Awaited<ReturnType<typeof GetAuthUser>>>;
 
 interface ListOptions {
   model: Model<unknown>;
@@ -18,6 +21,8 @@ interface ListOptions {
   populate?: string | string[];
   defaultSort?: string;
   filterFn?: (params: URLSearchParams) => Record<string, unknown>;
+  /** Restricts which records a user may see beyond their permission, e.g. a Project Manager's assigned projects. */
+  scopeFn?: (user: AuthUser) => Record<string, unknown> | null;
 }
 
 export async function handleList(req: NextRequest, options: ListOptions) {
@@ -41,6 +46,9 @@ export async function handleList(req: NextRequest, options: ListOptions) {
   if (options.filterFn) {
     Object.assign(filter, options.filterFn(params));
   }
+
+  const scope = options.scopeFn?.(user);
+  if (scope) Object.assign(filter, scope);
 
   const sortObj: Record<string, 1 | -1> = {};
   if (sort.startsWith("-")) {
@@ -67,6 +75,7 @@ interface GetOptions {
   model: Model<unknown>;
   permission: Permission;
   populate?: string | string[];
+  scopeFn?: (user: AuthUser) => Record<string, unknown> | null;
 }
 
 export async function handleGet(id: string, options: GetOptions) {
@@ -76,7 +85,8 @@ export async function handleGet(id: string, options: GetOptions) {
   if (!user.permissions.includes(options.permission))
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 
-  let query = options.model.findOne({ _id: id, isDeleted: { $ne: true } });
+  const scope = options.scopeFn?.(user);
+  let query = options.model.findOne({ _id: id, isDeleted: { $ne: true }, ...(scope || {}) });
   if (options.populate) {
     const pops = Array.isArray(options.populate) ? options.populate : [options.populate];
     for (const p of pops) query = query.populate(p);

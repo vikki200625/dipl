@@ -1,0 +1,18 @@
+DIPL — CPVC FlameGuard Pipes (3 Mtr) — matched against database
+Review only — nothing changed in the database yet.
+====================================================================================================
+
+--- Matched against existing materials: "C PVC Fire Sprinkler Pipe 3 mtr" ---
+Code      Size            Old (DB)   New (Ex Factory)
+----------------------------------------------------------------------------------------------------
+PVC-003   1" (25mm)          Rs. 435   Rs. 940
+PVC-002   1 1/4" (32mm)      Rs. 224   Rs. 1,430
+PVC-001   1 1/2" (40mm)      Rs. 180   Rs. 1,800
+PVC-005   2" (50mm)          Rs. 166   Rs. 2,660
+PVC-004   2 1/2" (65mm)      Rs. 415   Rs. 3,900
+
+--- NOT found in database (no matching pipe code for these two sizes) ---
+3/4" (20mm)     Rs. 620   -- closest existing item is PVC-037 "PVC Pipe Type-2" 3/4" (different product name/line, rate 380) -- not treated as a match
+3" (80mm)       Rs. 5,900  -- no existing C PVC Fire Sprinkler Pipe at this size at all
+
+So: this table maps to PVC-001..PVC-005 (5 existing), with two sizes (3/4" and 3") that would need to be added as new, since nothing in the database currently matches them under this product line.

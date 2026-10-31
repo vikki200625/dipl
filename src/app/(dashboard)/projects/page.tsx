@@ -132,7 +132,7 @@ export default function ProjectsPage() {
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <KpiCard title="Active projects" value={s.active} subtitle={`of ${s.total} total · ${s.onHold} on hold or delayed`} />
         <KpiCard title="Total contract value" value={inrShort(s.contractValue)} subtitle="BOQ total where a BOQ exists" />
         <KpiCard
@@ -149,24 +149,38 @@ export default function ProjectsPage() {
           title="Project-wise economics"
           description="Contract value, material and live contribution, project by project. Open a project for its BOQ and material ledger."
           actions={
-            <div className="flex flex-wrap gap-1" role="tablist" aria-label="Filter projects">
-              {FILTERS.map((f) => (
-                <button
-                  key={f.key}
-                  role="tab"
-                  aria-selected={filter === f.key}
-                  onClick={() => setFilter(f.key)}
-                  className={clsx(
-                    "px-2.5 py-1.5 text-[12px] font-medium border transition-colors",
-                    filter === f.key
-                      ? "bg-ink-900 text-paper-50 border-ink-900"
-                      : "border-paper-300 bg-paper-50 text-ink-600 hover:text-ink-900"
-                  )}
-                >
-                  {f.label} <span className="tnum opacity-60">{counts[f.key]}</span>
-                </button>
-              ))}
-            </div>
+            <>
+              <select
+                aria-label="Filter projects"
+                className="field sm:hidden w-auto min-w-[9rem]"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as FilterKey)}
+              >
+                {FILTERS.map((f) => (
+                  <option key={f.key} value={f.key}>
+                    {f.label} ({counts[f.key]})
+                  </option>
+                ))}
+              </select>
+              <div className="hidden sm:flex flex-wrap gap-1" role="tablist" aria-label="Filter projects">
+                {FILTERS.map((f) => (
+                  <button
+                    key={f.key}
+                    role="tab"
+                    aria-selected={filter === f.key}
+                    onClick={() => setFilter(f.key)}
+                    className={clsx(
+                      "px-2.5 py-1.5 text-[12px] font-medium border transition-colors",
+                      filter === f.key
+                        ? "bg-ink-900 text-paper-50 border-ink-900"
+                        : "border-paper-300 bg-paper-50 text-ink-600 hover:text-ink-900"
+                    )}
+                  >
+                    {f.label} <span className="tnum opacity-60">{counts[f.key]}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           }
         />
 

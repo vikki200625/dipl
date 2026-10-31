@@ -4,6 +4,9 @@ import { Project } from "@/server/models/project";
 import "@/server/models/employee"; // registers the model for populate()
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { DeliveryNotice } from "@/server/models/delivery-notice";
+import { DeliveryIssue } from "@/server/models/delivery-issue";
+import { WhatsAppMessage } from "@/server/models/whatsapp-message";
+import { openChallanForDay, getChallanShareToken } from "@/server/services/challan";
 
 /**
  * WhatsApp Business Cloud API (Meta). Everything here is optional: with no
@@ -21,6 +24,7 @@ import { DeliveryNotice } from "@/server/models/delivery-notice";
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 export const DELIVER_PAYLOAD_PREFIX = "dlv:";
+export const ISSUE_PAYLOAD_PREFIX = "iss:";
 
 export function isWhatsAppConfigured() {
   return Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
@@ -51,24 +55,96 @@ async function graphSend(body: Record<string, unknown>): Promise<{ ok: boolean; 
   }
 }
 
-/** Free-form text. Only delivered while the user's 24h service window is open (i.e. right after they tap a button). */
-export function sendText(to: string, text: string) {
-  return graphSend({ to, type: "text", text: { body: text } });
+/** Sends, then logs the attempt so it shows up in the WhatsApp chat page regardless of outcome. */
+async function sendAndLog(
+  to: string,
+  body: Record<string, unknown>,
+  log: { type: string; text: string; templateName?: string; sentByName?: string }
+) {
+  const result = await graphSend(body);
+  try {
+    await connectDB();
+    await WhatsAppMessage.create({
+      direction: "out",
+      phone: to,
+      type: log.type,
+      text: log.text,
+      templateName: log.templateName,
+      waMessageId: result.id,
+      status: result.ok ? "sent" : "failed",
+      error: result.ok ? undefined : result.error,
+      sentByName: log.sentByName,
+    });
+  } catch (err) {
+    console.error("[whatsapp] failed to log outbound message", err);
+  }
+  return result;
 }
 
-function sendInTransitTemplate(to: string, params: string[], payload: string) {
-  return graphSend({
+/** Free-form text. Only delivered while the user's 24h service window is open (i.e. right after they message in, or tap a button). */
+export function sendText(to: string, text: string, sentByName?: string) {
+  return sendAndLog(to, { to, type: "text", text: { body: text } }, { type: "text", text, sentByName });
+}
+
+/** Sends any approved template by name — this is how you reach someone outside the 24h text window. */
+export function sendTemplate(
+  to: string,
+  templateName: string,
+  languageCode: string,
+  bodyParams: string[],
+  sentByName?: string
+) {
+  return sendAndLog(
     to,
-    type: "template",
-    template: {
-      name: process.env.WHATSAPP_TEMPLATE_NAME || "material_in_transit",
-      language: { code: process.env.WHATSAPP_TEMPLATE_LANG || "en" },
-      components: [
-        { type: "body", parameters: params.map((text) => ({ type: "text", text })) },
-        { type: "button", sub_type: "quick_reply", index: "0", parameters: [{ type: "payload", payload }] },
-      ],
+    {
+      to,
+      type: "template",
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        ...(bodyParams.length > 0
+          ? { components: [{ type: "body", parameters: bodyParams.map((text) => ({ type: "text", text })) }] }
+          : {}),
+      },
     },
-  });
+    { type: "template", text: `Template "${templateName}": ${bodyParams.join(" · ")}`, templateName, sentByName }
+  );
+}
+
+/**
+ * The in-transit template, with two quick-reply buttons: "Material delivered" and
+ * "Report an issue". Meta must have this exact template (same name, same two
+ * quick-reply buttons, in that order) approved before this will actually deliver —
+ * see WHATSAPP_TEMPLATE_NAME below.
+ */
+function sendInTransitTemplate(to: string, params: string[], deliverPayload: string, issuePayload: string) {
+  const templateName = process.env.WHATSAPP_TEMPLATE_NAME || "material_in_transit";
+  return sendAndLog(
+    to,
+    {
+      to,
+      type: "template",
+      template: {
+        name: templateName,
+        language: { code: process.env.WHATSAPP_TEMPLATE_LANG || "en" },
+        components: [
+          { type: "body", parameters: params.map((text) => ({ type: "text", text })) },
+          { type: "button", sub_type: "quick_reply", index: "0", parameters: [{ type: "payload", payload: deliverPayload }] },
+          { type: "button", sub_type: "quick_reply", index: "1", parameters: [{ type: "payload", payload: issuePayload }] },
+        ],
+      },
+    },
+    { type: "template", text: `Template "${templateName}": ${params.join(" · ")}`, templateName }
+  );
+}
+
+/** Sends a PDF (or other document) by public link — e.g. the delivery challan alongside the in-transit notice. */
+export function sendDocument(to: string, link: string, filename: string, caption: string, sentByName?: string) {
+  return sendAndLog(
+    to,
+    { to, type: "document", document: { link, filename, caption } },
+    { type: "document", text: `${filename}: ${caption}`, sentByName }
+  );
 }
 
 // Template variables cannot contain newlines, tabs or runs of spaces.
@@ -135,6 +211,20 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
         })
       );
 
+      // All these logs were dispatched today, so one challan covers the whole batch.
+      const today = new Date().toISOString().slice(0, 10);
+      let challanLink: string | null = null;
+      try {
+        const challan = await openChallanForDay(String(project._id), today);
+        const base = (process.env.NEXTAUTH_URL || "").replace(/\/$/, "");
+        if (challan && base) {
+          const token = await getChallanShareToken(challan._id);
+          if (token) challanLink = `${base}/api/whatsapp/challan-pdf/${token}`;
+        }
+      } catch (err) {
+        console.error("[whatsapp] could not prepare the challan for WhatsApp", err);
+      }
+
       for (const r of recipients) {
         const notice = await DeliveryNotice.create({
           project: project._id,
@@ -145,7 +235,8 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
         const result = await sendInTransitTemplate(
           r.phone,
           [clean(project.name), clean(project.projectId), materials],
-          `${DELIVER_PAYLOAD_PREFIX}${notice._id}`
+          `${DELIVER_PAYLOAD_PREFIX}${notice._id}`,
+          `${ISSUE_PAYLOAD_PREFIX}${notice._id}`
         );
         if (result.ok) {
           notice.waMessageId = result.id;
@@ -155,6 +246,10 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
           console.error(`[whatsapp] could not notify ${r.name}: ${result.error}`);
         }
         await notice.save();
+
+        if (challanLink) {
+          await sendDocument(r.phone, challanLink, "Delivery Challan.pdf", `Delivery challan for ${project.name}`);
+        }
       }
     }
   } catch (err) {
@@ -202,5 +297,112 @@ export async function confirmDeliveryFromWhatsApp(noticeId: string, from: string
     await sendText(to, `Thank you ${notice.recipientName}. The material has been marked as delivered.`);
   } catch (err) {
     console.error("[whatsapp] confirmDeliveryFromWhatsApp failed", err);
+  }
+}
+
+/** Handles a tap on "Report an issue" — starts the description → photo conversation for that notice. */
+export async function startIssueReport(noticeId: string, from: string) {
+  const to = normalizePhone(from);
+  try {
+    if (!mongoose.isValidObjectId(noticeId)) return;
+    await connectDB();
+
+    const notice = await DeliveryNotice.findById(noticeId);
+    if (!notice || normalizePhone(notice.recipientPhone) !== to) return;
+
+    notice.issueState = "awaiting_description";
+    notice.issueDescription = undefined;
+    await notice.save();
+
+    await sendText(to, "Please describe the issue with this delivery.");
+  } catch (err) {
+    console.error("[whatsapp] startIssueReport failed", err);
+  }
+}
+
+/**
+ * Continues an issue report already in progress for this phone (description, then
+ * an optional photo). Returns true if the message was consumed as part of that
+ * conversation, so the webhook knows not to treat it as an ordinary inbound chat message.
+ */
+export async function continueIssueReport(
+  from: string,
+  message: { type: string; text?: string; imageId?: string }
+): Promise<boolean> {
+  const to = normalizePhone(from);
+  try {
+    await connectDB();
+    const notice = await DeliveryNotice.findOne({ recipientPhone: to, issueState: { $exists: true } }).sort({ updatedAt: -1 });
+    if (!notice || !notice.issueState) return false;
+
+    if (notice.issueState === "awaiting_description") {
+      const description = (message.text || "").trim();
+      if (!description) {
+        await sendText(to, "Please describe the issue in a few words.");
+        return true;
+      }
+      notice.issueDescription = description;
+      notice.issueState = "awaiting_photo";
+      await notice.save();
+      await sendText(to, "Thanks. Please attach a photo of the issue, or reply \"skip\" to finish without one.");
+      return true;
+    }
+
+    // awaiting_photo
+    const skip = message.type === "text" && (message.text || "").trim().toLowerCase() === "skip";
+    if (!skip && message.type !== "image") {
+      await sendText(to, "Please attach a photo, or reply \"skip\" to finish without one.");
+      return true;
+    }
+
+    let photo: Buffer | undefined;
+    let photoMimeType: string | undefined;
+    if (!skip && message.imageId) {
+      const media = await downloadWhatsAppMedia(message.imageId);
+      if (media) {
+        photo = media.buffer;
+        photoMimeType = media.mimeType;
+      }
+    }
+
+    await DeliveryIssue.create({
+      project: notice.project,
+      notice: notice._id,
+      reporterName: notice.recipientName,
+      reporterPhone: notice.recipientPhone,
+      description: notice.issueDescription || "(no description)",
+      photo,
+      photoMimeType,
+    });
+
+    notice.issueState = undefined;
+    notice.issueDescription = undefined;
+    await notice.save();
+
+    await sendText(to, "Thanks — we've logged this issue and our team will follow up.");
+    return true;
+  } catch (err) {
+    console.error("[whatsapp] continueIssueReport failed", err);
+    return false;
+  }
+}
+
+/** Downloads a WhatsApp inbound media file (two Graph API calls: resolve the id to a URL, then fetch it). */
+async function downloadWhatsAppMedia(mediaId: string): Promise<{ buffer: Buffer; mimeType: string } | null> {
+  try {
+    const meta = await fetch(`${GRAPH}/${mediaId}`, {
+      headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
+    });
+    if (!meta.ok) return null;
+    const { url, mime_type } = await meta.json();
+    if (!url) return null;
+
+    const file = await fetch(url, { headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` } });
+    if (!file.ok) return null;
+    const buffer = Buffer.from(await file.arrayBuffer());
+    return { buffer, mimeType: mime_type || "image/jpeg" };
+  } catch (err) {
+    console.error("[whatsapp] downloadWhatsAppMedia failed", err);
+    return null;
   }
 }

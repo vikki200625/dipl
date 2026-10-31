@@ -6,7 +6,7 @@ import { useSession, signOut } from "next-auth/react";
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { ChevronDown, MoreVertical, Menu, X } from "lucide-react";
-import { navigation } from "@/config/navigation";
+import { navigation, ROLE_PAGE_ALLOWLIST, getHomeHref } from "@/config/navigation";
 import { BRAND } from "@/config/brand";
 import { LogoMark, IconThemeToggle } from "@/components/brand";
 import { Modal } from "@/components/ui/modal";
@@ -31,6 +31,12 @@ export function Sidebar() {
   const permissions = (session?.user?.permissions as string[]) || [];
   const role = (session?.user as { role?: string } | undefined)?.role;
   const email = (session?.user as { email?: string } | undefined)?.email;
+  // Some roles only ever see a hand-picked subset of pages — see ROLE_PAGE_ALLOWLIST.
+  const allowedHrefs = role ? ROLE_PAGE_ALLOWLIST[role] : undefined;
+  const visibleNavigation = allowedHrefs
+    ? [{ label: "Workspace", items: navigation.flatMap((g) => g.items).filter((i) => allowedHrefs.includes(i.href)) }]
+    : navigation;
+  const homeHref = getHomeHref(role);
   const initial = session?.user?.name?.trim().charAt(0).toUpperCase() || "?";
 
   function toggleGroup(label: string) {
@@ -63,7 +69,7 @@ export function Sidebar() {
   const panel = (
     <>
       <div className="px-4 pt-5 pb-4 max-lg:pt-4">
-        <Link href="/app" className="flex items-center gap-2.5">
+        <Link href={homeHref} className="flex items-center gap-2.5">
           <LogoMark />
           <div className="min-w-0">
             <div className="text-[13.5px] font-semibold text-ink-900 leading-tight truncate">{BRAND.name}</div>
@@ -76,7 +82,7 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto px-2.5 pb-4 space-y-5">
-        {navigation.map((group) => {
+        {visibleNavigation.map((group) => {
           const items = group.items.filter((i) => {
             if (!i.permission) return true;
             const required = Array.isArray(i.permission) ? i.permission : [i.permission];
@@ -165,7 +171,7 @@ export function Sidebar() {
         >
           {open ? <X className="w-5 h-5" strokeWidth={1.8} /> : <Menu className="w-5 h-5" strokeWidth={1.8} />}
         </button>
-        <Link href="/app" className="flex items-center gap-2 min-w-0">
+        <Link href={homeHref} className="flex items-center gap-2 min-w-0">
           <LogoMark size="sm" />
           <span className="text-[13px] font-semibold text-ink-900 truncate">{BRAND.name}</span>
         </Link>

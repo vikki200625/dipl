@@ -14,6 +14,9 @@ export interface IDeliveryNotice extends Document {
   status: "sent" | "failed" | "confirmed";
   error?: string;
   confirmedAt?: Date;
+  /** Where the "Report an issue" conversation is at for this notice, if someone tapped that button. */
+  issueState?: "awaiting_description" | "awaiting_photo";
+  issueDescription?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,6 +31,8 @@ const DeliveryNoticeSchema = new Schema<IDeliveryNotice>(
     status: { type: String, enum: ["sent", "failed", "confirmed"], default: "sent" },
     error: { type: String },
     confirmedAt: { type: Date },
+    issueState: { type: String, enum: ["awaiting_description", "awaiting_photo"] },
+    issueDescription: { type: String },
   },
   { timestamps: true }
 );

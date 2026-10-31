@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { signIn } from "next-auth/react";
+import { signIn, getSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { getHomeHref } from "@/config/navigation";
 
 export function LoginForm() {
   const router = useRouter();
@@ -22,7 +23,12 @@ export function LoginForm() {
         setError("Those credentials are not recognised.");
         return;
       }
-      router.replace(callback.startsWith("/") && !callback.startsWith("//") ? callback : "/app");
+      let target = callback.startsWith("/") && !callback.startsWith("//") ? callback : "/app";
+      if (target === "/app") {
+        const session = await getSession();
+        target = getHomeHref((session?.user as { role?: string } | undefined)?.role);
+      }
+      router.replace(target);
       router.refresh();
     } catch {
       setError("Could not reach the server. Please try again.");

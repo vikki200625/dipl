@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const publicPrefixes = ["/login", "/api/auth", "/landing/", "/api/whatsapp/webhook"];
+const publicPrefixes = ["/login", "/api/auth", "/landing/", "/api/whatsapp/webhook", "/api/whatsapp/challan-pdf/"];
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -23,5 +23,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|webp)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|webp|pdf)$).*)"],
 };

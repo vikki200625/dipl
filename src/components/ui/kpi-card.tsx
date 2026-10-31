@@ -25,7 +25,7 @@ export function KpiCard({ title, value, subtitle, icon: Icon, tone = "default", 
         <div className="label">{title}</div>
         {Icon && <Icon className="h-4 w-4 text-ink-400 shrink-0" strokeWidth={1.7} />}
       </div>
-      <div className={clsx("mt-2 font-serif text-[30px] leading-none tnum", toneCls[tone])}>{value}</div>
+      <div className={clsx("mt-2 font-serif text-[22px] sm:text-[30px] leading-none tnum", toneCls[tone])}>{value}</div>
       {subtitle && <div className="mt-2 text-[12px] text-ink-500 leading-snug">{subtitle}</div>}
       {trend && (
         <div className="mt-2 flex items-center gap-1 text-[12px]">

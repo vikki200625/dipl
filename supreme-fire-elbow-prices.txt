@@ -1,0 +1,39 @@
+DIPL — Supreme Fire MRP List (01/08/2026) — 90 Deg Elbow matched against database
+Review only — nothing changed in the database yet.
+====================================================================================================
+
+--- Matched: "C PVC Fire/S Elbow (90 Deg)" ---
+Code      Size            Old (DB)   New (Ex Factory)
+----------------------------------------------------------------------------------------------------
+PVC-013   1"                 Rs. 199   Rs. 131
+PVC-012   1 1/4"              Rs. 98   Rs. 210
+PVC-011   1 1/2"             Rs. 346   Rs. 310
+PVC-015   2"                 Rs. 217   Rs. 480
+PVC-014   2 1/2"             Rs. 377   Rs. 850
+
+--- NOT found (no existing 90 Deg Elbow at these sizes) ---
+3/4"   Rs. 85
+3"     Rs. 1,250
+
+--- Also in this PDF, not yet matched (entirely new, no existing item) ---
+90 Deg Reducing Elbow   1" X 3/4"                     Rs. 115
+
+--- Not part of this request (different product, MS/GI metal fittings, different vendor) ---
+PF-xxx "MS B/W S-40 ELBOW" / "GI SCH 40 ELBOW" etc. — these are steel/GI elbows (sheet: MS Reducer / Elbow / Flange), not CPVC FlameGuard. Not touched by this PDF.
+
+--- Rest of this PDF (not matched yet, available for a later round) ---
+  - 45 Deg Elbow                              7 sizes: 3/4,1,1 1/4,1 1/2,2,2 1/2,3"
+  - Equal Tee                                 7 sizes: 3/4,1,1 1/4,1 1/2,2,2 1/2,3"
+  - Reducing Tee                              18 size combinations
+  - Cross Tee                                 7 sizes: 3/4,1,1 1/4,1 1/2,2,2 1/2,3"
+  - Reducer                                   8 size combinations
+  - Reducer Bushing                           9 size combinations
+  - Cap                                       7 sizes: 3/4,1,1 1/4,1 1/2,2,2 1/2,3"
+  - Flange (One Piece)                        7 sizes: 3/4,1,1 1/4,1 1/2,2,2 1/2,3"
+  - Sprinkler Hd Tee + SocXSR FPT variant     several size combos
+  - Female Adapter + (SR) variant             several sizes
+  - Female / SPG Female Sprinkler HD Adapter + (SR) variantsseveral sizes
+  - Male Adapter                              3 sizes
+  - Torque Safe 90 deg Sprinkler Head Elbow + (SR) variantseveral sizes
+  - Solvent Cement                            Pint / Quart
+  - Clip                                      3/4" (20mm)

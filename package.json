@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "seed": "tsx src/scripts/seed.ts",
+    "sync:roles": "tsx --env-file=.env.local src/scripts/sync-roles.ts",
     "rebuild:materials": "tsx src/scripts/rebuild-project-materials.ts",
     "import:materials": "tsx --env-file=.env.local src/scripts/import-materials.ts",
     "seed:inventory-logs": "tsx --env-file=.env.local src/scripts/seed-inventory-logs.ts",

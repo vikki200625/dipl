@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Separate customer website project with its own config.
+    "website/**",
   ]),
 ]);
 

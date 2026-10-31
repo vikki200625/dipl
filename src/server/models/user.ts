@@ -8,6 +8,8 @@ export interface IUser extends Document {
   role: mongoose.Types.ObjectId;
   phone?: string;
   department?: string;
+  /** Projects this user may see. Only meaningful when role is PROJECT_MANAGER. */
+  assignedProjects?: mongoose.Types.ObjectId[];
   isActive: boolean;
   isDeleted: boolean;
   lastLogin?: Date;
@@ -25,6 +27,7 @@ const UserSchema = new Schema<IUser>(
     role: { type: Schema.Types.ObjectId, ref: "Role", required: true },
     phone: { type: String, trim: true },
     department: { type: String, trim: true },
+    assignedProjects: [{ type: Schema.Types.ObjectId, ref: "Project" }],
     isActive: { type: Boolean, default: true },
     isDeleted: { type: Boolean, default: false },
     lastLogin: { type: Date },

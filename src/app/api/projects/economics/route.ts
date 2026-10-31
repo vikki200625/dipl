@@ -8,7 +8,9 @@ export async function GET() {
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
   if (!user.permissions.includes("project.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
-  const { economics, materials } = await computeEconomics({ status: { $ne: "cancelled" } });
+  const scope =
+    user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : {};
+  const { economics, materials } = await computeEconomics({ status: { $ne: "cancelled" }, ...scope });
   const sum = (k: "contractValue" | "earned" | "atSite" | "contribution" | "totalCost") =>
     economics.reduce((s, e) => s + e[k], 0);
 

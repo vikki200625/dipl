@@ -1,0 +1,421 @@
+DIPL — Material price list (393 items)
+Generated 2026-10-31 from local database
+====================================================================================================
+
+
+--- 4 Way & Hydrant ---
+HYD-001     4 WAY                                                        Rs. 11,277 / Nos
+HYD-002     DIS WASHER                                                    Rs. 4,692 / Nos
+HYD-003     Four Way                                                      Rs. 2,708 / Nos
+HYD-004     HYDRENT WHEEL                                                 Rs. 6,959 / Nos
+HYD-005     S S DOUBLE HYDRANT VALVE                                      Rs. 5,155 / Nos
+HYD-006     S S SINGLE HYDRANT VALVE                                      Rs. 6,479 / Nos
+HYD-007     S S SINGLE HYDRANT VALVE COMM (NON ISI)                       Rs. 6,753 / Nos
+HYD-010     Short Brach pipe                                              Rs. 2,756 / Nos
+HYD-008     SS working Parts Comercial Body - 4 Way - Plain               Rs. 8,084 / Nos
+HYD-009     SS working Parts Comercial Body - 4 Way - Thread              Rs. 4,020 / Nos
+
+--- Cable ---
+CBL-002     2 CORE x 1.5 SQMM · 2C x 1.5 · ARMOND CABLE                      Rs. 65 / Mtr
+CBL-003     2 CORE x 1.5 SQMM · 2C x 1.5 · FLEXIBLE                          Rs. 67 / Mtr
+CBL-001     2 CORE X 1SQMM · 2C x 1 · FLEXIBLE/POLYCAB                      Rs. 109 / Mtr
+CBL-005     3 CORE x 1.5 SQMM · 3C x 1.5 · FLEXIBLE                          Rs. 91 / Mtr
+CBL-004     3 CORE X 1.5 SQMM · 3C x 1.5 · FLEXIBLE/POLYCAB                  Rs. 87 / Mtr
+CBL-006     3 CORE x 25SQMM · 3C x 25 · ARD POLYCABLE                        Rs. 44 / Mtr
+CBL-007     3 CORE x 4 SQMM · 3C x 4 · ARMOND CABLE                          Rs. 59 / Mtr
+CBL-008     4 CORE x 1.5.SQMM (FRLS) · 4C x 1.5 SQ · FRLS-ARMOND CABLE          Rs. 21 / Mtr
+CBL-009     4 CORE x 6 SQMM · 4C x 6 · ARMOND CABLE                         Rs. 107 / Mtr
+
+--- Control Panel & Pump ---
+CPP-001     100 + 100 + 7.5 + 7.5HP · 100 + 100 + 7.5 + 7.5HP            Rs. 85,000 / Nos
+CPP-002     100 + 75 + 10 +10HP · 100 + 75 + 10 +10HP                    Rs. 74,851 / Nos
+CPP-003     100 + 75 + 7.5 + 10HP · 100 + 75 + 7.5 + 10HP                Rs. 33,800 / Nos
+CPP-004     100 + 75 + 7.5 + 7.5HP + 9BHP · 100 + 75 + 7.5 + 7.5HP + 9BHP      Rs. 31,426 / Nos
+CPP-005     10HP · 10HP · KIRLOSKAR                                      Rs. 13,701 / Nos
+CPP-006     15HP · 15HP · KIRLOSKAR                                      Rs. 70,522 / Nos
+CPP-007     2900RPM · 7.5HP · KIRLOSKAR                                  Rs. 73,698 / Nos
+CPP-008     30 + 30 + 5 + 5HP · 30 + 30 + 5 + 5HP                        Rs. 85,728 / Nos
+CPP-009     45 + 45 + 5.5 + 5.5HP · 45 + 45 + 5.5 + 5.5HP                Rs. 15,945 / Nos
+CPP-010     5 HP · 5HP · KIRLOSKAR                                       Rs. 88,511 / Nos
+CPP-011     6HP · 6HP · KIRLOSKAR                                        Rs. 19,822 / Nos
+CPP-012     7.5HP · 7.5HP · KIRLOSKAR                                    Rs. 22,363 / Nos
+CPP-013     75 + 60 + 7.5 + 7.5HP · 75 + 60 + 7.5 + 7.5HP                Rs. 67,486 / Nos
+CPP-014     ENGINE Pump · 2400 LPM/105MTR · KIRLOSKAR                    Rs. 14,346 / Nos
+CPP-017     Jocky Pump · 180 LPM/90MTR · KIRLOSKAR                       Rs. 17,357 / Nos
+CPP-015     Jocky Pump · 180 LPM/110MTR · KIRLOSKAR                      Rs. 14,087 / Nos
+CPP-016     Jocky Pump · 180 LPM/56MTR · KIRLOSKAR                       Rs. 61,161 / Nos
+CPP-018     Jocky Pump · 180LPM/85MTR · KIRLOSKAR                        Rs. 33,771 / Nos
+CPP-023     MAIN PUMP · 2400 LPM/85MTR · KIRLOSKAR                       Rs. 11,066 / Nos
+CPP-021     MAIN PUMP · 2400 LPM/105MTR · KIRLOSKAR                      Rs. 12,835 / Nos
+CPP-019     MAIN PUMP · 1400 LPM/50MTR · KIRLOSKAR                       Rs. 40,413 / Nos
+CPP-020     MAIN PUMP · 2400 LPM/100MTR · KIRLOSKAR                      Rs. 67,526 / Nos
+CPP-024     MAIN PUMP · 2400 LPM/90MTR · KIRLOSKAR                       Rs. 65,103 / Nos
+CPP-022     MAIN PUMP · 2400 LPM/110MTR · KIRLOSKAR                      Rs. 72,716 / Nos
+CPP-028     Sprinkler Pump · 1800 LPM/85MTR · KIRLOSKAR                  Rs. 11,415 / Nos
+CPP-029     Sprinkler Pump · 1800 LPM/90MTR · KIRLOSKAR                  Rs. 83,904 / Nos
+CPP-027     Sprinkler Pump · 1800 LPM/ 90MTR · KIRLOSKAR                 Rs. 13,050 / Nos
+CPP-026     Sprinkler Pump · 1800 LPM/ 110MTR · KIRLOSKAR                Rs. 18,392 / Nos
+CPP-025     Sprinkler Pump · 1800 LPM/ 105MTR · KIRLOSKAR                Rs. 87,539 / Nos
+
+--- Extinguisher ---
+EXT-003     Extinguisher Fire ABC type · 9 Kg                             Rs. 3,213 / Nos
+EXT-001     Extinguisher Fire ABC type · 4 KG                             Rs. 1,200 / Nos
+EXT-002     Extinguisher Fire ABC type · 6 KG                             Rs. 1,274 / Nos
+EXT-004     Fire Bucket with Stand · MS                                     Rs. 944 / Nos
+
+--- Fire Alarm Panel ---
+FAP-001     COMBINE MCP HOOTER PLATE-PA                                  Rs. 15,000 / Nos
+FAP-002     COMBINE MCP HOOTER WITH & DETECTOR MODULE PLATE               Rs. 3,072 / Nos
+FAP-003     CONVENTIONAL COMBINE MCP HOOTER PLATE                        Rs. 12,124 / Nos
+FAP-004     CONVENTIONAL MCP                                             Rs. 17,999 / Nos
+FAP-005     CONVENTIONAL MCP (ABS)                                          Rs. 800 / Nos
+FAP-006     CONVENTIONAL MCP HOOTER PA BOX-PA                             Rs. 6,969 / Nos
+FAP-007     CONVENTIONAL MCP HOOTER STD BOX-PA                           Rs. 12,207 / Nos
+FAP-013     FIRE ALARM PANEL SYSTEM · 4 Zone                              Rs. 5,051 / Nos
+FAP-009     FIRE ALARM PANEL SYSTEM · 2 Zone                              Rs. 6,679 / Nos
+FAP-014     FIRE ALARM PANEL SYSTEM · 6 Zone                             Rs. 12,812 / Nos
+FAP-012     FIRE ALARM PANEL SYSTEM · 25 Zone                            Rs. 14,772 / Nos
+FAP-010     FIRE ALARM PANEL SYSTEM · 22 Zone                            Rs. 17,702 / Nos
+FAP-008     FIRE ALARM PANEL SYSTEM · 16 Zone                            Rs. 16,284 / Nos
+FAP-011     FIRE ALARM PANEL SYSTEM · 23 Zone                             Rs. 1,149 / Nos
+FAP-016     FIRE ALARM PANEL SYSTEM -PA · 23 Zone                         Rs. 1,714 / Nos
+FAP-017     FIRE ALARM PANEL SYSTEM -PA · 4 Zone                          Rs. 6,993 / Nos
+FAP-015     FIRE ALARM PANEL SYSTEM -PA · 17 Zone                         Rs. 5,848 / Nos
+FAP-018     FIRE ALARM PANEL SYSTEM -PA · 7 Zone                          Rs. 2,078 / Nos
+FAP-019     SMOKE DETECTOR                                                Rs. 3,550 / Nos
+
+--- Hardware & Supports ---
+HW-002      Anchor Fastner · 8MM x 4" · GI                                  Rs. 263 / Pc
+HW-001      Anchor Fastner · 10MM x 4" · GI                                 Rs. 600 / Pc
+HW-003      Anchor Fastner ( FISHER) · 10MM x 3" · GI                       Rs. 203 / Pc
+HW-005      Bullet Fastner (FISHER) · 8MM · GI                               Rs. 36 / Pc
+HW-004      Bullet Fastner (FISHER) · 10MM · GI                             Rs. 199 / Pc
+HW-006      C.I HOSE NIPPAL · 3/4" · GI                                     Rs. 243 / Pc
+HW-010      Flexible Hose Dropper · 1/2" x 500MM · Non Ul                   Rs. 296 / Nos
+HW-011      Flexible Hose Dropper · 1/2" x 700MM · Non Ul                   Rs. 245 / Nos
+HW-008      Flexible Hose Dropper · 1/2" x 1000MM · Non Ul                  Rs. 121 / Nos
+HW-009      Flexible Hose Dropper · 1/2" x 1200MM · Non Ul                  Rs. 173 / Nos
+HW-007      Flexible Hose Dropper · 1 MTR                                   Rs. 306 / Nos
+HW-012      Hi Tech Rod · 10MM x 2mtr · GI                                  Rs. 344 / Pc
+HW-013      Hi Tech Rod · 8MM x 2mtr · GI                                   Rs. 277 / Pc
+HW-016      Hitech Clamp · 1" · GI                                           Rs. 70 / Pc
+HW-015      Hitech Clamp · 1 1/4" · GI                                      Rs. 309 / Pc
+HW-014      Hitech Clamp · 1 1/2" · GI                                      Rs. 204 / Pc
+HW-018      Hitech Clamp · 2" · GI                                          Rs. 230 / Pc
+HW-019      Hitech Clamp · 3" · GI                                          Rs. 130 / Pc
+HW-017      Hitech Clamp · 2 1/2" · GI                                      Rs. 173 / Pc
+HW-020      Hitech Clamp · 4" · GI                                          Rs. 255 / Pc
+HW-021      Hitech Clamp · 6" · GI                                          Rs. 178 / Pc
+HW-022      Nut · 10MM · GI                                                 Rs. 215 / Kg
+HW-023      Nut · 8MM · GI                                                  Rs. 108 / Kg
+HW-025      Nut Bolt · 5/8" x 2" · GI                                       Rs. 146 / Kg
+HW-027      Nut Bolt · 5/8" x 4" · GI                                        Rs. 73 / Kg
+HW-024      Nut Bolt · 5/8" x 2 1/2" · GI                                   Rs. 152 / Kg
+HW-028      Nut Bolt · 5/8" x 5" · GI                                       Rs. 342 / Kg
+HW-029      Nut Bolt · 5/8" x 6" · GI                                       Rs. 289 / Kg
+HW-026      Nut Bolt · 5/8" x 3" · GI                                        Rs. 73 / Kg
+HW-030      U BOLT · 3/8" x 3" · GI                                         Rs. 231 / Pc
+HW-031      U BOLT · 3/8" x 4" · GI                                          Rs. 59 / Pc
+HW-032      U BOLT · 3/8" x 6" · GI                                          Rs. 30 / Pc
+HW-035      Washer · 8MM · GI                                               Rs. 213 / Kg
+HW-034      Washer · 10MM · GI                                              Rs. 101 / Kg
+HW-036      Washer · 8MM · GI                                                Rs. 54 / Pc
+HW-033      WEDGE BOLT · 10 x 75                                            Rs. 226 / Nos
+
+--- Hose Reel & Box ---
+HRB-001     FRP HOSE CABINET (SINGLE DOOR WITH RUBBER GLASS FITTING SIZE 510 x 510 X200mm) · 510x510x200MM       Rs. 4,363 / Nos
+HRB-002     M.S. FIRE HOSE BOX SINGLE DOOR WITH RUBBER GLASS FITTING (510 x 510 x 200MM) · 510x510x200MM · MS       Rs. 3,118 / Nos
+HRB-003     M.S. FIRE HOSE REEL DRUM · MS                                 Rs. 7,796 / Nos
+HRB-004     M.S. FIRE HOSE REEL DRUM (POWER COATED WITH TYPE II THERMOPLAST HOSE & PVC SHUT OFF NOZZLE) · MS       Rs. 5,189 / Nos
+
+--- NewAge ---
+NA-001      Canvas Hose Pipe 15mtr long with aluminium coupling           Rs. 5,852 / Nos
+NA-002      Flexible Dropper - 1 mtr                                      Rs. 3,967 / Nos
+NA-003      SS 304 Double hydrent valve                                   Rs. 3,087 / Nos
+NA-004      SS 304 Single hydrent valve                                   Rs. 3,400 / Nos
+NA-005      SS working Parts Comercial Body - 4 Way - Plain               Rs. 4,897 / Nos
+NA-006      SS working Parts Comercial Body-4 Way -Thread- NRV type       Rs. 5,578 / Nos
+NA-007      UL Listed Concealed Sprinkler -68 Degree                      Rs. 4,978 / Nos
+NA-008      UL Listed Pendent Sprinkler -68 Degree                        Rs. 2,569 / Nos
+NA-009      UL Listed Side Throw Sprinkler -68 Degree                     Rs. 2,483 / Nos
+NA-010      UL Listed Side Throw Sprinkler -79 Degree                     Rs. 1,203 / Nos
+
+--- Paint ---
+PNT-001     Black Japan · 5 Ltr · ASIAN                                   Rs. 3,322 / Ltr
+PNT-002     Primer Yellow Zinc · 20 Ltr · BERGER                          Rs. 3,027 / Ltr
+PNT-003     Primer Yellow Zinc · 4 Ltr · Asian                            Rs. 3,242 / Ltr
+PNT-004     Red Paint · 20 Ltr · Berger                                   Rs. 2,532 / Ltr
+PNT-005     Red Paint · 4 Ltr · Asian                                     Rs. 3,045 / Ltr
+
+--- Pipe Fittings ---
+PF-001      130 PCD MATCHING FLANGE (PUMP)                                  Rs. 350 / Nos
+PF-003      Anchor Fastner · 8MM x 4" · GI                                Rs. 1,045 / Pc
+PF-002      Anchor Fastner · 10MM x 4" · GI                                  Rs. 29 / Pc
+PF-004      Anchor Fastner ( FISHER) · 10MM x 3" · GI                     Rs. 1,036 / Pc
+PF-005      BARREL NIPPLE · 25 X200mm · GI                                  Rs. 209 / Nos
+PF-006      BARREL NIPPLE · 25 X300mm · GI                                  Rs. 189 / Nos
+PF-008      Bullet Fastner (FISHER) · 8MM · GI                            Rs. 1,170 / Pc
+PF-007      Bullet Fastner (FISHER) · 10MM · GI                             Rs. 557 / Pc
+PF-009      C.I HOSE NIPPAL · 3/4" · GI                                     Rs. 692 / Pc
+PF-011      COUPLING · 25MM · MS                                            Rs. 644 / Nos
+PF-010      COUPLING · 15MM · GI                                            Rs. 210 / Nos
+PF-012      DUMMY PLATE · 80MM · GI                                          Rs. 58 / Nos
+PF-014      FLANGE FOR PUMP ROOM · OD 235 x ID 100 x PCD 180 · GI           Rs. 279 / Nos
+PF-015      FLANGE FOR PUMP ROOM · OD 270 x ID 125 x PCD 110 · GI           Rs. 459 / Nos
+PF-013      FLANGE FOR PUMP ROOM · OD 150 x ID 40 x PCD 115 · GI          Rs. 1,120 / Nos
+PF-019      Flexible Hose Dropper · 1/2" x 500MM · Non Ul                   Rs. 782 / Nos
+PF-020      Flexible Hose Dropper · 1/2" x 700MM · Non Ul                   Rs. 414 / Nos
+PF-017      Flexible Hose Dropper · 1/2" x 1000MM · Non Ul                  Rs. 300 / Nos
+PF-018      Flexible Hose Dropper · 1/2" x 1200MM · Non Ul                  Rs. 703 / Nos
+PF-016      Flexible Hose Dropper · 1 MTR                                 Rs. 1,080 / Nos
+PF-022      G.I B/W S-40 ELBOW · 150MM · GI                                 Rs. 176 / Nos
+PF-021      G.I B/W S-40 ELBOW · 100MM · GI                                 Rs. 349 / Nos
+PF-028      G.I B/W S-40 ELBOW · 80MM · GI                                Rs. 1,090 / Nos
+PF-027      G.I B/W S-40 ELBOW · 65MM · GI                                  Rs. 294 / Nos
+PF-026      G.I B/W S-40 ELBOW · 50MM · GI                                  Rs. 459 / Nos
+PF-025      G.I B/W S-40 ELBOW · 40MM · GI                                   Rs. 79 / Nos
+PF-024      G.I B/W S-40 ELBOW · 32MM · GI                                Rs. 1,147 / Nos
+PF-023      G.I B/W S-40 ELBOW · 25MM · GI                                  Rs. 582 / Nos
+PF-029      G.I DUMMY PLATE · 80MM · GI                                     Rs. 720 / Nos
+PF-030      G.I FORGE SOCKET · 15MM · GI                                    Rs. 953 / Nos
+PF-033      G.I S/O E TABLE FLANGE · 80MM · GI                              Rs. 720 / Nos
+PF-031      G.I S/O E TABLE FLANGE · 100MM · GI                             Rs. 859 / Nos
+PF-032      G.I S/O E TABLE FLANGE · 150MM · GI                             Rs. 187 / Nos
+PF-034      G.I SW BSP FORGE ELBOW · 25x15MM · GI                           Rs. 110 / Nos
+PF-035      G.I SW BSP FORGE SOCKET · 25x15MM · GI                          Rs. 920 / Nos
+PF-048      G.I. B/W REDUCER C CLASS · 80 x 65MM · GI                       Rs. 559 / Nos
+PF-043      G.I. B/W REDUCER C CLASS · 50 x 40MM · GI                       Rs. 174 / Nos
+PF-041      G.I. B/W REDUCER C CLASS · 40 x 32MM · GI                     Rs. 1,002 / Nos
+PF-040      G.I. B/W REDUCER C CLASS · 40 x 25MM · GI                       Rs. 821 / Nos
+PF-039      G.I. B/W REDUCER C CLASS · 32 x 25MM · GI                     Rs. 1,014 / Nos
+PF-047      G.I. B/W REDUCER C CLASS · 80 x 50MM · GI                       Rs. 616 / Nos
+PF-045      G.I. B/W REDUCER C CLASS · 65 x 40MM · GI                       Rs. 974 / Nos
+PF-044      G.I. B/W REDUCER C CLASS · 65 x 25MM · GI                       Rs. 569 / Nos
+PF-036      G.I. B/W REDUCER C CLASS · 100 x 80MM · GI                      Rs. 227 / Nos
+PF-037      G.I. B/W REDUCER C CLASS · 150 x 100MM · GI                   Rs. 1,099 / Nos
+PF-046      G.I. B/W REDUCER C CLASS · 65 x 50MM · GI                       Rs. 371 / Nos
+PF-042      G.I. B/W REDUCER C CLASS · 50 x 25MM · GI                       Rs. 304 / Nos
+PF-038      G.I. B/W REDUCER C CLASS · 150 x 80MM · GI                      Rs. 288 / Nos
+PF-049      GI CASTING · GI                                               Rs. 1,089 / Kg
+PF-050      GI ELBOW 90DEG SCH 40 · 25MM · GI                               Rs. 250 / Nos
+PF-051      GI ELBOW SW · 25 x 15MM · GI                                    Rs. 145 / Nos
+PF-052      GI END CAP · 150MM · GI                                         Rs. 225 / Nos
+PF-053      GI FLANGE · 100MM · GI                                        Rs. 1,149 / Nos
+PF-054      GI FLANGE · 50MM · GI                                           Rs. 811 / Nos
+PF-055      GI FORGE ELBOW · 25 x 15MM · GI                                 Rs. 786 / Nos
+PF-057      GI REDUCER · 32 x 25MM · GI                                   Rs. 1,099 / Nos
+PF-059      GI REDUCER · 40 x 25MM · GI                                     Rs. 487 / Nos
+PF-060      GI REDUCER · 40 x 32MM · GI                                   Rs. 1,175 / Nos
+PF-062      GI REDUCER · 50 x 40MM · GI                                      Rs. 91 / Nos
+PF-064      GI REDUCER · 65 x 50MM · GI                                   Rs. 1,081 / Nos
+PF-065      GI REDUCER · 80 x 65MM · GI                                     Rs. 896 / Nos
+PF-056      GI REDUCER · 150 x 80MM · GI                                    Rs. 257 / Nos
+PF-061      GI REDUCER · 50 X40MM · GI                                    Rs. 1,124 / Nos
+PF-058      GI REDUCER · 40 X25MM · GI                                      Rs. 332 / Nos
+PF-063      GI REDUCER · 65 x 40MM · GI                                     Rs. 902 / Nos
+PF-070      GI SCH 40 ELBOW · 80MM · GI                                   Rs. 1,146 / Nos
+PF-066      GI SCH 40 ELBOW · 25MM · GI                                     Rs. 199 / Nos
+PF-067      GI SCH 40 ELBOW · 32MM · GI                                   Rs. 1,200 / Nos
+PF-068      GI SCH 40 ELBOW · 40MM · GI                                     Rs. 365 / Nos
+PF-069      GI SCH 40 ELBOW · 65MM · GI                                     Rs. 164 / Nos
+PF-071      Hi Tech Rod · 10MM x 2mtr · GI                                  Rs. 245 / Pc
+PF-072      Hi Tech Rod · 8MM x 2mtr · GI                                   Rs. 858 / Pc
+PF-075      Hitech Clamp · 1" · GI                                          Rs. 161 / Pc
+PF-074      Hitech Clamp · 1 1/4" · GI                                      Rs. 887 / Pc
+PF-073      Hitech Clamp · 1 1/2" · GI                                      Rs. 140 / Pc
+PF-077      Hitech Clamp · 2" · GI                                          Rs. 143 / Pc
+PF-078      Hitech Clamp · 3" · GI                                          Rs. 739 / Pc
+PF-076      Hitech Clamp · 2 1/2" · GI                                      Rs. 816 / Pc
+PF-079      Hitech Clamp · 4" · GI                                          Rs. 976 / Pc
+PF-080      Hitech Clamp · 6" · GI                                          Rs. 973 / Pc
+PF-081      ISI FLANGE 80 PCD 160 · 3" · MS                                 Rs. 947 / Nos
+PF-092      MS B/W REDUCER C CLASS · 65 x 50MM · MS                         Rs. 411 / Nos
+PF-089      MS B/W REDUCER C CLASS · 50 x 40MM · MS                         Rs. 771 / Nos
+PF-087      MS B/W REDUCER C CLASS · 40 x 32MM · MS                         Rs. 556 / Nos
+PF-085      MS B/W REDUCER C CLASS · 32 x 25MM · MS                         Rs. 299 / Nos
+PF-083      MS B/W REDUCER C CLASS · 150 x 100MM · MS                       Rs. 532 / Nos
+PF-082      MS B/W REDUCER C CLASS · 100 x 80MM · MS                        Rs. 623 / Nos
+PF-088      MS B/W REDUCER C CLASS · 50 x 25MM · MS                         Rs. 975 / Nos
+PF-091      MS B/W REDUCER C CLASS · 65 x 40MM · MS                         Rs. 939 / Nos
+PF-093      MS B/W REDUCER C CLASS · 80 x 40MM · MS                       Rs. 1,143 / Nos
+PF-086      MS B/W REDUCER C CLASS · 40 x 25MM · MS                         Rs. 112 / Nos
+PF-084      MS B/W REDUCER C CLASS · 150 x 80MM · MS                        Rs. 266 / Nos
+PF-090      MS B/W REDUCER C CLASS · 6" x 5" · MS                           Rs. 471 / Nos
+PF-095      MS B/W S-40 ELBOW · 150MM · MS                                  Rs. 936 / Nos
+PF-094      MS B/W S-40 ELBOW · 100MM · MS                                  Rs. 505 / Nos
+PF-101      MS B/W S-40 ELBOW · 80MM · MS                                 Rs. 1,118 / Nos
+PF-100      MS B/W S-40 ELBOW · 65MM · MS                                   Rs. 473 / Nos
+PF-099      MS B/W S-40 ELBOW · 50MM · MS                                   Rs. 643 / Nos
+PF-098      MS B/W S-40 ELBOW · 40MM · MS                                   Rs. 388 / Nos
+PF-097      MS B/W S-40 ELBOW · 32MM · MS                                   Rs. 150 / Nos
+PF-096      MS B/W S-40 ELBOW · 25MM · MS                                   Rs. 555 / Nos
+PF-104      MS B/W S-40 ELBOW 90 DEG · 200MM · MS                           Rs. 878 / Nos
+PF-103      MS B/W S-40 ELBOW 90 DEG · 150MM · MS                         Rs. 1,175 / Nos
+PF-102      MS B/W S-40 ELBOW 90 DEG · 100MM · MS                           Rs. 549 / Nos
+PF-110      MS B/W S-40 ELBOW 90 DEG · 80MM · MS                            Rs. 239 / Nos
+PF-109      MS B/W S-40 ELBOW 90 DEG · 65MM · MS                             Rs. 94 / Nos
+PF-108      MS B/W S-40 ELBOW 90 DEG · 50MM · MS                            Rs. 962 / Nos
+PF-107      MS B/W S-40 ELBOW 90 DEG · 40MM · MS                            Rs. 118 / Nos
+PF-106      MS B/W S-40 ELBOW 90 DEG · 32MM · MS                            Rs. 124 / Nos
+PF-105      MS B/W S-40 ELBOW 90 DEG · 25MM · MS                            Rs. 221 / Nos
+PF-112      MS B/W S40 CAP · 200MM · MS                                     Rs. 884 / Nos
+PF-111      MS B/W S40 CAP · 150MM · MS                                   Rs. 1,002 / Nos
+PF-113      MS B/W S40 ELBOW · 150MM · MS                                   Rs. 847 / Nos
+PF-114      MS BLIND E TABLE FLANGE · 200MM · MS                            Rs. 425 / Nos
+PF-115      MS BSP COUPLING · 25mm x 15mm · MS                            Rs. 1,092 / Nos
+PF-116      MS COUPLING · 15MM · MS                                       Rs. 1,133 / Nos
+PF-117      MS COUPLING · 20MM · MS                                         Rs. 891 / Nos
+PF-118      MS E TABLE BLIND FLANGE · 200MM · MS                          Rs. 1,105 / Nos
+PF-121      MS E TABLE FLANGE 12MM THK · 200MM · MS                         Rs. 952 / Nos
+PF-120      MS E TABLE FLANGE 12MM THK · 150MM · MS                       Rs. 1,172 / Nos
+PF-119      MS E TABLE FLANGE 12MM THK · 100MM · MS                         Rs. 216 / Nos
+PF-127      MS E TABLE FLANGE 12MM THK · 80MM · MS                          Rs. 191 / Nos
+PF-126      MS E TABLE FLANGE 12MM THK · 65MM · MS                          Rs. 829 / Nos
+PF-125      MS E TABLE FLANGE 12MM THK · 50MM · MS                          Rs. 307 / Nos
+PF-124      MS E TABLE FLANGE 12MM THK · 40MM · MS                          Rs. 110 / Nos
+PF-123      MS E TABLE FLANGE 12MM THK · 32MM · MS                          Rs. 277 / Nos
+PF-122      MS E TABLE FLANGE 12MM THK · 25MM · MS                          Rs. 469 / Nos
+PF-130      MS ELBOW 90DEG SCH 40 · 25mm · MS                               Rs. 885 / Nos
+PF-131      MS ELBOW 90DEG SCH 40 · 32mm · MS                               Rs. 309 / Nos
+PF-132      MS ELBOW 90DEG SCH 40 · 40mm · MS                               Rs. 426 / Nos
+PF-133      MS ELBOW 90DEG SCH 40 · 50mm · MS                               Rs. 794 / Nos
+PF-134      MS ELBOW 90DEG SCH 40 · 65mm · MS                               Rs. 765 / Nos
+PF-135      MS ELBOW 90DEG SCH 40 · 80mm · MS                               Rs. 515 / Nos
+PF-128      MS ELBOW 90DEG SCH 40 · 100mm · MS                               Rs. 80 / Nos
+PF-129      MS ELBOW 90DEG SCH 40 · 150mm · MS                              Rs. 514 / Nos
+PF-136      MS END CAP · 150MM · MS                                         Rs. 587 / Nos
+PF-137      MS FLANGE 105 PCD · MS                                          Rs. 131 / Nos
+PF-138      MS FLANGE PD 270 x PCD 210 · MS                                 Rs. 746 / Nos
+PF-141      MS FLANGE SILIPON THK 18MM · OD 220 x PCD 180 x 100 MM · MS         Rs. 544 / Nos
+PF-140      MS FLANGE SILIPON THK 18MM · OD 200 x PCD 160 x 80 MM · MS       Rs. 1,065 / Nos
+PF-139      MS FLANGE SILIPON THK 18MM · OD 150 x PCD 110 x 40 MM · MS         Rs. 496 / Nos
+PF-142      MS FORGE ELBOW THREADED BSP · 25mm x 15mm · MS                  Rs. 951 / Nos
+PF-144      MS FORGE SOCKET · 15MM · MS                                     Rs. 576 / Nos
+PF-143      MS FORGE SOCKET · 10MM · MS                                     Rs. 509 / Nos
+PF-145      MS REDUCER · 32mm x 25mm · MS                                   Rs. 968 / Nos
+PF-147      MS S/O E TABLE FLANGE · 50MM · MS                               Rs. 179 / Nos
+PF-148      MS S/O E TABLE FLANGE · 80MM · MS                               Rs. 126 / Nos
+PF-146      MS S/O E TABLE FLANGE · 200MM · MS                            Rs. 1,001 / Nos
+PF-149      MS S/O ISS FLANGE · 80MM · MS                                   Rs. 803 / Nos
+PF-151      MS SCH 40 END CAP · 200MM · MS                                  Rs. 220 / Nos
+PF-150      MS SCH 40 END CAP · 150MM · MS                                  Rs. 575 / Nos
+PF-152      MS SW BSP ELBOIW · 25 x 15MM · MS                               Rs. 812 / Nos
+PF-153      Nut · 10MM · GI                                                 Rs. 112 / Kg
+PF-154      Nut · 8MM · GI                                                  Rs. 987 / Kg
+PF-156      Nut Bolt · 5/8" x 2" · GI                                       Rs. 579 / Kg
+PF-158      Nut Bolt · 5/8" x 4" · GI                                       Rs. 531 / Kg
+PF-155      Nut Bolt · 5/8" x 2 1/2" · GI                                   Rs. 401 / Kg
+PF-159      Nut Bolt · 5/8" x 5" · GI                                     Rs. 1,123 / Kg
+PF-160      Nut Bolt · 5/8" x 6" · GI                                       Rs. 776 / Kg
+PF-157      Nut Bolt · 5/8" x 3" · GI                                       Rs. 359 / Kg
+PF-161      ORIFACE PLATE OD 140 · MS                                       Rs. 159 / Nos
+PF-162      ORIFACE PLATE OD 160 · MS                                       Rs. 777 / Nos
+PF-163      U BOLT · 3/8" x 3" · GI                                         Rs. 148 / Pc
+PF-164      U BOLT · 3/8" x 4" · GI                                         Rs. 782 / Pc
+PF-165      U BOLT · 3/8" x 6" · GI                                         Rs. 701 / Pc
+PF-169      Washer · 8MM · GI                                               Rs. 161 / Kg
+PF-167      Washer · 10MM · GI                                              Rs. 365 / Kg
+PF-168      Washer · 8MM · GI                                             Rs. 1,155 / Pc
+PF-166      WEDGE BOLT · 10 x 75                                          Rs. 1,193 / Nos
+
+--- PVC Material ---
+PVC-005     C PVC Fire Sprinkler Pipe 3 mtr · 2"                            Rs. 166 / Pcs
+PVC-001     C PVC Fire Sprinkler Pipe 3 mtr · 1 1/2"                        Rs. 180 / Pcs
+PVC-003     C PVC Fire Sprinkler Pipe 3 mtr · 1"                            Rs. 435 / Pcs
+PVC-004     C PVC Fire Sprinkler Pipe 3 mtr · 2 1/2"                        Rs. 415 / Pcs
+PVC-002     C PVC Fire Sprinkler Pipe 3 mtr · 1 1/4"                        Rs. 224 / Pcs
+PVC-006     C PVC Fire/S Coupler · 1 1/2"                                   Rs. 135 / Pcs
+PVC-010     C PVC Fire/S Coupler · 2"                                       Rs. 259 / Pcs
+PVC-009     C PVC Fire/S Coupler · 2 1/2"                                   Rs. 136 / Pcs
+PVC-007     C PVC Fire/S Coupler · 1 1/4"                                   Rs. 215 / Pcs
+PVC-008     C PVC Fire/S Coupler · 1"                                       Rs. 426 / Pcs
+PVC-015     C PVC Fire/S Elbow (90 Deg) · 2"                                Rs. 217 / Pcs
+PVC-011     C PVC Fire/S Elbow (90 Deg) · 1 1/2"                            Rs. 346 / Pcs
+PVC-013     C PVC Fire/S Elbow (90 Deg) · 1"                                Rs. 199 / Pcs
+PVC-012     C PVC Fire/S Elbow (90 Deg) · 1 1/4"                             Rs. 98 / Pcs
+PVC-014     C PVC Fire/S Elbow (90 Deg) · 2 1/2"                            Rs. 377 / Pcs
+PVC-016     C PVC Fire/S Female Coupler · 1 x 1/2"                          Rs. 449 / Pcs
+PVC-017     C PVC Fire/S Female Elbow · 1 x 1/2"                            Rs. 182 / Pcs
+PVC-018     C PVC Fire/S Female Tee · 1 1/2 x 1/2"                          Rs. 127 / Pcs
+PVC-020     C PVC Fire/S Flange · 2"                                        Rs. 332 / Pcs
+PVC-019     C PVC Fire/S Flange · 2 1/2"                                    Rs. 120 / Pcs
+PVC-023     C PVC Fire/S R/Bushing · 1 1/2 x 2"                              Rs. 69 / Pcs
+PVC-022     C PVC Fire/S R/Bushing · 1 1/2 x 1"                             Rs. 106 / Pcs
+PVC-021     C PVC Fire/S R/Bushing · 1 1/2 x 1 1/4"                          Rs. 16 / Pcs
+PVC-024     C PVC Fire/S R/Bushing · 1 1/4 x 1"                             Rs. 254 / Pcs
+PVC-025     C PVC Fire/S R/Bushing · 2 1/2 x 1 1/2"                         Rs. 178 / Pcs
+PVC-027     C PVC Fire/S R/Socket · 2 x 1 1/2"                              Rs. 157 / Pcs
+PVC-026     C PVC Fire/S R/Socket · 2 1/2 x 1 1/2"                          Rs. 148 / Pcs
+PVC-029     C PVC Fire/S R/Tee · 1 1/2 x 1"                                 Rs. 392 / Pcs
+PVC-031     C PVC Fire/S R/Tee · 2 1/2 x 1"                                 Rs. 405 / Pcs
+PVC-030     C PVC Fire/S R/Tee · 2 1/2 x 1 1/2"                             Rs. 374 / Pcs
+PVC-028     C PVC Fire/S R/Tee · 1 1/2 x 1 1/4"                             Rs. 196 / Pcs
+PVC-032     C PVC Fire/S Tee · 1 1/2"                                       Rs. 198 / Pcs
+PVC-034     C PVC Fire/S Tee · 2 1/2"                                        Rs. 95 / Pcs
+PVC-033     C PVC Fire/S Tee · 1"                                           Rs. 200 / Pcs
+PVC-036     PVC Jet & Spray Nozzel                                          Rs. 133 / Nos
+PVC-035     PVC Jet & Spray Nozzel · PVC                                     Rs. 80 / Nos
+PVC-037     PVC Pipe Type-2 · 3/4"                                          Rs. 380 / Mtr
+
+--- Valves ---
+VLV-001     ANTIVIBRATION RUBBER PAD · 25MM x 1 MTR x 2 MTR               Rs. 3,500 / Nos
+VLV-007     Bass Screwed Ball valve · 1/2" · C&R                            Rs. 848 / Nos
+VLV-005     Bass Screwed Ball valve · 1" · C&R                            Rs. 1,069 / Nos
+VLV-008     Bass Screwed Ball valve · 1/2" · ANTICA                         Rs. 712 / Nos
+VLV-009     Bass Screwed Ball valve · 3/4" · ANTICA                       Rs. 5,795 / Nos
+VLV-006     Bass Screwed Ball valve · 1" · ANTICA                         Rs. 6,595 / Nos
+VLV-002     BLACK RUBBER SHEET 5MM x 1MTR x 2MTR · KG                     Rs. 4,208 / Nos
+VLV-003     BRASS BUSHING · 3/8" x 1/2"                                     Rs. 650 / Nos
+VLV-004     BRASS SCREWED TEST & DRAIN VALVES · 1" · CASTLE               Rs. 7,571 / Nos
+VLV-010     Butter Fly P.N -10 Kg · 2 1/2" · C&R                          Rs. 4,200 / Nos
+VLV-011     Butter Fly P.N -10 Kg · 2" · C&R                              Rs. 1,774 / Nos
+VLV-017     Butter Fly P.N -16 Kg · 8" · C&R                              Rs. 4,692 / Nos
+VLV-016     Butter Fly P.N -16 Kg · 6" · C&R                              Rs. 1,131 / Nos
+VLV-015     Butter Fly P.N -16 Kg · 4" · C&R                              Rs. 5,027 / Nos
+VLV-014     Butter Fly P.N -16 Kg · 3" · C&R                              Rs. 6,943 / Nos
+VLV-012     Butter Fly P.N -16 Kg · 2 1/2" · C&R                          Rs. 5,033 / Nos
+VLV-013     Butter Fly P.N -16 Kg · 2" · C&R                              Rs. 6,104 / Nos
+VLV-023     Butter Fly P.N -20 Kg · 8" · C&R                              Rs. 8,144 / Nos
+VLV-022     Butter Fly P.N -20 Kg · 6" · C&R                                Rs. 775 / Nos
+VLV-021     Butter Fly P.N -20 Kg · 4" · C&R                              Rs. 7,790 / Nos
+VLV-020     Butter Fly P.N -20 Kg · 3" · C&R                              Rs. 3,598 / Nos
+VLV-018     Butter Fly P.N -20 Kg · 2 1/2" · C&R                          Rs. 3,308 / Nos
+VLV-019     Butter Fly P.N -20 Kg · 2" · C&R                              Rs. 3,948 / Nos
+VLV-029     Butter Fly P.N -25 Kg · 8" · C&R                              Rs. 2,914 / Nos
+VLV-028     Butter Fly P.N -25 Kg · 6" · C&R                              Rs. 6,071 / Nos
+VLV-027     Butter Fly P.N -25 Kg · 4" · C&R                              Rs. 3,234 / Nos
+VLV-026     Butter Fly P.N -25 Kg · 3" · C&R                              Rs. 2,847 / Nos
+VLV-024     Butter Fly P.N -25 Kg · 2 1/2" · C&R                            Rs. 917 / Nos
+VLV-025     Butter Fly P.N -25 Kg · 2" · C&R                              Rs. 7,960 / Nos
+VLV-035     Dual Plat NRV P.N- 16 kg · 8" · C&R                           Rs. 6,302 / Nos
+VLV-034     Dual Plat NRV P.N- 16 kg · 6" · C&R                           Rs. 6,175 / Nos
+VLV-033     Dual Plat NRV P.N- 16 kg · 4" · C&R                           Rs. 1,371 / Nos
+VLV-032     Dual Plat NRV P.N- 16 kg · 3" · C&R                           Rs. 4,694 / Nos
+VLV-030     Dual Plat NRV P.N- 16 kg · 2 1/2" · C&R                       Rs. 5,626 / Nos
+VLV-031     Dual Plat NRV P.N- 16 kg · 2" · C&R                           Rs. 1,944 / Nos
+VLV-041     Dual Plat NRV P.N- 20 kg · 8" · C&R                           Rs. 7,317 / Nos
+VLV-040     Dual Plat NRV P.N- 20 kg · 6" · C&R                           Rs. 2,171 / Nos
+VLV-039     Dual Plat NRV P.N- 20 kg · 4" · C&R                           Rs. 3,036 / Nos
+VLV-038     Dual Plat NRV P.N- 20 kg · 3" · C&R                           Rs. 1,810 / Nos
+VLV-036     Dual Plat NRV P.N- 20 kg · 2 1/2" · C&R                         Rs. 825 / Nos
+VLV-037     Dual Plat NRV P.N- 20 kg · 2" · C&R                           Rs. 4,240 / Nos
+VLV-047     Dual Plat NRV P.N- 25 kg · 8" · C&R                           Rs. 5,969 / Nos
+VLV-046     Dual Plat NRV P.N- 25 kg · 6" · C&R                           Rs. 3,952 / Nos
+VLV-045     Dual Plat NRV P.N- 25 kg · 4" · C&R                             Rs. 706 / Nos
+VLV-044     Dual Plat NRV P.N- 25 kg · 3" · C&R                           Rs. 4,885 / Nos
+VLV-042     Dual Plat NRV P.N- 25 kg · 2 1/2" · C&R                       Rs. 5,948 / Nos
+VLV-043     Dual Plat NRV P.N- 25 kg · 2" · C&R                           Rs. 5,099 / Nos
+VLV-049     Foot Valves Flanged · 4" · Normex                             Rs. 6,694 / Nos
+VLV-048     Foot Valves Flanged · 3" · Normex                             Rs. 3,518 / Nos
+VLV-051     Foot Valves Flanged · 8" · Normex                             Rs. 8,487 / Nos
+VLV-050     Foot Valves Flanged · 6" · Normex                             Rs. 6,478 / Nos
+VLV-052     GM SCREWED AIR RELEASE VALVES · 1" · VIPCO                    Rs. 7,604 / Nos
+VLV-053     PRESSURE GAUGE · 100 x 3/8" x 0 TO 21KG                       Rs. 1,950 / Nos
+VLV-054     PRESSURE SWITCH KP 36 · PC                                    Rs. 5,208 / Nos
+VLV-055     S.S.HOSE CLIP 1A - · 25MM                                     Rs. 6,124 / Nos
+VLV-056     SYPHONE COCK · 3/8"                                           Rs. 8,094 / Nos
+VLV-057     SYPHONE TUBE · 3/8"                                           Rs. 2,088 / Nos
+VLV-058     THERMOPLAST HOSE TYPE-2 20MM · MTR                              Rs. 755 / Nos
+VLV-059     WATERFLOW SWITCH WFS 6000 · 1" · HONEYWELL                    Rs. 7,796 / Nos
+VLV-060     Y' TYPE STRAINER FLANGED PN-16 · 6" · C&R                     Rs. 6,859 / Nos
+VLV-061     Y' TYPE STRAINER FLANGED PN-16 · 8" · C&R                     Rs. 5,868 / Nos

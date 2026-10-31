@@ -1,10 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { clsx } from "clsx";
-import { ArrowLeft, ArrowUpRight, PackageSearch, Pencil, Plus, Receipt } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronDown,
+  ClipboardCheck,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  ListChecks,
+  PackageSearch,
+  Pencil,
+  Plus,
+  Receipt,
+} from "lucide-react";
 import { SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
@@ -13,7 +26,7 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { Chip, Meter, StatusBadge } from "@/components/ui/status-badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
-import { usePermission } from "@/hooks/use-permission";
+import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inr, inrShort, qty, shortDate } from "@/lib/format";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
@@ -98,6 +111,146 @@ function PnlRow({ label, value, minus, strong }: { label: string; value: number;
         {inr(value)}
         {minus && value > 0 ? ")" : ""}
       </span>
+    </div>
+  );
+}
+
+function MaterialStat({
+  label,
+  value,
+  muted,
+  strong,
+  tone,
+  meter,
+  className,
+}: {
+  label: string;
+  value: string;
+  muted?: boolean;
+  strong?: boolean;
+  tone?: "neg";
+  meter?: { pct: number; tone: "neg" | "brand" };
+  className?: string;
+}) {
+  return (
+    <div className={className}>
+      <div className="text-[9px] font-semibold uppercase tracking-[0.06em] text-ink-400 leading-none">{label}</div>
+      <div
+        className={clsx(
+          "tnum mt-0.5 leading-tight",
+          strong ? "text-[13px] font-semibold" : "text-[12px] font-medium",
+          tone === "neg" ? "text-neg" : muted ? "text-ink-500" : "text-ink-900"
+        )}
+      >
+        {value}
+      </div>
+      {meter && (
+        <div className="mt-1 w-14">
+          <Meter pct={meter.pct} tone={meter.tone} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BoqVsActualPanel({
+  e,
+  canEdit,
+  matVarPct,
+  labVarPct,
+  onAddBoq,
+}: {
+  e: ProjectEconomics;
+  canEdit: boolean;
+  matVarPct: number;
+  labVarPct: number;
+  onAddBoq: () => void;
+}) {
+  return e.boq.lines === 0 ? (
+    <div className="card">
+      <EmptyState
+        title="No BOQ yet"
+        description="Add the bill of quantities to compare material and labour against the tender."
+        action={canEdit && <Button onClick={onAddBoq}>Add BOQ line</Button>}
+      />
+    </div>
+  ) : (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <KpiCard
+        title="BOQ material allowance"
+        value={inrShort(e.boq.supply)}
+        subtitle={`${inrShort(e.boq.materialEarned)} earned at ${e.progress}%`}
+      />
+      <KpiCard
+        title="Actual material consumed"
+        value={inrShort(e.materialConsumed)}
+        subtitle={`against ${inrShort(e.boq.materialEarned)} allowance earned`}
+      />
+      <div className="card-pad">
+        <div className="label">Material variance</div>
+        <div className="mt-2 font-serif text-[30px] leading-none">
+          {e.boq.materialVariance == null ? "—" : <Signed v={e.boq.materialVariance} />}
+        </div>
+        <div className="mt-2 text-[12px] text-ink-500">
+          {e.boq.materialVariance == null
+            ? "Shown once work is earned"
+            : `${matVarPct > 0 ? "+" : ""}${(matVarPct * 100).toFixed(1)}% vs earned allowance · ${matVarPct > 0 ? "over" : "within"} BOQ`}
+        </div>
+      </div>
+      <div className="card-pad">
+        <div className="label">Labour vs BOQ allowance</div>
+        <div className="mt-2 font-serif text-[30px] leading-none tnum text-ink-900">{inrShort(e.labour)}</div>
+        <div className="mt-2 text-[12px] text-ink-500">
+          {inrShort(e.boq.labourEarned)} earned of {inrShort(e.boq.install)} total
+          {e.boq.labourVariance != null && (
+            <>
+              {" · "}
+              <span className={labVarPct > 0 ? "text-neg" : "text-pos"}>
+                {labVarPct > 0 ? "+" : "−"}
+                {Math.abs(labVarPct * 100).toFixed(1)}%
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CostEntriesPanel({ costs }: { costs: Overview["costs"] }) {
+  return (
+    <div className="card overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr>
+              <th className="th">Date</th>
+              <th className="th">Type</th>
+              <th className="th">Description</th>
+              <th className="th text-right">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {costs.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-4 py-10 text-center text-[13px] text-ink-400">
+                  No costs booked yet.
+                </td>
+              </tr>
+            )}
+            {costs.map((c) => (
+              <tr key={c._id} className="hover:bg-paper-100/80">
+                <td className="td whitespace-nowrap tnum text-ink-500">{shortDate(c.date)}</td>
+                <td className="td">
+                  <Chip tone={COST_TONE[c.type] ?? "slate"}>{c.type}</Chip>
+                </td>
+                <td className="td">{c.description}</td>
+                <td className="tdn font-medium">{inr(c.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -204,10 +357,15 @@ export default function ProjectDetailPage() {
   const canEdit = usePermission("project.edit");
   const canIssue = usePermission("inventory.issue");
   const canRaiseTicket = usePermission("service.create");
+  const isProjectManager = useUserRole() === "PROJECT_MANAGER";
   const [d, setD] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [modal, setModal] = useState<"edit" | "cost" | "boq" | "requirement" | null>(null);
   const [raisingTicket, setRaisingTicket] = useState(false);
+  const [showMovements, setShowMovements] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileDialog, setMobileDialog] = useState<"download" | "boq" | "cost" | null>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
   const [ticketDesc, setTicketDesc] = useState("");
   const [ticketBusy, setTicketBusy] = useState(false);
   const [ticketError, setTicketError] = useState("");
@@ -238,6 +396,25 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    function onClick(e: MouseEvent) {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) setMobileMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [mobileMenuOpen]);
+
+  function downloadReport(format: "pdf" | "excel" | "grn") {
+    const a = document.createElement("a");
+    a.href = `/api/projects/${id}/report/${format}`;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setMobileDialog(null);
+  }
 
   const boqSections = useMemo(() => {
     const map = new Map<string, Overview["boq"]>();
@@ -310,7 +487,48 @@ export default function ProjectDetailPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
-            <DownloadReportButton projectId={id} />
+            <div className="relative sm:hidden" ref={mobileMenuRef}>
+              <Button variant="secondary" onClick={() => setMobileMenuOpen((o) => !o)}>
+                <ListChecks className="h-4 w-4" /> View <ChevronDown className="h-3.5 w-3.5" />
+              </Button>
+              {mobileMenuOpen && (
+                <div className="absolute left-0 z-30 mt-2 w-56 card shadow-lift divide-y divide-paper-200 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDialog("download");
+                      setMobileMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                  >
+                    <Download className="h-4 w-4 text-ink-400 shrink-0" /> Download report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDialog("boq");
+                      setMobileMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                  >
+                    <ListChecks className="h-4 w-4 text-ink-400 shrink-0" /> BOQ vs actual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDialog("cost");
+                      setMobileMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                  >
+                    <Receipt className="h-4 w-4 text-ink-400 shrink-0" /> Cost entries
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="hidden sm:block">
+              <DownloadReportButton projectId={id} />
+            </div>
             {canEdit && (
               <>
                 <Button variant="secondary" onClick={() => setModal("cost")}>
@@ -330,77 +548,31 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        <section className="lg:col-span-2">
-          <SectionHeader
-            title="Live profit & loss"
-            description="Revenue recognised at today's completion, less cost actually incurred."
-          />
-          <div className="card px-5 divide-y divide-paper-200">
-            <PnlRow label="Revenue earned to date" value={e.earned} />
-            <PnlRow label="Less: material consumed" value={e.materialConsumed} minus />
-            <PnlRow label="Less: labour" value={e.labour} minus />
-            <PnlRow label="Less: other costs" value={e.other} minus />
-            <div className="pb-4">
-              <PnlRow label="Live contribution" value={e.contribution} strong />
-              <div className="text-right text-[12px] text-ink-500 -mt-1">
-                {e.margin != null ? `${(e.margin * 100).toFixed(1)}% margin on earned revenue` : "No revenue earned yet"}
+      <div className={clsx("grid grid-cols-1 gap-6", !isProjectManager && "lg:grid-cols-5")}>
+        {!isProjectManager && (
+          <section className="lg:col-span-2">
+            <SectionHeader
+              title="Live profit & loss"
+              description="Revenue recognised at today's completion, less cost actually incurred."
+            />
+            <div className="card px-5 divide-y divide-paper-200">
+              <PnlRow label="Revenue earned to date" value={e.earned} />
+              <PnlRow label="Less: material consumed" value={e.materialConsumed} minus />
+              <PnlRow label="Less: labour" value={e.labour} minus />
+              <PnlRow label="Less: other costs" value={e.other} minus />
+              <div className="pb-4">
+                <PnlRow label="Live contribution" value={e.contribution} strong />
+                <div className="text-right text-[12px] text-ink-500 -mt-1">
+                  {e.margin != null ? `${(e.margin * 100).toFixed(1)}% margin on earned revenue` : "No revenue earned yet"}
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
-        <section className="lg:col-span-3">
+        <section className={clsx("hidden sm:block", !isProjectManager && "lg:col-span-3")}>
           <SectionHeader title="BOQ vs actual" description="Spend measured against the tender allowance earned so far." />
-          {e.boq.lines === 0 ? (
-            <div className="card">
-              <EmptyState
-                title="No BOQ yet"
-                description="Add the bill of quantities to compare material and labour against the tender."
-                action={canEdit && <Button onClick={() => setModal("boq")}>Add BOQ line</Button>}
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <KpiCard
-                title="BOQ material allowance"
-                value={inrShort(e.boq.supply)}
-                subtitle={`${inrShort(e.boq.materialEarned)} earned at ${e.progress}%`}
-              />
-              <KpiCard
-                title="Actual material consumed"
-                value={inrShort(e.materialConsumed)}
-                subtitle={`against ${inrShort(e.boq.materialEarned)} allowance earned`}
-              />
-              <div className="card-pad">
-                <div className="label">Material variance</div>
-                <div className="mt-2 font-serif text-[30px] leading-none">
-                  {e.boq.materialVariance == null ? "—" : <Signed v={e.boq.materialVariance} />}
-                </div>
-                <div className="mt-2 text-[12px] text-ink-500">
-                  {e.boq.materialVariance == null
-                    ? "Shown once work is earned"
-                    : `${matVarPct > 0 ? "+" : ""}${(matVarPct * 100).toFixed(1)}% vs earned allowance · ${matVarPct > 0 ? "over" : "within"} BOQ`}
-                </div>
-              </div>
-              <div className="card-pad">
-                <div className="label">Labour vs BOQ allowance</div>
-                <div className="mt-2 font-serif text-[30px] leading-none tnum text-ink-900">{inrShort(e.labour)}</div>
-                <div className="mt-2 text-[12px] text-ink-500">
-                  {inrShort(e.boq.labourEarned)} earned of {inrShort(e.boq.install)} total
-                  {e.boq.labourVariance != null && (
-                    <>
-                      {" · "}
-                      <span className={labVarPct > 0 ? "text-neg" : "text-pos"}>
-                        {labVarPct > 0 ? "+" : "−"}
-                        {Math.abs(labVarPct * 100).toFixed(1)}%
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+          <BoqVsActualPanel e={e} canEdit={canEdit} matVarPct={matVarPct} labVarPct={labVarPct} onAddBoq={() => setModal("boq")} />
         </section>
       </div>
 
@@ -409,7 +581,7 @@ export default function ProjectDetailPage() {
           title="Material position"
           description="Expected is what the job was planned to need. Allocated left the warehouse for it, consumed was used, and the balance is physically at site today."
           actions={
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {canEdit && (
                 <Button variant="secondary" size="sm" onClick={() => setModal("edit")}>
                   <PackageSearch className="h-3.5 w-3.5" /> Expected materials
@@ -427,7 +599,47 @@ export default function ProjectDetailPage() {
             </div>
           }
         />
-        <div className="card overflow-hidden">
+        {d.materials.length === 0 ? (
+          <div className="card px-4 py-12 text-center text-[13px] text-ink-400 sm:hidden">No expected or dispatched materials yet.</div>
+        ) : (
+          <div className="sm:hidden space-y-2">
+            {d.materials.map((m) => (
+              <div key={m.productId} className="card p-3">
+                <div className="text-[13.5px] font-medium text-ink-900 leading-tight">{m.name}</div>
+                <div className="text-[10.5px] text-ink-400 leading-tight">
+                  <span className="font-mono">{m.sku}</span>
+                  {m.category && ` · ${m.category}`}
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                  <MaterialStat label="Rate" value={inr(m.rate)} muted />
+                  <MaterialStat
+                    label="Expected"
+                    value={m.planned ? qty(m.planned, m.unit) : "—"}
+                    meter={m.planned ? { pct: (m.allocated / m.planned) * 100, tone: m.allocated > m.planned ? "neg" : "brand" } : undefined}
+                  />
+                  <MaterialStat
+                    label="Allocated"
+                    value={m.allocated ? qty(m.allocated, m.unit) : "—"}
+                    tone={m.planned > 0 && m.allocated > m.planned ? "neg" : undefined}
+                  />
+                  <MaterialStat label="Consumed" value={qty(m.consumed, m.unit)} />
+                  <MaterialStat label="Returned" value={m.returned ? qty(m.returned, m.unit) : "—"} muted />
+                  <MaterialStat label="At site" value={m.balance ? qty(m.balance, m.unit) : "—"} strong />
+                  <MaterialStat label="Value" value={m.balanceValue ? inr(m.balanceValue) : "—"} strong className="col-span-2" />
+                </div>
+              </div>
+            ))}
+            <div className="card p-3 grid grid-cols-2 gap-x-2.5 gap-y-2">
+              <MaterialStat label="Total contract value" value={inr(d.materials.reduce((s, m) => s + m.planned * m.rate, 0))} muted />
+              <MaterialStat label="Allocated" value={inr(e.materialAllocated)} strong />
+              <MaterialStat label="Consumed" value={inr(e.materialConsumed)} strong />
+              <MaterialStat label="Returned" value={inr(e.materialReturned)} strong />
+              <MaterialStat label="Balance at site" value={inr(e.atSite)} strong className="col-span-2" />
+            </div>
+          </div>
+        )}
+
+        <div className="card overflow-hidden hidden sm:block">
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
@@ -557,7 +769,7 @@ export default function ProjectDetailPage() {
       <ProjectPurchaseOrders projectId={id} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section>
+        <section className="hidden sm:block">
           <SectionHeader
             title="Cost entries"
             description="Labour, transport and overhead booked against this project."
@@ -569,39 +781,7 @@ export default function ProjectDetailPage() {
               )
             }
           />
-          <div className="card overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr>
-                    <th className="th">Date</th>
-                    <th className="th">Type</th>
-                    <th className="th">Description</th>
-                    <th className="th text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.costs.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="px-4 py-10 text-center text-[13px] text-ink-400">
-                        No costs booked yet.
-                      </td>
-                    </tr>
-                  )}
-                  {d.costs.map((c) => (
-                    <tr key={c._id} className="hover:bg-paper-100/80">
-                      <td className="td whitespace-nowrap tnum text-ink-500">{shortDate(c.date)}</td>
-                      <td className="td">
-                        <Chip tone={COST_TONE[c.type] ?? "slate"}>{c.type}</Chip>
-                      </td>
-                      <td className="td">{c.description}</td>
-                      <td className="tdn font-medium">{inr(c.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <CostEntriesPanel costs={d.costs} />
         </section>
 
         <section>
@@ -609,12 +789,23 @@ export default function ProjectDetailPage() {
             title="Recent movements"
             description="Latest stock movements recorded against this project."
             actions={
-              <Link href="/inventory/stock-movements" className="link text-[12.5px] inline-flex items-center gap-1">
-                Full ledger <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  className="sm:hidden link text-[12.5px] inline-flex items-center gap-1"
+                  aria-expanded={showMovements}
+                  onClick={() => setShowMovements((v) => !v)}
+                >
+                  {showMovements ? "Hide" : "Show"} movements
+                  <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", showMovements && "rotate-180")} />
+                </button>
+                <Link href="/inventory/stock-movements" className="link text-[12.5px] inline-flex items-center gap-1">
+                  Full ledger <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             }
           />
-          <div className="card overflow-hidden">
+          <div className={clsx("card overflow-hidden", !showMovements && "hidden sm:block")}>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -725,6 +916,47 @@ export default function ProjectDetailPage() {
           </div>
         </section>
       </div>
+
+      <Modal open={mobileDialog === "download"} onClose={() => setMobileDialog(null)} title="Download report">
+        <div className="-mx-5 -mb-5 divide-y divide-paper-200">
+          <button
+            type="button"
+            onClick={() => downloadReport("pdf")}
+            className="flex w-full items-center gap-2.5 px-5 py-3.5 text-left text-[13.5px] text-ink-800 hover:bg-paper-100"
+          >
+            <FileText className="h-4 w-4 text-ink-400 shrink-0" /> Download as PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadReport("excel")}
+            className="flex w-full items-center gap-2.5 px-5 py-3.5 text-left text-[13.5px] text-ink-800 hover:bg-paper-100"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-ink-400 shrink-0" /> Download as Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadReport("grn")}
+            className="flex w-full items-center gap-2.5 px-5 py-3.5 text-left text-[13.5px] text-ink-800 hover:bg-paper-100"
+          >
+            <ClipboardCheck className="h-4 w-4 text-ink-400 shrink-0" /> Download GRN
+          </button>
+        </div>
+      </Modal>
+      <Modal open={mobileDialog === "boq"} onClose={() => setMobileDialog(null)} title="BOQ vs actual" maxWidth="max-w-xl">
+        <BoqVsActualPanel
+          e={e}
+          canEdit={canEdit}
+          matVarPct={matVarPct}
+          labVarPct={labVarPct}
+          onAddBoq={() => {
+            setMobileDialog(null);
+            setModal("boq");
+          }}
+        />
+      </Modal>
+      <Modal open={mobileDialog === "cost"} onClose={() => setMobileDialog(null)} title="Cost entries" maxWidth="max-w-xl">
+        <CostEntriesPanel costs={d.costs} />
+      </Modal>
 
       <ProjectFormModal open={modal === "edit"} project={p} onClose={() => setModal(null)} onSaved={closeAndReload} />
       <CostModal open={modal === "cost"} projectId={id} onClose={() => setModal(null)} onSaved={closeAndReload} />

@@ -140,17 +140,8 @@ export type FireSystemType =
 
 // ─── Roles ───────────────────────────────────────────────
 export const RoleCode = {
-  SUPER_ADMIN: "SUPER_ADMIN",
   ADMIN: "ADMIN",
   PROJECT_MANAGER: "PROJECT_MANAGER",
-  SITE_ENGINEER: "SITE_ENGINEER",
-  SITE_SUPERVISOR: "SITE_SUPERVISOR",
-  INVENTORY_MANAGER: "INVENTORY_MANAGER",
-  PROCUREMENT_MANAGER: "PROCUREMENT_MANAGER",
-  SERVICE_MANAGER: "SERVICE_MANAGER",
-  TECHNICIAN: "TECHNICIAN",
-  STORE_KEEPER: "STORE_KEEPER",
-  ACCOUNTS: "ACCOUNTS",
-  VIEWER: "VIEWER",
+  PROCUREMENT: "PROCUREMENT",
 } as const;
 export type RoleCode = (typeof RoleCode)[keyof typeof RoleCode];

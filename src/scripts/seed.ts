@@ -43,25 +43,27 @@ async function seed() {
   }
 
   // ─── Roles ─────────────────────────────────────────────
+  // Three roles exist: Admin (everything), Project Manager (the Projects page only,
+  // scoped further to whichever projects are listed on their user record), and
+  // Procurement (Projects, Inventory, GRN, Procurement, Profitability, Reports and
+  // the inventory record pages, plus raising a PO — see ROLE_PAGE_ALLOWLIST).
   console.log("Creating roles...");
   const rolesResult = await db.collection("roles").insertMany([
-    { name: "Super Admin", code: "SUPER_ADMIN", description: "Full system access", permissions: ALL_PERMISSIONS, isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
-    { name: "Admin", code: "ADMIN", description: "Full operational access", permissions: ALL_PERMISSIONS.filter(p => p !== "settings.edit"), isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
-    { name: "Project Manager", code: "PROJECT_MANAGER", description: "Manage projects and sites", permissions: ["dashboard.view","project.view","project.create","project.edit","project.manage_team","site.view","site.create","site.edit","site.visit","task.view","task.create","task.edit","task.assign","inventory.view","product.view","warehouse.view","purchase_request.view","purchase_request.create","customer.view","customer.create","customer.edit","employee.view","document.view","document.upload","report.view","report.export","notification.view"], isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
-    { name: "Site Engineer", code: "SITE_ENGINEER", description: "Manage assigned sites", permissions: ["dashboard.view","project.view","site.view","site.edit","site.visit","task.view","task.create","task.edit","inventory.view","product.view","purchase_request.view","purchase_request.create","customer.view","employee.view","document.view","document.upload","report.view","notification.view"], isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
-    { name: "Inventory Manager", code: "INVENTORY_MANAGER", description: "Full inventory access", permissions: ["dashboard.view","inventory.view","inventory.create","inventory.edit","inventory.issue","inventory.receive","inventory.transfer","inventory.adjust","product.view","product.create","product.edit","warehouse.view","warehouse.create","warehouse.edit","purchase_request.view","purchase_request.create","purchase_request.approve","goods_receipt.view","goods_receipt.create","vendor.view","document.view","document.upload","report.view","report.export","notification.view"], isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
-    { name: "Viewer", code: "VIEWER", description: "Read-only access", permissions: ["dashboard.view","project.view","site.view","task.view","inventory.view","product.view","warehouse.view","customer.view","vendor.view","employee.view","document.view","report.view","notification.view"], isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
+    { name: "Admin", code: "ADMIN", description: "Full system access", permissions: ALL_PERMISSIONS, isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
+    { name: "Project Manager", code: "PROJECT_MANAGER", description: "View their assigned projects only", permissions: ["project.view"], isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
+    { name: "Procurement", code: "PROCUREMENT", description: "Projects, inventory, GRN, procurement, profitability and reports", permissions: ["project.view", "inventory.view", "goods_receipt.view", "purchase_order.view", "purchase_order.create", "product.view", "report.view"], isSystem: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
   ]);
-  const superAdminRoleId = rolesResult.insertedIds[0];
-  const adminRoleId = rolesResult.insertedIds[1];
+  const adminRoleId = rolesResult.insertedIds[0];
+  const pmRoleId = rolesResult.insertedIds[1];
 
   // ─── Users ─────────────────────────────────────────────
   console.log("Creating users...");
   const pw = await bcrypt.hash("admin123", 12);
   const adminPw = await bcrypt.hash("admin", 12);
   const usersResult = await db.collection("users").insertMany([
-    { name: "System Admin", username: "admin", email: "admin@dipl.in", password: adminPw, role: superAdminRoleId, phone: "+91 9999999999", department: "Administration", isActive: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
+    { name: "System Admin", username: "admin", email: "admin@dipl.in", password: adminPw, role: adminRoleId, phone: "+91 9999999999", department: "Administration", isActive: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
     { name: "Rajesh Kumar", email: "rajesh@dipl.in", password: pw, role: adminRoleId, phone: "+91 9876543210", department: "Operations", isActive: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
+    { name: "Neha Gupta", email: "neha.pm@dipl.in", password: pw, role: pmRoleId, phone: "+91 9876543214", department: "Projects", assignedProjects: [], isActive: true, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
   ]);
 
   // ─── Customers ─────────────────────────────────────────
@@ -156,6 +158,12 @@ async function seed() {
     { projectId: "PRJ-2024-005", name: "Royal Industries Fire System", customer: customersResult.insertedIds[4], projectType: "New Installation", description: "Factory fire protection system", startDate: new Date("2024-10-01"), expectedCompletionDate: new Date("2025-08-31"), status: "draft", priority: "medium", budget: 4500000, location: "MIDC, Chandrapur", progress: 0, isDeleted: false, createdAt: new Date(), updatedAt: new Date() },
     { projectId: "PRJ-2023-010", name: "City Center Fire Safety", customer: customersResult.insertedIds[2], projectType: "New Installation", description: "Completed project", status: "completed", priority: "high", budget: 2500000, location: "Mumbai", progress: 100, actualCompletionDate: new Date("2024-02-15"), isDeleted: false, createdAt: new Date("2023-06-01"), updatedAt: new Date() },
   ]);
+
+  console.log("Assigning demo projects to the Project Manager user...");
+  await db.collection("users").updateOne(
+    { _id: usersResult.insertedIds[2] },
+    { $set: { assignedProjects: [projResult.insertedIds[0], projResult.insertedIds[2]] } }
+  );
 
   // ─── Sites ─────────────────────────────────────────────
   console.log("Creating sites...");
@@ -422,10 +430,11 @@ async function seed() {
   console.log("\n✓ Seed completed successfully!");
   console.log("──────────────────────────────────");
   console.log("Login:  admin / admin   (or rajesh@dipl.in / admin123)");
+  console.log("Project Manager demo:  neha.pm@dipl.in / admin123");
   console.log("──────────────────────────────────");
   console.log(`\nCreated:`);
-  console.log(`  6 Roles`);
-  console.log(`  2 Users`);
+  console.log(`  2 Roles`);
+  console.log(`  3 Users`);
   console.log(`  5 Customers`);
   console.log(`  3 Vendors`);
   console.log(`  6 Employees`);

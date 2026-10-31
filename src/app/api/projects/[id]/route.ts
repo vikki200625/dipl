@@ -11,6 +11,8 @@ export async function GET(
     model: Project as never,
     permission: "project.view",
     populate: ["customer", "projectManager", "projectEngineer", "assignedTeam"],
+    scopeFn: (user) =>
+      user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : null,
   });
 }
 

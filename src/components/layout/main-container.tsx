@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-const FULL_BLEED = new Set(["/app"]);
+const FULL_BLEED = new Set(["/app", "/whatsapp"]);
 
 export function MainContainer({ children }: { children: ReactNode }) {
   if (FULL_BLEED.has(usePathname())) {

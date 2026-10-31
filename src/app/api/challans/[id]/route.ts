@@ -2,8 +2,7 @@ import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { Challan, TRANSPORT_MODES } from "@/server/models/challan";
-import { ProjectSiteLog } from "@/server/models/project-site-log";
-import { Site } from "@/server/models/site";
+import { getChallanDetail } from "@/server/services/challan";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -18,30 +17,10 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
   if (!user.permissions.includes("inventory.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
-  const challan = await Challan.findById(id)
-    .populate({ path: "project", select: "projectId name location customer", populate: { path: "customer", select: "companyName address city state pincode gst phone contactPerson" } })
-    .populate("createdBy", "name")
-    .lean<Record<string, unknown> & { project: { _id: unknown } | null; dispatchDate: string }>();
-  if (!challan || !challan.project) return errorResponse("Challan not found", "NOT_FOUND", 404);
+  const detail = await getChallanDetail(id);
+  if (!detail) return errorResponse("Challan not found", "NOT_FOUND", 404);
 
-  const start = new Date(`${challan.dispatchDate}T00:00:00.000Z`);
-  const end = new Date(start.getTime() + 86_400_000);
-  const [lines, site] = await Promise.all([
-    ProjectSiteLog.find({
-      type: "dispatch",
-      project: challan.project._id,
-      deliveryStatus: { $in: ["in_transit", "delivered"] },
-      date: { $gte: start, $lt: end },
-    })
-      .populate("material", "name make size unit")
-      .sort({ date: 1 })
-      .lean(),
-    Site.findOne({ project: challan.project._id, isDeleted: { $ne: true } })
-      .select("name address city state pincode contactPerson contactNumber")
-      .lean(),
-  ]);
-
-  return successResponse({ ...challan, lines, site });
+  return successResponse(detail);
 }
 
 /** Saves the transport details (vehicle, e-way bill, reason, …) typed in on the challan page. */

@@ -4,6 +4,7 @@ import { connectDB } from "@/server/db/connection";
 import { Challan } from "@/server/models/challan";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { Project } from "@/server/models/project";
+import { openChallanForDay } from "@/server/services/challan";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -78,43 +79,16 @@ export async function POST(req: NextRequest) {
   const existing = await Challan.findOne({ project: body.project, dispatchDate: date }).lean();
   if (existing) return successResponse(existing);
 
-  const start = new Date(`${date}T00:00:00.000Z`);
-  const end = new Date(start.getTime() + 86_400_000);
-  const eligible = await ProjectSiteLog.countDocuments({
-    type: "dispatch",
-    project: body.project,
-    deliveryStatus: { $in: SENT },
-    date: { $gte: start, $lt: end },
-  });
-  if (eligible === 0)
+  const doc = await openChallanForDay(body.project, date, user.id);
+  if (!doc)
     return errorResponse("Nothing in transit or delivered for that day, so there is nothing to put on a challan", "NOTHING_TO_SHIP", 400);
 
-  const count = await Challan.countDocuments();
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const challanNo = `CH-${String(count + 1 + attempt).padStart(4, "0")}`;
-    try {
-      const doc = await Challan.create({
-        challanNo,
-        project: body.project,
-        dispatchDate: date,
-        placeOfSupply: "Maharashtra",
-        createdBy: user.id,
-      });
-      await createAuditLog({
-        userId: user.id,
-        action: "create",
-        module: "challans",
-        recordId: doc._id.toString(),
-        newValue: { challanNo, project: body.project, dispatchDate: date },
-      });
-      return successResponse(doc, 201);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      if (!msg.includes("E11000")) return errorResponse("Could not create the challan", "CREATE_ERROR", 400);
-      // Another request just made this day's challan — hand that one back.
-      const again = await Challan.findOne({ project: body.project, dispatchDate: date }).lean();
-      if (again) return successResponse(again);
-    }
-  }
-  return errorResponse("Could not allocate a challan number", "CREATE_ERROR", 409);
+  await createAuditLog({
+    userId: user.id,
+    action: "create",
+    module: "challans",
+    recordId: doc._id.toString(),
+    newValue: { challanNo: doc.challanNo, project: body.project, dispatchDate: date },
+  });
+  return successResponse(doc, 201);
 }
