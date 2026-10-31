@@ -379,48 +379,43 @@ export function RequirementModal({
               Add materials to this requirement.
             </p>
           ) : (
-            <div className="border border-paper-200 overflow-x-auto">
-              <table className="w-full min-w-[480px]">
-                <thead>
-                  <tr>
-                    <th className="th">Material</th>
-                    <th className="th w-24 text-right">Qty</th>
-                    <th className="th w-24 text-right">Rate</th>
-                    <th className="th w-24 text-right">Amount</th>
-                    <th className="th w-10" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((l, i) => {
-                    const detail = catalog[l.productId];
-                    const specs = [detail?.category, detail?.make, detail?.modelNo, detail?.size].filter(Boolean).join(" · ");
-                    return (
-                    <tr key={l.productId}>
-                      <td className="px-2 py-1.5">
-                        <div>
-                          <div className="text-[12.5px] text-ink-900">
-                            {l.name}
-                            {l.complimentary && <span className="ml-1.5 chip bg-paper-200 text-ink-600">Complimentary</span>}
-                          </div>
-                          <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
-                          {specs && <div className="text-[11px] text-ink-400">{specs}</div>}
+            <div className="border border-paper-200">
+              {/* Mobile: one stacked card per line so Qty / Rate / Amount / remove all fit. */}
+              <div className="divide-y divide-paper-200 sm:hidden">
+                {lines.map((l, i) => (
+                  <div key={l.productId} className="p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[13px] text-ink-900">
+                          {l.name}
+                          {l.complimentary && <span className="ml-1.5 chip bg-paper-200 text-ink-600">Complimentary</span>}
                         </div>
-                      </td>
-                      <td className="px-2 py-1.5">
+                        <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeLine(i)}
+                        className="-mr-1 shrink-0 p-1.5 text-ink-400 hover:text-neg"
+                        aria-label={`Remove ${l.name}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+                      <label>
+                        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">Qty</span>
                         <input
                           type="number"
                           min={0}
                           value={l.quantity}
                           onChange={(e) => updateLine(i, { quantity: e.target.value })}
-                          className={clsx(
-                            "field !py-1.5 !text-[12.5px] text-right",
-                            !(Number(l.quantity) > 0) && "!border-neg"
-                          )}
+                          className={clsx("field !py-2 !text-[13px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
                         />
-                      </td>
-                      <td className="px-2 py-1.5">
+                      </label>
+                      <label>
+                        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">Rate</span>
                         {l.complimentary ? (
-                          <div className="text-right text-[12px] text-ink-400">Free</div>
+                          <div className="field !py-2 !text-[13px] text-right text-ink-400">Free</div>
                         ) : (
                           <input
                             type="number"
@@ -428,24 +423,88 @@ export function RequirementModal({
                             step="0.01"
                             value={l.rate}
                             onChange={(e) => updateLine(i, { rate: e.target.value })}
-                            className="field !py-1.5 !text-[12.5px] text-right"
+                            className="field !py-2 !text-[13px] text-right"
                           />
                         )}
-                      </td>
-                      <td className="px-2 py-1.5 text-right tnum text-[12.5px] font-medium">
-                        {inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
-                      </td>
-                      <td className="px-1 py-1.5 text-center">
-                        <button type="button" onClick={() => removeLine(i)} className="p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </td>
+                      </label>
+                      <div className="text-right">
+                        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">Amount</span>
+                        <div className="tnum py-2 text-[13px] font-medium text-ink-900">
+                          {inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Tablet / desktop: the compact table. */}
+              <div className="hidden overflow-x-auto sm:block">
+                <table className="w-full min-w-[480px]">
+                  <thead>
+                    <tr>
+                      <th className="th">Material</th>
+                      <th className="th w-24 text-right">Qty</th>
+                      <th className="th w-24 text-right">Rate</th>
+                      <th className="th w-24 text-right">Amount</th>
+                      <th className="th w-10" />
                     </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <div className="flex items-center justify-end px-3 py-2 border-t border-paper-200 text-[13px]">
+                  </thead>
+                  <tbody>
+                    {lines.map((l, i) => {
+                      const detail = catalog[l.productId];
+                      const specs = [detail?.category, detail?.make, detail?.modelNo, detail?.size].filter(Boolean).join(" · ");
+                      return (
+                        <tr key={l.productId}>
+                          <td className="px-2 py-1.5">
+                            <div>
+                              <div className="text-[12.5px] text-ink-900">
+                                {l.name}
+                                {l.complimentary && <span className="ml-1.5 chip bg-paper-200 text-ink-600">Complimentary</span>}
+                              </div>
+                              <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
+                              {specs && <div className="text-[11px] text-ink-400">{specs}</div>}
+                            </div>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              value={l.quantity}
+                              onChange={(e) => updateLine(i, { quantity: e.target.value })}
+                              className={clsx("field !py-1.5 !text-[12.5px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            {l.complimentary ? (
+                              <div className="text-right text-[12px] text-ink-400">Free</div>
+                            ) : (
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={l.rate}
+                                onChange={(e) => updateLine(i, { rate: e.target.value })}
+                                className="field !py-1.5 !text-[12.5px] text-right"
+                              />
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 text-right tnum text-[12.5px] font-medium">
+                            {inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
+                          </td>
+                          <td className="px-1 py-1.5 text-center">
+                            <button type="button" onClick={() => removeLine(i)} className="p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-end border-t border-paper-200 px-3 py-2 text-[13px]">
                 <span className="font-semibold text-ink-900 tnum">Total {inr(total)}</span>
               </div>
             </div>
