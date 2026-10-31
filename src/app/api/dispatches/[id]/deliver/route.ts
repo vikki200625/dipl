@@ -15,7 +15,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   await connectDB();
   const user = await getAuthenticatedUser();
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
-  if (!user.permissions.includes("inventory.receive")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  // Confirming arrival at site is done either by the warehouse/inventory team
+  // (inventory.receive) or by the project in-charge who raised the requirement
+  // (purchase_request.create).
+  if (!user.permissions.includes("inventory.receive") && !user.permissions.includes("purchase_request.create"))
+    return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
   const entry = await ProjectSiteLog.findOne({ _id: id, type: "dispatch" });

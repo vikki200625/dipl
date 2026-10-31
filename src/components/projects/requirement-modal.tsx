@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
-import { AlertTriangle, Search, Trash2, X } from "lucide-react";
+import { Check, Search, Trash2, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, qty } from "@/lib/format";
+import { inr } from "@/lib/format";
 
 export interface RequirementMaterial {
   productId: string; // the underlying Material _id (the 393-item catalogue, what dispatch actually moves)
@@ -61,15 +60,16 @@ interface CatalogHit {
 export function RequirementModal({
   open,
   onClose,
+  onSaved,
   projectId,
   materials,
 }: {
   open: boolean;
   onClose: () => void;
+  onSaved?: () => void;
   projectId: string;
   materials: RequirementMaterial[];
 }) {
-  const router = useRouter();
   const [search, setSearch] = useState("");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
@@ -78,6 +78,7 @@ export function RequirementModal({
   const [catalog, setCatalog] = useState<Record<string, CatalogDetail>>({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [success, setSuccess] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
   /* additional (complimentary) materials — searched across the whole catalogue */
@@ -129,6 +130,7 @@ export function RequirementModal({
       setSearch("");
       setError("");
       setDropdownOpen(false);
+      setSuccess(false);
     }
   }
 
@@ -192,10 +194,6 @@ export function RequirementModal({
     () => lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0),
     [lines]
   );
-  const shortCount = useMemo(
-    () => lines.filter((l) => (Number(l.quantity) || 0) > (catalog[l.productId]?.available ?? 0)).length,
-    [lines, catalog]
-  );
 
   async function submitRequirement() {
     if (lines.length === 0) return setError("Add at least one material.");
@@ -205,7 +203,6 @@ export function RequirementModal({
 
     setSubmitting(true);
     setError("");
-    let anyShort = false;
     for (const l of lines) {
       const res = await apiPost(`/api/projects/${projectId}/dispatch`, {
         material: l.productId,
@@ -219,12 +216,31 @@ export function RequirementModal({
         setSubmitting(false);
         return setError(`${l.name}: ${res.error?.message ?? "could not add"}`);
       }
-      if (res.data?.short > 0) anyShort = true;
     }
     setSubmitting(false);
-    onClose();
-    // Whatever inventory couldn't cover is waiting under "Material shortage" on Procurement.
-    router.push(anyShort ? "/procurement" : "/dispatches");
+    // Stay on the project and show a confirmation instead of navigating away.
+    // Whatever inventory couldn't cover is quietly waiting under "Material shortage" on Procurement.
+    setSuccess(true);
+    onSaved?.();
+  }
+
+  if (success) {
+    return (
+      <Modal open={open} onClose={onClose} title="Requirement raised" maxWidth="max-w-md">
+        <div className="flex flex-col items-center text-center py-6">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-pos/10 text-pos">
+            <Check className="h-7 w-7" strokeWidth={2.5} />
+          </div>
+          <h3 className="mt-4 text-[18px] font-serif text-ink-900">Requirement raised</h3>
+          <p className="mt-1.5 max-w-xs text-[13px] text-ink-500">
+            The material requirement has been recorded against this project.
+          </p>
+          <Button className="mt-6" onClick={onClose}>
+            Done
+          </Button>
+        </div>
+      </Modal>
+    );
   }
 
   return (
@@ -296,7 +312,6 @@ export function RequirementModal({
                         <div className="mt-0.5 text-[11px] text-ink-400">Unit: {m.unit}</div>
                       </div>
                       <div className="text-right shrink-0 text-[12px]">
-                        <div className="tnum text-ink-700">{qty(detail?.available ?? 0, m.unit)} in stock</div>
                         <div className="tnum text-ink-500">{m.rate ? inr(m.rate) : "no rate"}</div>
                       </div>
                     </button>
@@ -351,7 +366,6 @@ export function RequirementModal({
                               {h.size && ` · ${h.size}`}
                             </div>
                           </div>
-                          <div className="text-right shrink-0 text-[12px] tnum text-ink-700">{qty(h.available, h.unit)} in stock</div>
                         </button>
                       ))}
                   </div>
@@ -370,7 +384,6 @@ export function RequirementModal({
                 <thead>
                   <tr>
                     <th className="th">Material</th>
-                    <th className="th text-right">Stock</th>
                     <th className="th w-24 text-right">Qty</th>
                     <th className="th w-24 text-right">Rate</th>
                     <th className="th w-24 text-right">Amount</th>
@@ -380,32 +393,18 @@ export function RequirementModal({
                 <tbody>
                   {lines.map((l, i) => {
                     const detail = catalog[l.productId];
-                    const stockQty = detail?.available ?? 0;
-                    const short = Math.max(0, (Number(l.quantity) || 0) - stockQty);
                     const specs = [detail?.category, detail?.make, detail?.modelNo, detail?.size].filter(Boolean).join(" · ");
                     return (
                     <tr key={l.productId}>
                       <td className="px-2 py-1.5">
-                        <div className="flex items-center gap-1.5">
-                          {short > 0 && (
-                            <AlertTriangle
-                              className="h-3.5 w-3.5 text-warn shrink-0"
-                              aria-label={`Short by ${short} ${l.unit} — will need to be ordered`}
-                            />
-                          )}
-                          <div>
-                            <div className="text-[12.5px] text-ink-900">
-                              {l.name}
-                              {l.complimentary && <span className="ml-1.5 chip bg-paper-200 text-ink-600">Complimentary</span>}
-                            </div>
-                            <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
-                            {specs && <div className="text-[11px] text-ink-400">{specs}</div>}
+                        <div>
+                          <div className="text-[12.5px] text-ink-900">
+                            {l.name}
+                            {l.complimentary && <span className="ml-1.5 chip bg-paper-200 text-ink-600">Complimentary</span>}
                           </div>
+                          <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
+                          {specs && <div className="text-[11px] text-ink-400">{specs}</div>}
                         </div>
-                      </td>
-                      <td className="px-2 py-1.5 text-right">
-                        <div className="tnum text-[12.5px] text-ink-500">{qty(stockQty, l.unit)}</div>
-                        {short > 0 && <div className="tnum text-[10.5px] font-semibold text-warn whitespace-nowrap">−{short} short</div>}
                       </td>
                       <td className="px-2 py-1.5">
                         <input
@@ -415,7 +414,7 @@ export function RequirementModal({
                           onChange={(e) => updateLine(i, { quantity: e.target.value })}
                           className={clsx(
                             "field !py-1.5 !text-[12.5px] text-right",
-                            !(Number(l.quantity) > 0) ? "!border-neg" : short > 0 && "!border-warn"
+                            !(Number(l.quantity) > 0) && "!border-neg"
                           )}
                         />
                       </td>
@@ -446,15 +445,7 @@ export function RequirementModal({
                   })}
                 </tbody>
               </table>
-              <div className="flex items-center justify-between px-3 py-2 border-t border-paper-200 text-[13px]">
-                {shortCount > 0 ? (
-                  <span className="inline-flex items-center gap-1.5 text-[12px] text-warn">
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    {shortCount} item{shortCount === 1 ? "" : "s"} short of current stock
-                  </span>
-                ) : (
-                  <span />
-                )}
+              <div className="flex items-center justify-end px-3 py-2 border-t border-paper-200 text-[13px]">
                 <span className="font-semibold text-ink-900 tnum">Total {inr(total)}</span>
               </div>
             </div>

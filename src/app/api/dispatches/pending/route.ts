@@ -14,7 +14,10 @@ export async function GET(req: NextRequest) {
   await connectDB();
   const user = await getAuthenticatedUser();
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
-  if (!user.permissions.includes("product.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  // Visible to anyone who can see the catalogue, or to the project in-charge who
+  // raises requirements and confirms their arrival (purchase_request.create).
+  if (!user.permissions.includes("product.view") && !user.permissions.includes("purchase_request.create"))
+    return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   const project = req.nextUrl.searchParams.get("project");
   const filter: Record<string, unknown> = { type: "dispatch", deliveryStatus: "in_transit" };

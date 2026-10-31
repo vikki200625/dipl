@@ -28,7 +28,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   await connectDB();
   const user = await getAuthenticatedUser();
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
-  if (!user.permissions.includes("inventory.issue")) return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
   const project = await Project.findOne({ _id: id, isDeleted: { $ne: true } });
@@ -39,10 +38,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const quantity = Number(body.quantity);
   if (!(quantity > 0)) return errorResponse("Quantity must be above zero", "VALIDATION_ERROR", 400);
 
+  const requestOnly = body.requestOnly === true;
+  // Raising a requirement only reserves stock and doesn't move anything, so it needs the
+  // lighter purchase-request permission; an actual warehouse dispatch still needs inventory.issue.
+  const requiredPermission = requestOnly ? "purchase_request.create" : "inventory.issue";
+  if (!user.permissions.includes(requiredPermission)) return errorResponse("Forbidden", "FORBIDDEN", 403);
+
   const material = await Material.findById(body.material).lean();
   if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
 
-  const requestOnly = body.requestOnly === true;
   if (requestOnly && !body.expectedDate) return errorResponse("Expected delivery date is required", "VALIDATION_ERROR", 400);
 
   const log = await InventoryLog.findOne({ material: material._id });

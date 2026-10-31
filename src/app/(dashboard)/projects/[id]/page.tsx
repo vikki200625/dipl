@@ -355,7 +355,10 @@ function BoqModal({ open, projectId, onClose, onSaved }: { open: boolean; projec
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const canEdit = usePermission("project.edit");
-  const canIssue = usePermission("inventory.issue");
+  const canRequestMaterial = usePermission("purchase_request.create");
+  const canReceive = usePermission("inventory.receive");
+  // Confirming "material arrived" is for the warehouse team or the project in-charge who requests material.
+  const canConfirmArrival = canReceive || canRequestMaterial;
   const canRaiseTicket = usePermission("service.create");
   const isProjectManager = useUserRole() === "PROJECT_MANAGER";
   const [d, setD] = useState<Overview | null>(null);
@@ -366,6 +369,8 @@ export default function ProjectDetailPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileDialog, setMobileDialog] = useState<"download" | "boq" | "cost" | null>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const [materialMenuOpen, setMaterialMenuOpen] = useState(false);
+  const materialMenuRef = useRef<HTMLDivElement>(null);
   const [ticketDesc, setTicketDesc] = useState("");
   const [ticketBusy, setTicketBusy] = useState(false);
   const [ticketError, setTicketError] = useState("");
@@ -405,6 +410,15 @@ export default function ProjectDetailPage() {
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    if (!materialMenuOpen) return;
+    function onClick(e: MouseEvent) {
+      if (materialMenuRef.current && !materialMenuRef.current.contains(e.target as Node)) setMaterialMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [materialMenuOpen]);
 
   function downloadReport(format: "pdf" | "excel" | "grn") {
     const a = document.createElement("a");
@@ -582,18 +596,63 @@ export default function ProjectDetailPage() {
           description="Expected is what the job was planned to need. Allocated left the warehouse for it, consumed was used, and the balance is physically at site today."
           actions={
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              {/* Mobile: Expected materials / Requirement / Stock ledger collapse into one dropdown. */}
+              <div className="relative sm:hidden" ref={materialMenuRef}>
+                <Button variant="secondary" size="sm" onClick={() => setMaterialMenuOpen((o) => !o)}>
+                  <PackageSearch className="h-3.5 w-3.5" /> Materials <ChevronDown className="h-3.5 w-3.5" />
+                </Button>
+                {materialMenuOpen && (
+                  <div className="absolute left-0 z-30 mt-2 w-52 card shadow-lift divide-y divide-paper-200 overflow-hidden">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModal("edit");
+                          setMaterialMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                      >
+                        <PackageSearch className="h-4 w-4 text-ink-400 shrink-0" /> Expected materials
+                      </button>
+                    )}
+                    {canRequestMaterial && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModal("requirement");
+                          setMaterialMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                      >
+                        <Plus className="h-4 w-4 text-ink-400 shrink-0" /> Requirement
+                      </button>
+                    )}
+                    <Link
+                      href="/inventory/stock-movements"
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                    >
+                      <ArrowUpRight className="h-4 w-4 text-ink-400 shrink-0" /> Stock ledger
+                    </Link>
+                  </div>
+                )}
+              </div>
+
+              {/* Tablet/desktop: same actions shown inline, unchanged. */}
               {canEdit && (
-                <Button variant="secondary" size="sm" onClick={() => setModal("edit")}>
+                <Button variant="secondary" size="sm" className="hidden sm:inline-flex" onClick={() => setModal("edit")}>
                   <PackageSearch className="h-3.5 w-3.5" /> Expected materials
                 </Button>
               )}
-              {canIssue && (
-                <Button variant="secondary" size="sm" onClick={() => setModal("requirement")}>
+              {canRequestMaterial && (
+                <Button variant="secondary" size="sm" className="hidden sm:inline-flex" onClick={() => setModal("requirement")}>
                   <Plus className="h-3.5 w-3.5" /> Requirement
                 </Button>
               )}
-              {canIssue && <MaterialArrivedButton projectId={id} onArrived={load} />}
-              <Link href="/inventory/stock-movements" className="link text-[12.5px] inline-flex items-center gap-1">
+              {canConfirmArrival && <MaterialArrivedButton projectId={id} onArrived={load} />}
+              <Link
+                href="/inventory/stock-movements"
+                className="hidden sm:inline-flex link text-[12.5px] items-center gap-1"
+              >
                 Stock ledger <ArrowUpRight className="h-3.5 w-3.5" />
               </Link>
             </div>
@@ -964,6 +1023,7 @@ export default function ProjectDetailPage() {
       <RequirementModal
         open={modal === "requirement"}
         onClose={() => setModal(null)}
+        onSaved={load}
         projectId={id}
         materials={requirementMaterials}
       />
