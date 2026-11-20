@@ -1,10 +1,8 @@
-import { NextRequest, after } from "next/server";
+import { NextRequest } from "next/server";
 import mongoose from "mongoose";
-import { notifyInTransit } from "@/server/services/whatsapp";
 import { connectDB } from "@/server/db/connection";
-import { PrimaryOrder, PRIMARY_ORDER_DESTINATIONS, type IPrimaryOrderLine } from "@/server/models/primary-order";
+import { PrimaryOrder, PRIMARY_ORDER_DESTINATIONS } from "@/server/models/primary-order";
 import { Material } from "@/server/models/material";
-import { ProjectSiteLog } from "@/server/models/project-site-log";
 import {
   getAuthenticatedUser,
   errorResponse,
@@ -97,11 +95,8 @@ export async function POST(req: NextRequest) {
   const orderNo = `PO-${String(count + 1).padStart(4, "0")}`;
 
   try {
-    const now = new Date();
-    // Direct-to-project orders skip the warehouse entirely, so there's no separate "goods
-    // received" step the way there is for destination "inventory" — placing the order is
-    // the dispatch. It lands on the project page as "in transit" right away, exactly like a
-    // direct warehouse dispatch does, and someone at site confirms it with "Material arrived".
+    // Direct-to-project orders wait for the vendor-shipment confirmation in /deliver,
+    // which creates the "in_transit" site logs. Same two-step flow as a warehouse dispatch.
     const isDirectToProject = destination === "project";
 
     const order = await PrimaryOrder.create({
@@ -116,31 +111,9 @@ export async function POST(req: NextRequest) {
       destination,
       project: isDirectToProject ? body.project : undefined,
       notes: body.notes,
-      status: isDirectToProject ? "delivered" : "placed",
-      ...(isDirectToProject && {
-        deliveredAt: now,
-        deliveredBy: mongoose.isValidObjectId(user.id) ? new mongoose.Types.ObjectId(user.id) : undefined,
-      }),
+      status: "placed",
       createdBy: user.id,
     });
-
-    if (isDirectToProject) {
-      const logs = order.lines.map((line: IPrimaryOrderLine) => ({
-        project: order.project,
-        material: line.material,
-        productId: line.productId,
-        type: "dispatch" as const,
-        quantity: line.quantity,
-        rate: line.rate,
-        value: line.quantity * line.rate,
-        date: now,
-        deliveryStatus: "in_transit" as const,
-        note: `From order ${order.orderNo}`,
-        createdBy: user.id,
-      }));
-      const created = await ProjectSiteLog.insertMany(logs);
-      after(() => notifyInTransit(created.map((c) => c._id)));
-    }
 
     await createAuditLog({
       userId: user.id,
