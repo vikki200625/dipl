@@ -119,6 +119,11 @@ export async function apiPut(url: string, data: Record<string, unknown>) {
   return safeJson(res);
 }
 
+export async function apiDelete(url: string) {
+  const res = await fetch(url, { method: "DELETE" });
+  return safeJson(res);
+}
+
 export async function apiFetch(url: string) {
   const res = await fetch(url);
   return safeJson(res);

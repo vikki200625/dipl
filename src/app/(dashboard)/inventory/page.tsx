@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FolderKanban, Search } from "lucide-react";
+import { FolderKanban, Plus, Search, Send } from "lucide-react";
 import { ProjectMaterialsModal } from "@/components/inventory/project-materials-modal";
+import { DirectDispatchModal } from "@/components/inventory/direct-dispatch-modal";
+import { AddStockModal } from "@/components/inventory/add-stock-modal";
 import { clsx } from "clsx";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -58,6 +60,8 @@ export default function InventoryStockPage() {
   const [searchInput, setSearchInput] = useState("");
   const [openStock, setOpenStock] = useState<string | null>(null);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [addStockOpen, setAddStockOpen] = useState(false);
 
   const extra = useMemo(() => {
     const p: Record<string, string> = { sort: "-totalValue", limit: "50" };
@@ -140,6 +144,12 @@ export default function InventoryStockPage() {
         description="Every stock line valued at its purchase rate — one row per material."
         actions={
           <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setAddStockOpen(true)} className="btn-ghost">
+              <Plus className="h-4 w-4" /> Add Material
+            </button>
+            <button type="button" onClick={() => setDispatchOpen(true)} className="btn-primary">
+              <Send className="h-4 w-4" /> Direct Dispatch
+            </button>
             <button type="button" onClick={() => setProjectsOpen(true)} className="btn-ghost">
             <FolderKanban className="h-4 w-4" /> Project materials
           </button>
@@ -238,6 +248,24 @@ export default function InventoryStockPage() {
         open={projectsOpen}
         onClose={() => setProjectsOpen(false)}
         onChanged={() => {
+          refetch();
+          loadSummary();
+        }}
+      />
+
+      <DirectDispatchModal
+        open={dispatchOpen}
+        onClose={() => setDispatchOpen(false)}
+        onDispatched={() => {
+          refetch();
+          loadSummary();
+        }}
+      />
+
+      <AddStockModal
+        open={addStockOpen}
+        onClose={() => setAddStockOpen(false)}
+        onAdded={() => {
           refetch();
           loadSummary();
         }}

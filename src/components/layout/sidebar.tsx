@@ -12,7 +12,7 @@ import { LogoMark, IconThemeToggle } from "@/components/brand";
 import { Modal } from "@/components/ui/modal";
 import { GlobalSearch } from "./global-search";
 
-const COLLAPSIBLE_GROUPS = new Set(["Administration"]);
+const COLLAPSIBLE_GROUPS = new Set(navigation.map((g) => g.label));
 
 function isActive(pathname: string, href: string) {
   if (href === "/app") return pathname === "/app";
@@ -27,7 +27,10 @@ export function Sidebar() {
   const { data: session } = useSession();
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set(["Administration"]));
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
+    const activeGroup = navigation.find((g) => g.items.some((i) => isActive(pathname, i.href)));
+    return new Set(navigation.filter((g) => g.label !== activeGroup?.label).map((g) => g.label));
+  });
   const permissions = (session?.user?.permissions as string[]) || [];
   const role = (session?.user as { role?: string } | undefined)?.role;
   const email = (session?.user as { email?: string } | undefined)?.email;
@@ -52,6 +55,18 @@ export function Sidebar() {
   if (lastPath !== pathname) {
     setLastPath(pathname);
     setOpen(false);
+    // Auto-expand whichever group holds the page just navigated to, so the active link
+    // stays visible — but only on navigation, not on every render, so a manual tap to
+    // collapse that same group afterwards (while staying on the page) actually sticks.
+    const activeGroup = navigation.find((g) => g.items.some((i) => isActive(pathname, i.href)));
+    if (activeGroup) {
+      setCollapsedGroups((prev) => {
+        if (!prev.has(activeGroup.label)) return prev;
+        const next = new Set(prev);
+        next.delete(activeGroup.label);
+        return next;
+      });
+    }
   }
 
   useEffect(() => {
@@ -90,8 +105,7 @@ export function Sidebar() {
           });
           if (items.length === 0) return null;
           const collapsible = COLLAPSIBLE_GROUPS.has(group.label);
-          const hasActiveItem = items.some((i) => isActive(pathname, i.href));
-          const collapsed = collapsible && collapsedGroups.has(group.label) && !hasActiveItem;
+          const collapsed = collapsible && collapsedGroups.has(group.label);
           return (
             <div key={group.label}>
               {collapsible ? (

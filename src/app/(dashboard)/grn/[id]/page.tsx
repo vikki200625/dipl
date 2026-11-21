@@ -20,6 +20,8 @@ interface Item {
   byDay: Record<string, number>;
   total: number;
   cumulative: number;
+  rate: number;
+  amount: number;
   remark: string;
 }
 interface Grn {
@@ -39,9 +41,11 @@ interface Grn {
 }
 
 const paperDate = (day: string) => day.split("-").reverse().join("-");
+const fmtNum = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const cell = "border border-black px-2 py-1.5";
 const head = `${cell} bg-[#8EA9DB]`;
 const yellow = `${cell} bg-[#FFFF00]`;
+const blue = `${cell} bg-[#D9E1F2]`;
 
 export default function GrnDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -134,12 +138,12 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
             <table className="w-full border-collapse text-[12px] font-semibold" style={{ fontFamily: "'Bookman Old Style', Georgia, serif" }}>
               <thead>
                 <tr>
-                  <th colSpan={6 + s.columns.length} className={`${cell} text-[15px]`}>
+                  <th colSpan={8 + s.columns.length} className={`${cell} text-[15px]`}>
                     {g.grnNo} — {ordinal(g.sequence).toUpperCase()} GRN — CHALLAN SUMMARY
                   </th>
                 </tr>
                 <tr>
-                  <th colSpan={6 + s.columns.length} className={`${cell} bg-[#A9D08E]`}>
+                  <th colSpan={8 + s.columns.length} className={`${cell} bg-[#A9D08E]`}>
                     {[`${s.project.projectId} · ${s.project.name}`, s.project.customer?.companyName, s.project.location].filter(Boolean).join("   |   ")}
                   </th>
                 </tr>
@@ -153,6 +157,8 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   )}
                   <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY RECEIVED</th>
                   <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY FROM 1ST GRN</th>
+                  <th rowSpan={3} className={`${blue} w-28`}>RATE (₹)</th>
+                  <th rowSpan={3} className={`${blue} w-32`}>AMOUNT (₹)</th>
                   <th rowSpan={3} className={`${head} min-w-40`}>REMARK</th>
                 </tr>
                 <tr>
@@ -179,7 +185,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
               <tbody>
                 {s.items.length === 0 && (
                   <tr>
-                    <td colSpan={6 + s.columns.length} className={`${cell} text-center italic font-normal`}>
+                    <td colSpan={8 + s.columns.length} className={`${cell} text-center italic font-normal`}>
                       Nothing delivered on this GRN&apos;s days any more.
                     </td>
                   </tr>
@@ -196,6 +202,8 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                     ))}
                     <td className={`${yellow} text-center`}>{item.total}</td>
                     <td className={`${yellow} text-center`}>{item.cumulative}</td>
+                    <td className={`${blue} text-right`}>{item.rate ? fmtNum(item.rate) : ""}</td>
+                    <td className={`${blue} text-right`}>{item.amount ? fmtNum(item.amount) : ""}</td>
                     <td className={`${cell} text-[11px]`}>{item.remark}</td>
                   </tr>
                 ))}
@@ -210,6 +218,10 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   ))}
                   <td className={`${yellow} text-center`}>{s.total}</td>
                   <td className={`${yellow} text-center`}>{s.cumulativeTotal}</td>
+                  <td className={blue} />
+                  <td className={`${blue} text-right font-bold`}>
+                    {fmtNum(s.items.reduce((sum, it) => sum + (it.amount ?? 0), 0))}
+                  </td>
                   <td className={head} />
                 </tr>
               </tbody>

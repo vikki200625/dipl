@@ -127,7 +127,6 @@ export function NewDispatchModal({
     if (!picked) return setError("Choose a material.");
     const qtyNum = Number(quantity);
     if (!(qtyNum > 0)) return setError("Enter a quantity above zero.");
-    if (qtyNum > picked.available) return setError(`Only ${picked.available} ${picked.unit} available in inventory.`);
 
     setSending(true);
     setError("");

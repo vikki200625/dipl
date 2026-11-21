@@ -17,12 +17,6 @@ export async function markDispatchInTransit(id: string, userId: string): Promise
 
   // A reserved requirement already came off quantityToDispatch when it was raised.
   const log = entry.reserved ? null : await InventoryLog.findOne({ material: entry.material });
-  if (!entry.reserved) {
-    const available = log?.quantityToDispatch ?? 0;
-    if (entry.quantity > available) {
-      return { ok: false, status: 400, code: "INSUFFICIENT_STOCK", message: `Only ${available} available in inventory to dispatch` };
-    }
-  }
 
   entry.deliveryStatus = "in_transit";
   await entry.save();

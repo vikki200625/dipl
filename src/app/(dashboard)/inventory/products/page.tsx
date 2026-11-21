@@ -2,14 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { clsx } from "clsx";
-import { Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
+import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
+import { Modal } from "@/components/ui/modal";
+import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { Chip } from "@/components/ui/status-badge";
-import { apiFetch, useFetch } from "@/hooks/use-api";
+import { apiFetch, apiPost, useFetch } from "@/hooks/use-api";
 import { inr, inrShort, qty, shortDate } from "@/lib/format";
 import { PendingDeliveriesBell } from "@/components/inventory/pending-deliveries-bell";
+import { StockQuickView } from "@/components/inventory/stock-quick-view";
 
 /* ── types ── */
 interface Material {
@@ -26,6 +30,7 @@ interface Material {
   sheet: string;
   srNo?: number;
   /* enriched from inventory_logs */
+  stockId: string | null;
   quantity: number;
   purchasePrice: number;
   totalValue: number;
@@ -56,11 +61,28 @@ const TAB_LABELS: Record<string, string> = {
   "CABLE": "Cable",
 };
 
+const emptyForm = {
+  productId: "",
+  name: "",
+  category: "",
+  make: "",
+  modelNo: "",
+  unit: "Nos",
+  size: "",
+  quantity: "",
+  purchasePrice: "",
+};
+
 /* ── page ── */
 export default function MaterialCataloguePage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [sheet, setSheet] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [openStock, setOpenStock] = useState<string | null>(null);
 
   const extra = useMemo(() => {
     const p: Record<string, string> = { sort: "productId", limit: "50" };
@@ -68,7 +90,7 @@ export default function MaterialCataloguePage() {
     return p;
   }, [sheet]);
 
-  const { data, loading, page, pages, total, setPage, setSearch } =
+  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Material>("/api/materials", extra);
 
   const loadSummary = useCallback(() => {
@@ -83,6 +105,33 @@ export default function MaterialCataloguePage() {
     const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 250);
     return () => clearTimeout(t);
   }, [searchInput, setSearch, setPage]);
+
+  const set = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
+
+  function openCreate() {
+    setForm(emptyForm);
+    setSaveError("");
+    setModalOpen(true);
+  }
+
+  async function handleSave() {
+    if (!form.productId || !form.name || !form.category || !form.unit) return;
+    setSaving(true);
+    setSaveError("");
+    const res = await apiPost("/api/materials", {
+      ...form,
+      quantity: form.quantity ? Number(form.quantity) : 0,
+      purchasePrice: form.purchasePrice ? Number(form.purchasePrice) : 0,
+    });
+    setSaving(false);
+    if (res.success === false) {
+      setSaveError(res.error?.message ?? "Could not add the material.");
+      return;
+    }
+    setModalOpen(false);
+    refetch();
+    loadSummary();
+  }
 
   /* ── table columns ── */
   const columns: Column<Material>[] = [
@@ -168,7 +217,14 @@ export default function MaterialCataloguePage() {
         kicker="Catalogue · material list"
         title="Every SKU behind the ledger"
         description="The material master — all items from the workbook, one row per product-size variant."
-        actions={<PendingDeliveriesBell />}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Material
+            </Button>
+            <PendingDeliveriesBell />
+          </div>
+        }
       />
 
       {/* KPI row */}
@@ -231,9 +287,42 @@ export default function MaterialCataloguePage() {
         columns={columns}
         data={data}
         loading={loading}
+        onRowClick={(r) => r.stockId && setOpenStock(r.stockId)}
         emptyMessage="No materials match."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
+
+      <StockQuickView
+        stockId={openStock}
+        onClose={() => setOpenStock(null)}
+        onChanged={() => { refetch(); loadSummary(); }}
+      />
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Material" maxWidth="max-w-2xl">
+        <div className="grid grid-cols-2 gap-4">
+          <FormInput label="Code" required value={form.productId} onChange={(e) => set("productId", e.target.value)} placeholder="e.g. CBL-010" />
+          <FormInput label="Description" required value={form.name} onChange={(e) => set("name", e.target.value)} className="col-span-2" />
+          <FormSelect label="Category" required value={form.category} onChange={(e) => set("category", e.target.value)}>
+            <option value="">Select category</option>
+            {(summary?.categories ?? []).map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </FormSelect>
+          <FormInput label="Unit" required value={form.unit} onChange={(e) => set("unit", e.target.value)} placeholder="Nos, Mtr, Kg…" />
+          <FormInput label="Make" value={form.make} onChange={(e) => set("make", e.target.value)} />
+          <FormInput label="Model No." value={form.modelNo} onChange={(e) => set("modelNo", e.target.value)} />
+          <FormInput label="Size / Spec" value={form.size} onChange={(e) => set("size", e.target.value)} className="col-span-2" />
+          <FormInput label="Initial quantity" type="number" min="0" value={form.quantity} onChange={(e) => set("quantity", e.target.value)} />
+          <FormInput label="Purchase rate" type="number" min="0" value={form.purchasePrice} onChange={(e) => set("purchasePrice", e.target.value)} />
+        </div>
+        {saveError && <p className="mt-3 text-[13px] text-neg">{saveError}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={saving}>Cancel</Button>
+          <Button onClick={handleSave} disabled={saving}>
+            {saving ? "Saving..." : "Create"}
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

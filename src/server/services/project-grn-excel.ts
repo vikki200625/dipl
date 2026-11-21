@@ -31,6 +31,8 @@ export interface GrnItem {
   byDay: Record<string, number>;
   total: number;
   cumulative: number; // received from the 1st GRN up to this one
+  rate: number;       // per-unit price (value ÷ quantity)
+  amount: number;     // total value (rate × total qty)
   remark: string;
 }
 
@@ -45,6 +47,7 @@ export interface GrnSummary {
 interface ReceivedLine {
   material: { _id: mongoose.Types.ObjectId; name: string; size?: string; make?: string; unit: string; category?: string } | null;
   quantity: number;
+  value: number;
   date: Date;
   note?: string;
 }
@@ -76,6 +79,7 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
   const [lines, challans] = await Promise.all([
     ProjectSiteLog.find({ project: projectId, type: "dispatch", deliveryStatus: "delivered" })
       .populate("material", "name size make unit category")
+      .select("material quantity value date note")
       .sort({ date: 1 })
       .lean<ReceivedLine[]>(),
     Challan.find({ project: projectId }).select("challanNo dispatchDate").lean<{ challanNo: string; dispatchDate: string }[]>(),
@@ -107,17 +111,25 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
       byDay: {},
       total: 0,
       cumulative: 0,
+      rate: 0,
+      amount: 0,
       remark: "",
       remarks: new Set<string>(),
     };
     item.byDay[day] = (item.byDay[day] ?? 0) + l.quantity;
     item.total += l.quantity;
+    item.amount += l.value ?? 0;
     if (l.note) item.remarks.add(l.note);
     items.set(key, item);
   }
 
   const rows: GrnItem[] = [...items.values()]
-    .map(({ remarks, ...item }) => ({ ...item, cumulative: cumulative.get(item.materialId) ?? item.total, remark: [...remarks].join(" / ") }))
+    .map(({ remarks, ...item }) => ({
+      ...item,
+      cumulative: cumulative.get(item.materialId) ?? item.total,
+      rate: item.total > 0 ? item.amount / item.total : 0,
+      remark: [...remarks].join(" / "),
+    }))
     .sort((a, b) => a.category.localeCompare(b.category) || a.description.localeCompare(b.description));
   const cols = [...columns.values()].sort((a, b) => a.day.localeCompare(b.day));
 
@@ -163,18 +175,23 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
     views: [{ state: "frozen", xSplit: 2, ySplit: 5 }],
   });
 
-  // Columns: Sr | Description | Units | one per challan | Total received | [Total from 1st GRN] | Remark
+  // Columns: Sr | Description | Units | one per challan | Total received | [Total from 1st GRN] | Rate | Amount | Remark
   const firstQty = 4;
   const totalCol = firstQty + cols.length;
   const cumulativeCol = grn ? totalCol + 1 : 0;
-  const remarkCol = (grn ? cumulativeCol : totalCol) + 1;
+  const rateCol = (grn ? cumulativeCol : totalCol) + 1;
+  const amountCol = rateCol + 1;
+  const remarkCol = amountCol + 1;
   const isTotalCol = (c: number) => c === totalCol || c === cumulativeCol;
+  const isPriceCol = (c: number) => c === rateCol || c === amountCol;
   sheet.getColumn(1).width = 7;
   sheet.getColumn(2).width = 48;
   sheet.getColumn(3).width = 11;
   for (let i = 0; i < cols.length; i++) sheet.getColumn(firstQty + i).width = 14;
   sheet.getColumn(totalCol).width = 16;
   if (grn) sheet.getColumn(cumulativeCol).width = 16;
+  sheet.getColumn(rateCol).width = 14;
+  sheet.getColumn(amountCol).width = 16;
   sheet.getColumn(remarkCol).width = 32;
 
   const styleCell = (cell: ExcelJS.Cell, fill?: ExcelJS.FillPattern, align: "left" | "center" = "center") => {
@@ -183,6 +200,8 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
     cell.alignment = { vertical: "middle", horizontal: align, wrapText: true };
     if (fill) cell.fill = fill;
   };
+
+  const PRICE_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9E1F2" } };
 
   // Row 1: title
   sheet.mergeCells(1, 1, 1, remarkCol);
@@ -220,9 +239,13 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
     sheet.mergeCells(3, cumulativeCol, 5, cumulativeCol);
     sheet.getCell(3, cumulativeCol).value = "TOTAL QTY FROM 1ST GRN";
   }
+  sheet.mergeCells(3, rateCol, 5, rateCol);
+  sheet.getCell(3, rateCol).value = "RATE (₹)";
+  sheet.mergeCells(3, amountCol, 5, amountCol);
+  sheet.getCell(3, amountCol).value = "AMOUNT (₹)";
   sheet.mergeCells(3, remarkCol, 5, remarkCol);
   sheet.getCell(3, remarkCol).value = "REMARK";
-  for (let c = 1; c <= remarkCol; c++) styleCell(sheet.getCell(3, c), isTotalCol(c) ? TOTAL_FILL : HEADER_FILL);
+  for (let c = 1; c <= remarkCol; c++) styleCell(sheet.getCell(3, c), isTotalCol(c) ? TOTAL_FILL : isPriceCol(c) ? PRICE_FILL : HEADER_FILL);
 
   // Rows 4–5: challan numbers and dates
   sheet.getCell(4, 2).value = "Challan No :";
@@ -233,7 +256,7 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
     sheet.getCell(5, firstQty + i).value = showDate(col.day);
   });
   for (const r of [4, 5])
-    for (let c = 1; c < totalCol; c++) styleCell(sheet.getCell(r, c), undefined, c === 2 ? "left" : "center");
+    for (let c = 1; c <= remarkCol; c++) styleCell(sheet.getCell(r, c), isPriceCol(c) ? PRICE_FILL : undefined, c === 2 ? "left" : "center");
   sheet.getRow(5).height = 22;
 
   // Material rows
@@ -245,10 +268,13 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
     });
     r.getCell(totalCol).value = item.total;
     if (grn) r.getCell(cumulativeCol).value = item.cumulative;
+    r.getCell(rateCol).value = item.rate ? Math.round(item.rate * 100) / 100 : "";
+    r.getCell(amountCol).value = item.amount ? Math.round(item.amount * 100) / 100 : "";
     r.getCell(remarkCol).value = item.remark;
     for (let c = 1; c <= remarkCol; c++) {
-      styleCell(r.getCell(c), isTotalCol(c) ? TOTAL_FILL : undefined, c === 2 ? "left" : "center");
+      styleCell(r.getCell(c), isTotalCol(c) ? TOTAL_FILL : isPriceCol(c) ? PRICE_FILL : undefined, c === 2 ? "left" : "center");
       if (c === remarkCol) r.getCell(c).font = { ...FONT, size: 9 };
+      if (isPriceCol(c)) r.getCell(c).numFmt = '#,##0.00';
     }
     r.height = 30;
   });
@@ -266,7 +292,13 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
   cols.forEach((col, i) => (totals.getCell(firstQty + i).value = col.total));
   totals.getCell(totalCol).value = summary.total;
   if (grn) totals.getCell(cumulativeCol).value = summary.cumulativeTotal;
-  for (let c = 1; c <= remarkCol; c++) styleCell(totals.getCell(c), isTotalCol(c) ? TOTAL_FILL : HEADER_FILL, c === 2 ? "left" : "center");
+  const totalAmount = items.reduce((s, it) => s + (it.amount ?? 0), 0);
+  totals.getCell(rateCol).value = "";
+  totals.getCell(amountCol).value = Math.round(totalAmount * 100) / 100;
+  for (let c = 1; c <= remarkCol; c++) {
+    styleCell(totals.getCell(c), isTotalCol(c) ? TOTAL_FILL : isPriceCol(c) ? PRICE_FILL : HEADER_FILL, c === 2 ? "left" : "center");
+    if (c === amountCol) totals.getCell(c).numFmt = '#,##0.00';
+  }
 
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
   const fileName = `${grn ? grn.grnNo : project.projectId + "-GRN"}.xlsx`.replace(/[^\w.-]+/g, "-");

@@ -3,6 +3,7 @@ import { connectDB } from "@/server/db/connection";
 import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams } from "@/lib/api-utils";
+import { createAuditLog } from "@/lib/audit";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -67,6 +68,7 @@ export async function GET(req: NextRequest) {
     const log = logMap.get(String(d._id));
     return {
       ...d,
+      stockId: log?._id?.toString() ?? null, // inventory-log id — what the stock quick-view opens by
       quantity: log?.quantity ?? 0, // lifetime total ever received
       available: log?.quantityToDispatch ?? 0, // what's actually left to dispatch right now
       purchasePrice: log?.purchasePrice ?? 0,
@@ -76,4 +78,54 @@ export async function GET(req: NextRequest) {
   });
 
   return paginatedResponse(enriched, total, page, limit);
+}
+
+export async function POST(req: NextRequest) {
+  await connectDB();
+  const user = await getAuthenticatedUser();
+  if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+  if (!user.permissions.includes("product.create"))
+    return errorResponse("Forbidden", "FORBIDDEN", 403);
+
+  try {
+    const body = await req.json();
+    const { quantity, purchasePrice, ...fields } = body;
+
+    // A manually added material has no workbook sheet of its own — file it under its
+    // category so it still shows up under that filter tab.
+    if (!fields.sheet) fields.sheet = fields.category;
+
+    const material = await Material.create(fields);
+
+    const qtyNum = Number(quantity) || 0;
+    const priceNum = Number(purchasePrice) || 0;
+    if (qtyNum > 0 || priceNum > 0) {
+      await InventoryLog.create({
+        material: material._id,
+        productId: material.productId,
+        sheet: material.sheet,
+        quantity: qtyNum,
+        quantityToDispatch: qtyNum,
+        purchasePrice: priceNum,
+        totalValue: qtyNum * priceNum,
+        addedAt: new Date(),
+      });
+    }
+
+    await createAuditLog({
+      userId: user.id,
+      action: "create",
+      module: "materials",
+      recordId: material._id.toString(),
+      newValue: body,
+    });
+
+    return successResponse(material, 201);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Create failed";
+    if (msg.includes("duplicate key") || msg.includes("E11000")) {
+      return errorResponse("A material with this name, size, make and unit already exists", "DUPLICATE", 409);
+    }
+    return errorResponse(msg, "CREATE_ERROR", 400);
+  }
 }

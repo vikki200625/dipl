@@ -311,3 +311,31 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   return successResponse({ ok: true });
 }
+
+/** Removes the material behind a stock line from the catalogue (soft delete — it stops showing up, history is kept). */
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await connectDB();
+  const user = await getAuthenticatedUser();
+  if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+  if (!user.permissions.includes("product.delete")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
+
+  const log = await InventoryLog.findById(id).lean();
+  if (!log) return errorResponse("Stock line not found", "NOT_FOUND", 404);
+  const material = await Material.findById(log.material);
+  if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
+
+  material.isActive = false;
+  await material.save();
+
+  await createAuditLog({
+    userId: user.id,
+    action: "delete",
+    module: "materials",
+    recordId: material._id.toString(),
+    previousValue: { name: material.name, productId: material.productId },
+  });
+
+  return successResponse({ ok: true });
+}

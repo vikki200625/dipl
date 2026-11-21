@@ -51,9 +51,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const log = await InventoryLog.findOne({ material: material._id });
   const available = log?.quantityToDispatch ?? 0;
-  if (!requestOnly && quantity > available) {
-    return errorResponse(`Only ${available} ${material.unit} available in inventory to dispatch`, "INSUFFICIENT_STOCK", 400);
-  }
   // Complimentary (free) material never carries a rate; otherwise a cost typed by the user wins over the stock price.
   const complimentary = body.complimentary === true;
   const typedRate = body.rate === undefined || body.rate === null || body.rate === "" ? NaN : Number(body.rate);

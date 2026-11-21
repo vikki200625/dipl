@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { clsx } from "clsx";
-import Link from "next/link";
 import { CheckCircle2, FileText, Truck } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
@@ -11,6 +10,7 @@ import { Modal } from "@/components/ui/modal";
 import { Meter } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
+import { ViewPoModal } from "@/components/procurement/view-po-modal";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import { inr, qty, shortDate } from "@/lib/format";
 
@@ -67,14 +67,14 @@ function deliveryProgress(order: IncomingOrder) {
 
 /**
  * Every order still on its way — the full-page version of the "Incoming orders" bell,
- * reached from its "View in detail" link. Not in the sidebar on purpose: this is a
- * drill-down from the bell, not a destination of its own.
+ * also reachable from its "View in detail" link.
  */
 export default function IncomingOrdersPage() {
   const [orders, setOrders] = useState<IncomingOrder[] | null>(null);
   const [confirmOrder, setConfirmOrder] = useState<IncomingOrder | null>(null);
   const [delivering, setDelivering] = useState(false);
   const [deliverError, setDeliverError] = useState("");
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   function load() {
     apiFetch("/api/primary-orders?status=placed&sort=expectedDate&limit=200").then((j) => {
@@ -104,6 +104,7 @@ export default function IncomingOrdersPage() {
   if (orders === null) return <LoadingState text="Loading orders arriving…" />;
 
   const overdueCount = orders.filter((o) => deliveryProgress(o).overdue).length;
+  const todayCount = orders.filter((o) => deliveryProgress(o).label === "Arriving today").length;
   const totalValue = orders.reduce((s, o) => s + o.totalAmount, 0);
 
   return (
@@ -114,8 +115,9 @@ export default function IncomingOrdersPage() {
         description="Every purchase order placed and still on its way — confirm it the moment the vendor delivers."
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard title="Orders on the way" value={orders.length} />
+        <KpiCard title="Arriving today" value={todayCount} tone={todayCount > 0 ? "warn" : "default"} />
         <KpiCard title="Overdue" value={overdueCount} tone={overdueCount > 0 ? "neg" : "default"} />
         <KpiCard title="Value on order" value={inr(totalValue)} />
       </div>
@@ -168,9 +170,9 @@ export default function IncomingOrdersPage() {
                       <td className="tdn font-medium text-ink-900">{inr(o.totalAmount)}</td>
                       <td className="td">
                         <div className="flex items-center justify-end gap-1.5">
-                          <Link href={`/procurement/${o._id}`} className="btn-ghost !px-2.5 !py-1 !text-[12px] justify-center">
+                          <Button size="sm" variant="secondary" onClick={() => setPreviewId(o._id)}>
                             <FileText className="h-3.5 w-3.5" /> View PO
-                          </Link>
+                          </Button>
                           <Button size="sm" variant="secondary" onClick={() => setConfirmOrder(o)}>
                             <Truck className="h-3.5 w-3.5" /> Delivered
                           </Button>
@@ -251,6 +253,8 @@ export default function IncomingOrdersPage() {
           </div>
         )}
       </Modal>
+
+      <ViewPoModal orderId={previewId} onClose={() => setPreviewId(null)} />
     </div>
   );
 }

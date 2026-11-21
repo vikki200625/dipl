@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Pencil } from "lucide-react";
+import { ArrowUpRight, Pencil, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
 import { FormInput } from "@/components/ui/form-field";
-import { apiFetch, apiPatch } from "@/hooks/use-api";
+import { apiFetch, apiPatch, apiDelete } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { inr, qty, shortDate } from "@/lib/format";
 
@@ -57,12 +57,16 @@ export function StockQuickView(props: { stockId: string | null; onClose: () => v
 
 function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClose: () => void; onChanged: () => void }) {
   const canEdit = usePermission("inventory.edit");
+  const canDelete = usePermission("product.delete");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ name: "", make: "", modelNo: "", size: "", unit: "", minStock: "", purchasePrice: "" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const load = useCallback(() => {
     apiFetch(`/api/inventory/stock/${stockId}`).then((j) => {
@@ -110,6 +114,20 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
 
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const m = detail?.material;
+
+  async function confirmDeleteMaterial() {
+    setDeleting(true);
+    setDeleteError("");
+    const res = await apiDelete(`/api/inventory/stock/${stockId}`);
+    setDeleting(false);
+    if (res.success === false) {
+      setDeleteError(res.error?.message ?? "Could not delete this material");
+      return;
+    }
+    setConfirmDelete(false);
+    onChanged();
+    onClose();
+  }
 
   return (
     <Modal open onClose={onClose} title={editing ? "Edit material" : (m?.name ?? "Stock line")} maxWidth="max-w-3xl">
@@ -209,19 +227,40 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
           </section>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper-200 pt-4">
-            {canEdit ? (
-              <Button variant="secondary" onClick={startEdit}>
-                <Pencil className="h-3.5 w-3.5" /> Edit material
-              </Button>
-            ) : (
-              <span />
-            )}
+            <div className="flex items-center gap-2">
+              {canEdit && (
+                <Button variant="secondary" onClick={startEdit}>
+                  <Pencil className="h-3.5 w-3.5" /> Edit material
+                </Button>
+              )}
+              {canDelete && (
+                <Button variant="secondary" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                </Button>
+              )}
+            </div>
             <Link href={`/inventory/stock/${stockId}`} className="btn-primary">
               View full details <ArrowUpRight className="h-4 w-4" />
             </Link>
           </div>
         </div>
       )}
+
+      <Modal open={confirmDelete} onClose={() => !deleting && setConfirmDelete(false)} title="Delete material" maxWidth="max-w-sm">
+        <p className="text-[13px] text-ink-600">
+          Remove <span className="font-medium text-ink-900">{m?.name}</span> ({m?.productId}) from the catalogue? It will
+          no longer appear in the SKU master or inventory list. Past orders, invoices and dispatch history stay intact.
+        </p>
+        {deleteError && <p className="mt-2 text-[13px] text-neg">{deleteError}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={deleting}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={confirmDeleteMaterial} disabled={deleting}>
+            {deleting ? "Deleting…" : "Delete"}
+          </Button>
+        </div>
+      </Modal>
 
       {detail && editing && (
         <div>
