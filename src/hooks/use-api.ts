@@ -27,14 +27,19 @@ export function useFetch<T>(
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
 
+  // Call sites often pass an inline object literal as extraParams. Depending on the
+  // object itself would recreate fetchData on every render, so depend on its value.
+  const paramsKey = JSON.stringify(extraParams);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ page: String(page), limit: "20" });
       if (search) params.set("search", search);
-      if (extraParams) {
-        for (const [k, v] of Object.entries(extraParams)) {
+      const extra: Record<string, string> | undefined = paramsKey ? JSON.parse(paramsKey) : undefined;
+      if (extra) {
+        for (const [k, v] of Object.entries(extra)) {
           if (v) params.set(k, v);
         }
       }
@@ -54,7 +59,7 @@ export function useFetch<T>(
     } finally {
       setLoading(false);
     }
-  }, [url, page, search, extraParams]);
+  }, [url, page, search, paramsKey]);
 
   useEffect(() => {
     fetchData();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { clsx } from "clsx";
 import { AlertTriangle, Check, FolderKanban, Phone } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
@@ -25,7 +25,10 @@ const displayPhone = (p: string) => (p.length === 12 && p.startsWith("91") ? `+9
 export default function DeliveryIssuesPage() {
   const [tab, setTab] = useState<"open" | "resolved">("open");
   const [busy, setBusy] = useState<string | null>(null);
-  const { data, loading, refetch } = useFetch<Issue>("/api/delivery-issues", { status: tab });
+  // useFetch rebuilds its callback when this object's identity changes. Memoize it so
+  // a response-triggered re-render doesn't create a new object and start another fetch.
+  const extraParams = useMemo(() => ({ status: tab }), [tab]);
+  const { data, loading, refetch } = useFetch<Issue>("/api/delivery-issues", extraParams);
 
   async function setStatus(id: string, status: "open" | "resolved") {
     setBusy(id);
