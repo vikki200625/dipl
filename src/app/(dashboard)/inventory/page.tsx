@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FolderKanban, Plus, Search, Send } from "lucide-react";
 import { ProjectMaterialsModal } from "@/components/inventory/project-materials-modal";
-import { DirectDispatchModal } from "@/components/inventory/direct-dispatch-modal";
+import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { AddStockModal } from "@/components/inventory/add-stock-modal";
 import { clsx } from "clsx";
 import { PageHeader } from "@/components/ui/page-header";
@@ -253,7 +253,7 @@ export default function InventoryStockPage() {
         }}
       />
 
-      <DirectDispatchModal
+      <NewDispatchModal
         open={dispatchOpen}
         onClose={() => setDispatchOpen(false)}
         onDispatched={() => {
