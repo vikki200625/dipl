@@ -9,7 +9,7 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, qty } from "@/lib/format";
+import { inr, qtyDual } from "@/lib/format";
 
 interface ProjectRef {
   _id: string;
@@ -162,10 +162,10 @@ export default function LowStockReportPage() {
                           <div className="text-[11.5px] text-ink-400">{i.productId}</div>
                         </td>
                         <td className="td text-ink-500">{i.category}</td>
-                        <td className="td text-right tabular-nums">{qty(i.quantity, i.unit)}</td>
-                        <td className="td text-right tabular-nums text-ink-500">{qty(i.minStock, i.unit)}</td>
+                        <td className="td text-right tabular-nums">{qtyDual(i.quantity, i.unit, i.name)}</td>
+                        <td className="td text-right tabular-nums text-ink-500">{qtyDual(i.minStock, i.unit, i.name)}</td>
                         <td className="td text-right tabular-nums font-semibold text-neg">
-                          −{qty(i.shortBy, i.unit)}
+                          −{qtyDual(i.shortBy, i.unit, i.name)}
                         </td>
                         <td className="td text-right tabular-nums">{inr(i.shortBy * i.rate)}</td>
                       </tr>

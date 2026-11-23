@@ -11,7 +11,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Chip } from "@/components/ui/status-badge";
 import { useFetch, apiFetch } from "@/hooks/use-api";
-import { inr, inrShort, qty } from "@/lib/format";
+import { inr, inrShort, qtyDual } from "@/lib/format";
 import { IncomingOrdersBell } from "@/components/inventory/incoming-orders-bell";
 import { LowStockAlertBell } from "@/components/inventory/low-stock-alert-bell";
 import { StockQuickView } from "@/components/inventory/stock-quick-view";
@@ -114,7 +114,7 @@ export default function InventoryStockPage() {
       className: "text-right",
       render: (r) => (
         <span className={clsx("tnum font-medium", r.quantity <= 10 && "text-neg")}>
-          {qty(r.quantity, r.unit)}
+          {qtyDual(r.quantity, r.unit, r.name)}
         </span>
       ),
     },

@@ -7,7 +7,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, FileText, Truck } from "lucide
 import { Modal } from "@/components/ui/modal";
 import { Chip } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, qtyDual, shortDate } from "@/lib/format";
 
 export interface ActiveChallan {
   _id: string;
@@ -110,7 +110,7 @@ export function ChallanMaterialsModal({ challan: c, onClose }: { challan: Active
                         {l.material?.make && ` · ${l.material.make}`}
                       </div>
                     </td>
-                    <td className="tdn">{qty(l.quantity, l.material?.unit ?? "")}</td>
+                    <td className="tdn">{qtyDual(l.quantity, l.material?.unit, l.material?.name)}</td>
                     <td className="td">
                       {l.deliveryStatus === "requested" ? (
                         <Chip tone="amber">Requested</Chip>

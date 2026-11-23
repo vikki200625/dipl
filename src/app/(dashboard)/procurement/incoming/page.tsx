@@ -12,7 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ViewPoModal } from "@/components/procurement/view-po-modal";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, qtyDual, shortDate } from "@/lib/format";
 
 interface OrderLine {
   material: string;
@@ -219,7 +219,7 @@ export default function IncomingOrdersPage() {
                   {confirmOrder.lines.map((l) => (
                     <tr key={l.material}>
                       <td className="px-2 py-1.5 text-[13px] text-ink-900">{l.name}</td>
-                      <td className="px-2 py-1.5 text-right tnum text-[13px]">{qty(l.quantity, l.unit)}</td>
+                      <td className="px-2 py-1.5 text-right tnum text-[13px]">{qtyDual(l.quantity, l.unit, l.name)}</td>
                       <td className="px-2 py-1.5 text-right tnum text-[13px]">{inr(l.rate)}</td>
                       <td className="px-2 py-1.5 text-right tnum text-[13px] font-medium">{inr(l.amount)}</td>
                     </tr>

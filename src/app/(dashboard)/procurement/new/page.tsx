@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { VendorModal } from "@/components/procurement/vendor-modal";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, qty } from "@/lib/format";
+import { inr, qtyDual } from "@/lib/format";
 
 /* ── types ── */
 interface Vendor {
@@ -581,7 +581,7 @@ function NewPrimaryOrderForm() {
                       </div>
                     </div>
                     <div className="text-right shrink-0 text-[12px]">
-                      <div className="tnum text-ink-700">{qty(m.quantity, m.unit)} in stock</div>
+                      <div className="tnum text-ink-700">{qtyDual(m.quantity, m.unit, m.name)} in stock</div>
                       <div className="tnum text-ink-500">{m.purchasePrice ? inr(m.purchasePrice) : "no rate"}</div>
                     </div>
                   </button>

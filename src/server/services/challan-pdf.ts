@@ -1,12 +1,15 @@
 import PDFDocument from "pdfkit";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { rupeesInWords } from "@/lib/number-words";
+import { isGiPipe, GI_PIPE_METERS_PER_PIECE } from "@/lib/format";
 
-const money = (n: number) => Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qty = (n: number, unit?: string) => {
   const v = Math.abs(n % 1) < 0.005 ? Math.round(n).toLocaleString("en-IN") : n.toFixed(2);
   return unit ? `${v} ${unit}` : v;
 };
+// GI pipe is stocked by the Mtr but dispatched by the Nos (piece) — show both, same rule
+// used everywhere else this quantity appears (see lib/format.ts).
+const qtyDual = (n: number, unit?: string, name?: string) =>
+  isGiPipe(unit, name) ? `${qty(n, unit)} (${qty(n / GI_PIPE_METERS_PER_PIECE, "Nos")})` : qty(n, unit);
 const paperDate = (d: string | Date) =>
   new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, " / ");
 
@@ -56,25 +59,13 @@ function cell(doc: PDFKit.PDFDocument, x: number, y: number, w: number, h: numbe
 /** Renders a delivery challan as a PDF buffer — the same document the challan page prints, built server-side for WhatsApp. */
 export function renderChallanPdf(c: ChallanDetail): Promise<Buffer> {
   const cust = c.project.customer;
-  const consigneeState = c.site?.state || cust?.state || "";
   const consigneeAddress =
     [c.site?.address, c.site?.city, c.site?.pincode].filter(Boolean).join(", ") ||
     [cust?.address, cust?.city, cust?.pincode].filter(Boolean).join(", ") ||
     c.project.location ||
     "";
-  const intraState = !consigneeState || consigneeState.toLowerCase().includes(PO_LETTERHEAD.state.toLowerCase());
-  const g = c.gstPercent ?? 18;
-  const cgst = intraState ? g / 2 : 0;
-  const sgst = intraState ? g / 2 : 0;
-  const igst = intraState ? 0 : g;
-
-  const rows = c.lines.map((l) => {
-    const taxable = l.quantity * l.rate;
-    return { ...l, taxable, total: taxable * (1 + g / 100) };
-  });
+  const rows = c.lines;
   const totalQty = rows.reduce((s, r) => s + r.quantity, 0);
-  const totalTaxable = rows.reduce((s, r) => s + r.taxable, 0);
-  const grand = rows.reduce((s, r) => s + r.total, 0);
 
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: PAGE_MARGIN });
@@ -132,14 +123,9 @@ export function renderChallanPdf(c: ChallanDetail): Promise<Buffer> {
 
     // ── Goods table ──
     const cols = [
-      { label: "#", w: 18 },
-      { label: "Description", w: 190 },
-      { label: "Qty", w: 55 },
-      { label: "Taxable", w: 70 },
-      { label: "CGST%", w: 40 },
-      { label: "SGST%", w: 40 },
-      { label: "IGST%", w: 40 },
-      { label: "Total", w: 70 },
+      { label: "#", w: 25 },
+      { label: "Description", w: 288 },
+      { label: "Qty", w: 210 },
     ];
     let x = PAGE_MARGIN;
     for (const col of cols) {
@@ -156,7 +142,7 @@ export function renderChallanPdf(c: ChallanDetail): Promise<Buffer> {
       }
       x = PAGE_MARGIN;
       const desc = `${r.material?.name ?? r.productId}${r.material?.size ? ` ${r.material.size}` : ""} (${r.productId})`;
-      const vals = [String(i + 1), desc, qty(r.quantity, r.material?.unit), money(r.taxable), String(cgst), String(sgst), String(igst), money(r.total)];
+      const vals = [String(i + 1), desc, qtyDual(r.quantity, r.material?.unit, r.material?.name)];
       for (let c = 0; c < cols.length; c++) {
         cell(doc, x, y, cols[c].w, 16, vals[c], { align: c <= 1 ? "left" : "right" });
         x += cols[c].w;
@@ -165,15 +151,12 @@ export function renderChallanPdf(c: ChallanDetail): Promise<Buffer> {
     }
 
     x = PAGE_MARGIN;
-    const totalVals = ["", "TOTAL", qty(totalQty), money(totalTaxable), "", "", "", money(grand)];
+    const totalVals = ["", "TOTAL", qty(totalQty)];
     for (let c = 0; c < cols.length; c++) {
       cell(doc, x, y, cols[c].w, 16, totalVals[c], { bold: true, align: c <= 1 ? "left" : "right" });
       x += cols[c].w;
     }
-    y += 16;
-
-    cell(doc, PAGE_MARGIN, y, CONTENT_WIDTH, 20, `Amount in Words: ${rupeesInWords(grand)}`, {});
-    y += 30;
+    y += 26;
 
     doc.font("Helvetica").fontSize(7.5).fillColor(INK);
     doc.text("Receiver's Signature (Name, Date & Company Stamp)", PAGE_MARGIN, y + 40);

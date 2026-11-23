@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import fs from "fs";
 import path from "path";
 import type { ProjectOverviewData } from "./project-overview";
+import { qtyDual } from "@/lib/format";
 
 const HEADER_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8E0D0" } };
 const TOTAL_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3EDE0" } };
@@ -293,7 +294,7 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
           type: t.type.replace(/_/g, " "),
           sku: t.product?.sku ?? "",
           name: t.product?.name ?? "",
-          quantity: `${t.quantity} ${t.product?.unit ?? ""}`.trim(),
+          quantity: qtyDual(t.quantity, t.product?.unit, t.product?.name),
           value: t.quantity * (t.product?.purchasePrice ?? 0),
         });
         row.getCell("value").numFmt = RUPEE_FMT;

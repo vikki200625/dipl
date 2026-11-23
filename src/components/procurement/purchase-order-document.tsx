@@ -9,7 +9,7 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, qtyDual, shortDate } from "@/lib/format";
 import { rupeesInWords } from "@/lib/number-words";
 import {
   PurchaseOrderPaper,
@@ -150,7 +150,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                               <div className="font-medium text-ink-900">{l.name}</div>
                               <div className="font-mono text-[11.5px] text-ink-400">{l.productId}</div>
                             </td>
-                            <td className="tdn">{qty(l.quantity, l.unit)}</td>
+                            <td className="tdn">{qtyDual(l.quantity, l.unit, l.name)}</td>
                             <td className="tdn">{inr(l.rate)}</td>
                             <td className="tdn font-medium">{inr(l.amount)}</td>
                           </tr>

@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormSelect } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, qty } from "@/lib/format";
+import { inr, qtyDual, isGiPipe, GI_PIPE_METERS_PER_PIECE } from "@/lib/format";
 
 interface ProjectOption {
   _id: string;
@@ -52,6 +52,9 @@ export function NewDispatchModal({
   const [highlighted, setHighlighted] = useState(0);
   const [picked, setPicked] = useState<MaterialOption | null>(null);
   const [quantity, setQuantity] = useState("");
+  // GI pipe is stocked by the Mtr but dispatched by the Nos (piece) — "native" means
+  // whatever unit the material itself is stocked in (Mtr here); "piece" means Nos.
+  const [entryUnit, setEntryUnit] = useState<"native" | "piece">("native");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
@@ -65,6 +68,7 @@ export function NewDispatchModal({
       setResults([]);
       setPicked(null);
       setQuantity("");
+      setEntryUnit("native");
       setError("");
     }
   }
@@ -103,7 +107,20 @@ export function NewDispatchModal({
     setSearch("");
     setResults([]);
     setQuantity("");
+    // Site staff dispatch GI pipe by piece count, not meters — default to that unit for it.
+    setEntryUnit(isGiPipe(m.unit, m.name) ? "piece" : "native");
     setError("");
+  }
+
+  // Switching entry unit converts whatever's already typed, so the number keeps its meaning.
+  function switchEntryUnit(next: "native" | "piece") {
+    if (next === entryUnit) return;
+    const current = Number(quantity);
+    if (current > 0) {
+      const converted = next === "piece" ? current / GI_PIPE_METERS_PER_PIECE : current * GI_PIPE_METERS_PER_PIECE;
+      setQuantity(String(Math.round(converted * 100) / 100));
+    }
+    setEntryUnit(next);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -127,10 +144,13 @@ export function NewDispatchModal({
     if (!picked) return setError("Choose a material.");
     const qtyNum = Number(quantity);
     if (!(qtyNum > 0)) return setError("Enter a quantity above zero.");
+    // The API always moves stock in the material's own stocked unit (Mtr for GI pipe) —
+    // convert back from Nos if that's what was typed.
+    const stockQty = entryUnit === "piece" ? qtyNum * GI_PIPE_METERS_PER_PIECE : qtyNum;
 
     setSending(true);
     setError("");
-    const res = await apiPost(`/api/projects/${projectId}/dispatch`, { material: picked._id, quantity: qtyNum });
+    const res = await apiPost(`/api/projects/${projectId}/dispatch`, { material: picked._id, quantity: stockQty });
     setSending(false);
     if (res.success === false) {
       setError(res.error?.message ?? "Could not dispatch the material.");
@@ -167,7 +187,7 @@ export function NewDispatchModal({
               <div className="min-w-0">
                 <span className="text-[13px] text-ink-900">{picked.name}</span>
                 {picked.size && <span className="text-ink-400 text-[12px]"> · {picked.size}</span>}
-                <span className="ml-2 text-[11px] text-ink-400 tnum">{qty(picked.available, picked.unit)} available</span>
+                <span className="ml-2 text-[11px] text-ink-400 tnum">{qtyDual(picked.available, picked.unit, picked.name)} available</span>
               </div>
               <button type="button" onClick={() => setPicked(null)} className="text-ink-400 hover:text-neg shrink-0" aria-label="Change material">
                 <X className="h-3.5 w-3.5" />
@@ -208,7 +228,7 @@ export function NewDispatchModal({
                     </div>
                   </div>
                   <div className="text-right shrink-0 text-[12px]">
-                    <div className={clsx("tnum", m.available > 0 ? "text-ink-700" : "text-neg")}>{qty(m.available, m.unit)} avail.</div>
+                    <div className={clsx("tnum", m.available > 0 ? "text-ink-700" : "text-neg")}>{qtyDual(m.available, m.unit, m.name)} avail.</div>
                     <div className="tnum text-ink-500">{m.purchasePrice ? inr(m.purchasePrice) : "no rate"}</div>
                   </div>
                 </button>
@@ -223,17 +243,47 @@ export function NewDispatchModal({
         </div>
 
         {picked && (
-          <div className="relative w-32">
-            <div className="label mb-1.5">Quantity</div>
+          <div className="relative w-48">
+            <div className="flex items-center justify-between mb-1.5">
+              <div className="label">Quantity</div>
+              {isGiPipe(picked.unit, picked.name) && (
+                <div className="flex text-[11px] border border-paper-300 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => switchEntryUnit("piece")}
+                    className={clsx("px-2 py-0.5", entryUnit === "piece" ? "bg-ink-900 text-paper-50" : "bg-paper-50 text-ink-500")}
+                  >
+                    Nos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchEntryUnit("native")}
+                    className={clsx("px-2 py-0.5", entryUnit === "native" ? "bg-ink-900 text-paper-50" : "bg-paper-50 text-ink-500")}
+                  >
+                    Mtr
+                  </button>
+                </div>
+              )}
+            </div>
             <input
               type="number"
               min={0}
-              placeholder={picked.unit}
+              placeholder={entryUnit === "piece" ? "Nos" : picked.unit}
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
               className="field text-right"
               autoFocus
             />
+            {isGiPipe(picked.unit, picked.name) && quantity && Number(quantity) > 0 && (
+              <p className="mt-1 text-[11px] text-ink-400 text-right">
+                ={" "}
+                {qtyDual(
+                  entryUnit === "piece" ? Number(quantity) * GI_PIPE_METERS_PER_PIECE : Number(quantity),
+                  "Mtr",
+                  picked.name
+                )}
+              </p>
+            )}
           </div>
         )}
 

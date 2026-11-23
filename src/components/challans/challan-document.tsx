@@ -12,7 +12,7 @@ import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { usePermission } from "@/hooks/use-permission";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, qtyDual, isGiPipe, GI_PIPE_METERS_PER_PIECE, shortDate } from "@/lib/format";
 import { rupeesInWords } from "@/lib/number-words";
 
 interface Line {
@@ -49,7 +49,6 @@ interface Challan {
   lines: Line[];
 }
 
-const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const paperDate = (d: string | Date) =>
   new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, " / ");
 
@@ -286,7 +285,7 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                                 {r.material?.make && ` · ${r.material.make}`}
                               </div>
                             </td>
-                            <td className="tdn">{qty(r.quantity, r.material?.unit ?? "")}</td>
+                            <td className="tdn">{qtyDual(r.quantity, r.material?.unit, r.material?.name)}</td>
                             <td className="tdn">{inr(r.taxable)}</td>
                             <td className="tdn font-medium">{inr(r.total)}</td>
                             <td className="td">
@@ -418,11 +417,6 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                 <th className={cell}>HSN Code</th>
                 <th className={cell}>Qty</th>
                 <th className={cell}>UOM</th>
-                <th className={cell}>Taxable Value</th>
-                <th className={cell}>CGST Rate (%)</th>
-                <th className={cell}>SGST Rate (%)</th>
-                <th className={cell}>IGST Rate (%)</th>
-                <th className={cell}>Total Amount</th>
               </tr>
             </thead>
             <tbody>
@@ -433,13 +427,11 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                     <td className={cell}>{r ? `${i + 1}.` : ""}</td>
                     <td className={`${cell} text-left`}>{r ? `${r.material?.name ?? r.productId}${r.material?.size ? ` ${r.material.size}` : ""} (${r.productId})` : ""}</td>
                     <td className={cell} />
-                    <td className={cell}>{r?.quantity}</td>
+                    <td className={cell}>
+                      {r?.quantity}
+                      {r && isGiPipe(r.material?.unit, r.material?.name) && ` (${(r.quantity / GI_PIPE_METERS_PER_PIECE).toFixed(2)} Nos)`}
+                    </td>
                     <td className={cell}>{r?.material?.unit}</td>
-                    <td className={`${cell} text-right`}>{r ? money(r.taxable) : ""}</td>
-                    <td className={cell}>{r ? cgst : ""}</td>
-                    <td className={cell}>{r ? sgst : ""}</td>
-                    <td className={cell}>{r ? igst : ""}</td>
-                    <td className={`${cell} text-right`}>{r ? money(r.total) : ""}</td>
                   </tr>
                 );
               })}
@@ -447,16 +439,9 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                 <td className={cell} colSpan={3}>TOTAL</td>
                 <td className={cell}>{totalQty}</td>
                 <td className={cell} />
-                <td className={`${cell} text-right`}>{money(totalTaxable)}</td>
-                <td className={cell} colSpan={3} />
-                <td className={`${cell} text-right`}>{money(grand)}</td>
               </tr>
             </tbody>
           </table>
-
-          <div className="border-x border-b border-black px-2 py-1.5">
-            <b>Total Amount in Words:</b> {rupeesInWords(grand)}
-          </div>
 
           <div className="border-x border-b border-black px-2 py-1.5 space-y-0.5">
             <div className="font-bold">Terms &amp; Acknowledgement:</div>

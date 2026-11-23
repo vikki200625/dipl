@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import path from "path";
 import type { ProjectOverviewData } from "./project-overview";
+import { isGiPipe, GI_PIPE_METERS_PER_PIECE } from "@/lib/format";
 
 // PDFKit's built-in fonts (Helvetica etc.) only cover WinAnsi — no ₹ glyph — so the PDF
 // uses "Rs." instead of the ₹ symbol used on screen, to avoid missing-glyph boxes.
@@ -16,6 +17,12 @@ const rsShort = (n: number) => {
 const qty = (n: number, unit?: string) => {
   const v = Math.abs(n % 1) < 0.005 ? Math.round(n).toLocaleString("en-IN") : n.toFixed(2);
   return unit ? `${v} ${unit}` : v;
+};
+// GI pipe is stocked by the Mtr but dispatched by the Nos (piece) — show both wherever its
+// quantity appears, same rule as the live app (see lib/format.ts).
+const qtyDual = (n: number, unit?: string, name?: string) => {
+  const base = qty(n, unit);
+  return isGiPipe(unit, name) ? `${base} (${qty(n / GI_PIPE_METERS_PER_PIECE, "Nos")})` : base;
 };
 const shortDate = (d: string | Date) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" });
 
@@ -334,7 +341,7 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
       { label: "Movement", width: 100, render: (r) => (r.type as string).replace(/_/g, " ") },
       {
         label: "Material",
-        width: 260,
+        width: 230,
         render: (r) => {
           const prod = r.product as { sku?: string; name?: string } | undefined;
           return prod ? `${prod.sku ?? ""} ${prod.name ?? ""}`.trim() : "—";
@@ -342,9 +349,12 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
       },
       {
         label: "Qty",
-        width: 60,
+        width: 90,
         align: "right",
-        render: (r) => qty(r.quantity as number, (r.product as { unit?: string } | undefined)?.unit),
+        render: (r) => {
+          const prod = r.product as { unit?: string; name?: string } | undefined;
+          return qtyDual(r.quantity as number, prod?.unit, prod?.name);
+        },
       },
       {
         label: "Value",

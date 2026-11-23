@@ -17,7 +17,7 @@ import { LowStockAlertBell } from "@/components/inventory/low-stock-alert-bell";
 import { IncomingOrdersBell } from "@/components/inventory/incoming-orders-bell";
 import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, inrShort, qty, shortDate } from "@/lib/format";
+import { inr, inrShort, qtyDual, shortDate } from "@/lib/format";
 
 interface PoRow {
   _id: string;
@@ -236,9 +236,9 @@ function PoDetailModal({ id, onClose, onChanged }: { id: string | null; onClose:
                       <div className="font-mono text-[11.5px] text-ink-700">{l.product?.sku}</div>
                       <div className="text-[12px] text-ink-500">{l.product?.name}</div>
                     </td>
-                    <td className="tdn">{qty(l.quantity, l.product?.unit)}</td>
+                    <td className="tdn">{qtyDual(l.quantity, l.product?.unit, l.product?.name)}</td>
                     <td className={clsx("tdn", l.receivedQty >= l.quantity ? "text-pos" : l.receivedQty > 0 ? "text-warn" : "text-ink-400")}>
-                      {qty(l.receivedQty, l.product?.unit)}
+                      {qtyDual(l.receivedQty, l.product?.unit, l.product?.name)}
                     </td>
                     <td className="tdn">{inr(l.rate)}</td>
                     <td className="tdn font-medium">{inr(l.quantity * l.rate)}</td>
@@ -493,9 +493,9 @@ function ProcurementPageInner() {
                           "—"
                         )}
                       </td>
-                      <td className="tdn">{qty(s.requiredQty, s.unit)}</td>
-                      <td className="tdn">{qty(s.availableQty, s.unit)}</td>
-                      <td className="tdn font-semibold text-warn">{qty(s.quantity, s.unit)}</td>
+                      <td className="tdn">{qtyDual(s.requiredQty, s.unit, s.name)}</td>
+                      <td className="tdn">{qtyDual(s.availableQty, s.unit, s.name)}</td>
+                      <td className="tdn font-semibold text-warn">{qtyDual(s.quantity, s.unit, s.name)}</td>
                       <td className="td tnum whitespace-nowrap">{shortDate(s.createdAt)}</td>
                       <td className="td text-right whitespace-nowrap">
                         {canCreate && s.project && (

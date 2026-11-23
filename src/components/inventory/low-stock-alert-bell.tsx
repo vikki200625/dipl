@@ -6,7 +6,7 @@ import { clsx } from "clsx";
 import { AlertTriangle, ShoppingCart, FolderKanban, List, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/hooks/use-api";
-import { qty } from "@/lib/format";
+import { qtyDual } from "@/lib/format";
 
 interface ProjectRef {
   _id: string;
@@ -49,7 +49,7 @@ function LowStockRow({ i }: { i: LowStockItem }) {
           {i.size && <span className="text-ink-400"> · {i.size}</span>}
         </div>
         <div className="text-[11.5px] text-ink-400">
-          {i.productId} · {qty(i.quantity, i.unit)} on hand · min {qty(i.minStock, i.unit)}
+          {i.productId} · {qtyDual(i.quantity, i.unit, i.name)} on hand · min {qtyDual(i.minStock, i.unit, i.name)}
         </div>
       </div>
       <span className="shrink-0 text-[12px] font-semibold tabular-nums text-neg whitespace-nowrap">
