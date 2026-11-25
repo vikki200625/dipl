@@ -26,7 +26,11 @@ export interface IProjectSiteLog extends Document {
   // left the warehouse. "delivered" = confirmed arrived at site — the only
   // stage that counts toward the project's Allocated total.
   deliveryStatus: "requested" | "in_transit" | "delivered";
-  complimentary?: boolean; // supplied free of charge — rate and value stay 0
+  complimentary?: boolean; // legacy alias for billingType === "non-billable"
+  /** Commercial nature of the line. Set when the requirement is raised and never inferred from the rate. */
+  billingType: "billable" | "non-billable";
+  /** Origin of a free issue (e.g. "Tax Invoice 345/2026-27"), so the client can trace it. */
+  referenceNo?: string;
   reserved?: boolean;      // a "requested" entry whose quantity was already taken off quantityToDispatch when it was raised
   expectedDate?: Date;     // for "requested" entries — when the project needs this material by
   deliveredAt?: Date;
@@ -53,6 +57,8 @@ const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
     date: { type: Date, required: true, default: Date.now },
     deliveryStatus: { type: String, enum: ["requested", "in_transit", "delivered"], default: "delivered" },
     complimentary: { type: Boolean, default: false },
+    billingType: { type: String, enum: ["billable", "non-billable"], default: "billable" },
+    referenceNo: { type: String, trim: true },
     reserved: { type: Boolean, default: false },
     expectedDate: { type: Date },
     deliveredAt: { type: Date },

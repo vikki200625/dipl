@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { Fragment, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, FileSpreadsheet, Printer } from "lucide-react";
@@ -17,11 +17,11 @@ interface Item {
   materialId: string;
   description: string;
   unit: string;
+  billingType: "billable" | "non-billable";
+  referenceNo?: string;
   byDay: Record<string, number>;
   total: number;
   cumulative: number;
-  rate: number;
-  amount: number;
   remark: string;
 }
 interface Grn {
@@ -37,6 +37,8 @@ interface Grn {
     items: Item[];
     total: number;
     cumulativeTotal: number;
+    billableTotal: number;
+    nonBillableTotal: number;
   };
 }
 
@@ -157,9 +159,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   )}
                   <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY RECEIVED</th>
                   <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY FROM 1ST GRN</th>
-                  <th rowSpan={3} className={`${blue} w-28`}>RATE (₹)</th>
-                  <th rowSpan={3} className={`${blue} w-32`}>AMOUNT (₹)</th>
-                  <th rowSpan={3} className={`${head} min-w-40`}>REMARK</th>
+                  <th rowSpan={3} className={`${head} min-w-40`}>REFERENCE / REMARK</th>
                 </tr>
                 <tr>
                   <th className={cell} />
@@ -185,44 +185,74 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
               <tbody>
                 {s.items.length === 0 && (
                   <tr>
-                    <td colSpan={8 + s.columns.length} className={`${cell} text-center italic font-normal`}>
+                    <td colSpan={6 + s.columns.length} className={`${cell} text-center italic font-normal`}>
                       Nothing delivered on this GRN&apos;s days any more.
                     </td>
                   </tr>
                 )}
                 {s.items.map((item, i) => (
-                  <tr key={item.materialId}>
-                    <td className={`${cell} text-center`}>{i + 1}</td>
-                    <td className={cell}>{item.description}</td>
-                    <td className={`${cell} text-center`}>{item.unit}</td>
-                    {s.columns.map((c) => (
-                      <td key={c.day} className={`${cell} text-center`}>
-                        {item.byDay[c.day] ?? ""}
-                      </td>
-                    ))}
-                    <td className={`${yellow} text-center`}>{item.total}</td>
-                    <td className={`${yellow} text-center`}>{item.cumulative}</td>
-                    <td className={`${blue} text-right`}>{item.rate ? fmtNum(item.rate) : ""}</td>
-                    <td className={`${blue} text-right`}>{item.amount ? fmtNum(item.amount) : ""}</td>
-                    <td className={`${cell} text-[11px]`}>{item.remark}</td>
-                  </tr>
+                  <Fragment key={`${item.billingType}-${item.materialId}`}>
+                    {(i === 0 || s.items[i - 1].billingType !== item.billingType) && (
+                      <tr>
+                        <td colSpan={6 + s.columns.length} className={`${blue} text-left font-semibold uppercase tracking-wide`}>
+                          {item.billingType === "billable"
+                            ? "A. Billable materials"
+                            : "B. Non-billable materials — free of charge (no rates apply)"}
+                        </td>
+                      </tr>
+                    )}
+                    <tr>
+                      <td className={`${cell} text-center`}>{i + 1}</td>
+                      <td className={cell}>{item.description}</td>
+                      <td className={`${cell} text-center`}>{item.unit}</td>
+                      {s.columns.map((c) => (
+                        <td key={c.day} className={`${cell} text-center`}>
+                          {item.byDay[c.day] ?? ""}
+                        </td>
+                      ))}
+                      <td className={`${yellow} text-center`}>{item.total}</td>
+                      <td className={`${yellow} text-center`}>{item.cumulative}</td>
+                      <td className={`${cell} text-[11px]`}>{item.remark}</td>
+                    </tr>
+                    {(i === s.items.length - 1 || s.items[i + 1].billingType !== item.billingType) && (
+                      <tr>
+                        <td className={head} />
+                        <td className={head}>
+                          {item.billingType === "billable" ? "Subtotal — billable" : "Subtotal — non-billable (free)"}
+                        </td>
+                        <td className={head} />
+                        {s.columns.map((c) => (
+                          <td key={c.day} className={`${head} text-center`}>
+                            {s.items
+                              .filter((it) => it.billingType === item.billingType)
+                              .reduce((sum, it) => sum + (it.byDay[c.day] ?? 0), 0)}
+                          </td>
+                        ))}
+                        <td className={`${yellow} text-center`}>
+                          {s.items.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.total, 0)}
+                        </td>
+                        <td className={`${yellow} text-center`}>
+                          {s.items.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.cumulative, 0)}
+                        </td>
+                        <td className={head} />
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
                 <tr>
                   <td className={head} />
-                  <td className={head}>TOTAL</td>
+                  <td className={head}>TOTAL MATERIAL RECEIVED</td>
                   <td className={head} />
                   {s.columns.map((c) => (
                     <td key={c.day} className={`${head} text-center`}>
                       {c.total}
                     </td>
                   ))}
-                  <td className={`${yellow} text-center`}>{s.total}</td>
-                  <td className={`${yellow} text-center`}>{s.cumulativeTotal}</td>
-                  <td className={blue} />
-                  <td className={`${blue} text-right font-bold`}>
-                    {fmtNum(s.items.reduce((sum, it) => sum + (it.amount ?? 0), 0))}
+                  <td className={`${yellow} text-center font-bold`}>{s.total}</td>
+                  <td className={`${yellow} text-center font-bold`}>{s.cumulativeTotal}</td>
+                  <td className={head}>
+                    Billable {fmtNum(s.billableTotal)} · Non-billable {fmtNum(s.nonBillableTotal)}
                   </td>
-                  <td className={head} />
                 </tr>
               </tbody>
             </table>

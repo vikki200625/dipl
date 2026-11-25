@@ -23,6 +23,10 @@ export interface MaterialRow {
   returned: number;
   balance: number;
   balanceValue: number;
+  /** billable rows are charged to the client; non-billable rows are free issues. */
+  billingType: "billable" | "non-billable";
+  /** e.g. "Tax Invoice 345/2026-27" for a free issue */
+  referenceNo?: string;
   /** which catalogue this came from — the old Product/SKU master, or the Material catalogue */
   source: "product" | "material";
 }
@@ -70,11 +74,15 @@ interface MaterialAcc {
   allocated: number;
   consumed: number;
   returned: number;
+  billingType: "billable" | "non-billable";
+  referenceNo?: string;
   source: "product" | "material";
 }
 
-// One project + catalogue code is one row, no matter how many places wrote to it.
-const materialKey = (projectId: string, code: string) => `${projectId}\u0000${code}`;
+// One project + catalogue code + billing nature is one row. The same item can be
+// billed on one requirement and supplied free on another, so those stay separate.
+const materialKey = (projectId: string, code: string, billingType: "billable" | "non-billable" = "billable") =>
+  `${projectId}\u0000${code}\u0000${billingType}`;
 
 /**
  * Build material rows from BOTH old ProjectMaterial AND new ProjectSiteLog collections,
@@ -118,6 +126,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         allocated: r.allocated,
         consumed: r.consumed,
         returned: r.returned,
+        billingType: "billable",
         source: item.source,
       });
     }
@@ -128,8 +137,16 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     { $match: { project: { $in: ids } } },
     {
       $group: {
-        _id: { project: "$project", material: "$material", productId: "$productId" },
+        _id: {
+          project: "$project",
+          material: "$material",
+          productId: "$productId",
+          // Legacy rows have no billingType but do have `complimentary`; those were
+          // migrated, but keep the fallback so old data still classifies correctly.
+          billingType: { $cond: [{ $eq: ["$billingType", "non-billable"] }, "non-billable", "billable"] },
+        },
         rate: { $first: "$rate" },
+        referenceNo: { $first: "$referenceNo" },
         // "In transit" dispatches have already left inventory, but only count toward
         // Allocated once delivery at site is confirmed.
         allocated: {
@@ -146,7 +163,8 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
   ]);
 
   for (const r of newRows) {
-    const key = materialKey(String(r._id.project), r._id.productId);
+    const billingType = r._id.billingType as "billable" | "non-billable";
+    const key = materialKey(String(r._id.project), r._id.productId, billingType);
     const acc = merged.get(key);
     if (acc) {
       acc.allocated += r.allocated;
@@ -166,6 +184,8 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         allocated: r.allocated,
         consumed: r.consumed,
         returned: r.returned,
+        billingType,
+        referenceNo: r.referenceNo || undefined,
         source: "material" as const,
       });
     }

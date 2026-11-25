@@ -16,11 +16,15 @@ export function DownloadReportButton({ projectId }: { projectId: string }) {
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
-  function download(format: "pdf" | "excel" | "grn") {
+  function download(format: "pdf" | "excel" | "grn" | "register" | "register-pdf") {
     // The endpoint sends Content-Disposition: attachment, so a plain anchor click
     // downloads the file without navigating away from this page.
     const a = document.createElement("a");
-    a.href = `/api/projects/${projectId}/report/${format}`;
+    a.href = format === "register"
+      ? `/api/projects/${projectId}/report/supply-register`
+      : format === "register-pdf"
+        ? `/api/projects/${projectId}/report/supply-register?format=pdf`
+        : `/api/projects/${projectId}/report/${format}`;
     a.rel = "noopener";
     document.body.appendChild(a);
     a.click();
@@ -34,7 +38,7 @@ export function DownloadReportButton({ projectId }: { projectId: string }) {
         <Download className="h-4 w-4" /> Download <ChevronDown className="h-3.5 w-3.5" />
       </Button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-56 card shadow-lift divide-y divide-paper-200 overflow-hidden">
+        <div className="absolute right-0 z-30 mt-2 w-64 card shadow-lift divide-y divide-paper-200 overflow-hidden">
           <button
             type="button"
             onClick={() => download("pdf")}
@@ -55,6 +59,23 @@ export function DownloadReportButton({ projectId }: { projectId: string }) {
             className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
           >
             <ClipboardCheck className="h-4 w-4 text-ink-400 shrink-0" /> Download GRN
+          </button>
+          <div className="px-3.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-400">
+            Complete supply record
+          </div>
+          <button
+            type="button"
+            onClick={() => download("register")}
+            className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+          >
+            <ClipboardCheck className="h-4 w-4 text-ink-400 shrink-0" /> Supply register (Excel)
+          </button>
+          <button
+            type="button"
+            onClick={() => download("register-pdf")}
+            className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+          >
+            <FileText className="h-4 w-4 text-ink-400 shrink-0" /> Supply register (PDF)
           </button>
         </div>
       )}

@@ -251,8 +251,10 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
     doc.moveDown(1);
   }
 
-  // ── Material position ──
-  sectionTitle(doc, "Material position", "Expected is what the job was planned to need; Allocated/Consumed/Returned come from the stock ledger. Rows over their expected quantity are highlighted.");
+  // ── Material position — billable and free issues are separate records ──
+  const billable = materials.filter((m) => m.billingType !== "non-billable");
+  const free = materials.filter((m) => m.billingType === "non-billable");
+  sectionTitle(doc, "Material position — billable", "Expected is what the job was planned to need; Allocated/Consumed/Returned come from the stock ledger. Free issues are listed separately below.");
   const matCols: Col[] = [
     { label: "Material", width: 140, render: (r) => `${r.name as string}\n${r.sku as string}` },
     { label: "Rate", width: 46, align: "right", render: (r) => rs(r.rate as number) },
@@ -263,14 +265,14 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
     { label: "Balance", width: 48, align: "right", render: (r) => ((r.balance as number) ? qty(r.balance as number, r.unit as string) : "—") },
     { label: "Value", width: 61, align: "right", render: (r) => ((r.balanceValue as number) ? rs(r.balanceValue as number) : "—") },
   ];
-  const overRows = materials.filter((m) => m.planned > 0 && m.allocated > m.planned);
+  const overRows = billable.filter((m) => m.planned > 0 && m.allocated > m.planned);
   drawTable(
     doc,
     matCols.map((c) => ({
       ...c,
       color: (r) => (c.label === "Material" ? undefined : (r.planned as number) > 0 && (r.allocated as number) > (r.planned as number) ? NEG : undefined),
     })),
-    materials as unknown as Record<string, unknown>[],
+    billable as unknown as Record<string, unknown>[],
     { rowHeight: 27 }
   );
   // Totals in money — the only thing that sums meaningfully across rows of mixed units.
@@ -304,6 +306,46 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
       .fontSize(8.5)
       .fillColor(NEG)
       .text(`${overRows.length} material${overRows.length === 1 ? "" : "s"} dispatched beyond the expected quantity.`, PAGE_MARGIN, doc.y);
+    doc.moveDown(0.8);
+  }
+
+  if (free.length > 0) {
+    sectionTitle(
+      doc,
+      "Material position — non-billable (free of charge)",
+      "Supplied at no cost. No rate or value is booked — quantities are shown for physical reconciliation only.",
+      17 * 4
+    );
+    const freeCols: Col[] = [
+      { label: "Material", width: 150, render: (r) => `${r.name as string}\n${r.sku as string}` },
+      { label: "Expected", width: 50, align: "right", render: (r) => ((r.planned as number) ? qty(r.planned as number, r.unit as string) : "—") },
+      { label: "Alloc.", width: 62, align: "right", render: (r) => ((r.allocated as number) ? qty(r.allocated as number, r.unit as string) : "—") },
+      { label: "Consumed", width: 58, align: "right", render: (r) => qty(r.consumed as number, r.unit as string) },
+      { label: "Returned", width: 50, align: "right", render: (r) => ((r.returned as number) ? qty(r.returned as number, r.unit as string) : "—") },
+      { label: "Balance", width: 50, align: "right", render: (r) => ((r.balance as number) ? qty(r.balance as number, r.unit as string) : "—") },
+      { label: "Reference", width: 115, render: (r) => String(r.referenceNo ?? "—") },
+    ];
+    drawTable(doc, freeCols, free as unknown as Record<string, unknown>[], { rowHeight: 27 });
+    ensureSpace(doc, 18);
+    {
+      const y = doc.y;
+      let x = PAGE_MARGIN;
+      const colX: number[] = [];
+      for (const c of freeCols) { colX.push(x); x += c.width; }
+      const tableRight = x;
+      const sum = (key: "allocated" | "consumed" | "returned" | "balance") =>
+        free.reduce((s, r) => s + (r[key] as number || 0), 0);
+      doc.fillColor(HEADER_BG).rect(PAGE_MARGIN, y, tableRight - PAGE_MARGIN, 18).fill();
+      doc.font("Helvetica-Bold").fontSize(7.5).fillColor(INK);
+      doc.text("TOTAL — FREE OF CHARGE", colX[0] + 5, y + 5, { width: freeCols[0].width - 9 });
+      (["allocated", "consumed", "returned", "balance"] as const).forEach((key, i) => {
+        doc.text(qty(sum(key)), colX[i + 2] + 5, y + 5, { width: freeCols[i + 2].width - 9, align: "right" });
+      });
+      doc.strokeColor(LINE).lineWidth(0.5);
+      for (const cx of [...colX, tableRight]) doc.moveTo(cx, y).lineTo(cx, y + 18).stroke();
+      doc.moveTo(PAGE_MARGIN, y + 18).lineTo(tableRight, y + 18).strokeColor(RULE).lineWidth(0.9).stroke();
+      doc.y = y + 18;
+    }
     doc.moveDown(0.8);
   }
 

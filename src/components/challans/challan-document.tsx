@@ -22,6 +22,9 @@ interface Line {
   rate: number;
   value: number;
   deliveryStatus: "in_transit" | "delivered";
+  billingType?: "billable" | "non-billable";
+  complimentary?: boolean;
+  referenceNo?: string;
   material?: { name: string; make?: string; size?: string; unit: string };
 }
 
@@ -186,8 +189,9 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
   const igst = intraState ? 0 : g;
 
   const rows = (c?.lines ?? []).map((l) => {
-    const taxable = l.quantity * l.rate;
-    return { ...l, taxable, total: taxable * (1 + g / 100) };
+    const free = l.billingType === "non-billable" || l.complimentary === true;
+    const taxable = free ? 0 : l.quantity * l.rate;
+    return { ...l, free, taxable, total: taxable * (1 + g / 100) };
   });
   const totalQty = rows.reduce((s, r) => s + r.quantity, 0);
   const totalTaxable = rows.reduce((s, r) => s + r.taxable, 0);
@@ -278,19 +282,23 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                           <tr key={r._id}>
                             <td className="td text-ink-400">{i + 1}</td>
                             <td className="td">
-                              <div className="font-medium text-ink-900">{r.material?.name ?? r.productId}</div>
+                              <div className="font-medium text-ink-900">
+                                {r.material?.name ?? r.productId}
+                                {r.free && <span className="ml-1.5 chip bg-pos/10 text-pos">Free issue</span>}
+                              </div>
                               <div className="font-mono text-[11.5px] text-ink-400">
                                 {r.productId}
                                 {r.material?.size && ` · ${r.material.size}`}
                                 {r.material?.make && ` · ${r.material.make}`}
+                                {r.referenceNo && ` · ${r.referenceNo}`}
                               </div>
                             </td>
                             <td className="tdn">{qtyDual(r.quantity, r.material?.unit, r.material?.name)}</td>
-                            <td className="tdn">{inr(r.taxable)}</td>
-                            <td className="tdn font-medium">{inr(r.total)}</td>
+                            <td className="tdn">{r.free ? "—" : inr(r.taxable)}</td>
+                            <td className="tdn font-medium">{r.free ? "—" : inr(r.total)}</td>
                             <td className="td">
-                              <Chip tone={r.deliveryStatus === "delivered" ? "green" : "blue"}>
-                                {r.deliveryStatus === "delivered" ? "Delivered" : "In transit"}
+                              <Chip tone={r.free ? "green" : r.deliveryStatus === "delivered" ? "green" : "blue"}>
+                                {r.free ? "Free issue" : r.deliveryStatus === "delivered" ? "Delivered" : "In transit"}
                               </Chip>
                             </td>
                           </tr>

@@ -44,17 +44,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const requiredPermission = requestOnly ? "purchase_request.create" : "inventory.issue";
   if (!user.permissions.includes(requiredPermission)) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
-  const material = await Material.findById(body.material).lean();
+  // Billing nature is set here, once, and never inferred from a price. `complimentary`
+  // is the legacy flag sent by the Additional-materials UI, so keep accepting it.
+  if (body.billingType !== undefined && body.billingType !== "billable" && body.billingType !== "non-billable")
+    return errorResponse("Invalid billing type", "VALIDATION_ERROR", 400);
+  const nonBillable = body.complimentary === true || body.billingType === "non-billable";
+  const billingType = nonBillable ? "non-billable" : "billable";
+  const referenceNo = typeof body.referenceNo === "string" ? body.referenceNo.trim().slice(0, 200) || undefined : undefined;
+
+  const material = await Material.findOne({ _id: body.material, isActive: { $ne: false } }).lean();
   if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
 
   if (requestOnly && !body.expectedDate) return errorResponse("Expected delivery date is required", "VALIDATION_ERROR", 400);
 
   const log = await InventoryLog.findOne({ material: material._id });
   const available = log?.quantityToDispatch ?? 0;
-  // Complimentary (free) material never carries a rate; otherwise a cost typed by the user wins over the stock price.
-  const complimentary = body.complimentary === true;
+  // Non-billable material is always zero-rated — a client-supplied rate is ignored.
   const typedRate = body.rate === undefined || body.rate === null || body.rate === "" ? NaN : Number(body.rate);
-  const rate = complimentary ? 0 : typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
+  const rate = nonBillable ? 0 : typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
 
   try {
     // A requirement reserves what inventory can give (quantityToDispatch, never the received total);
@@ -73,41 +80,46 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const shortQty = requestOnly ? quantity - reserve : 0;
 
-    let entry = null;
-    if (reserve > 0 || !requestOnly) {
-      entry = await ProjectSiteLog.create({
-        project: project._id,
-        material: material._id,
-        productId: material.productId,
-        type: "dispatch",
-        quantity: reserve,
-        rate,
-        value: reserve * rate,
-        date: new Date(),
-        deliveryStatus: requestOnly ? "requested" : "in_transit",
-        reserved: requestOnly,
-        expectedDate: requestOnly && body.expectedDate ? new Date(body.expectedDate) : undefined,
-        complimentary,
-        note: body.note,
-        createdBy: user.id,
-      });
+    // The project line is the record of what was asked for, so it is always created —
+    // even when stock can cover none of it. The uncovered part also becomes a shortage.
+    const entryQty = requestOnly && reserve === 0 ? quantity : reserve;
+    const entry = await ProjectSiteLog.create({
+      project: project._id,
+      material: material._id,
+      productId: material.productId,
+      type: "dispatch",
+      quantity: entryQty,
+      rate,
+      value: entryQty * rate,
+      date: new Date(),
+      deliveryStatus: requestOnly ? "requested" : "in_transit",
+      reserved: requestOnly && reserve > 0,
+      expectedDate: requestOnly && body.expectedDate ? new Date(body.expectedDate) : undefined,
+      complimentary: nonBillable,
+      billingType,
+      referenceNo,
+      note: body.note,
+      createdBy: user.id,
+    });
 
-      if (!requestOnly && log) {
-        await InventoryLog.updateOne({ _id: log._id }, { $inc: { quantityToDispatch: -quantity } });
-      }
-      if (!requestOnly) {
-        const entryId = entry._id;
-        after(() => notifyInTransit([entryId]));
-      }
-
-      await createAuditLog({
-        userId: user.id,
-        action: "create",
-        module: "project_site_logs",
-        recordId: entry._id.toString(),
-        newValue: { project: project._id.toString(), material: material.productId, quantity: reserve },
-      });
+    if (!requestOnly && log) {
+      await InventoryLog.updateOne({ _id: log._id }, { $inc: { quantityToDispatch: -quantity } });
     }
+    if (!requestOnly) {
+      const entryId = entry._id;
+      after(() => notifyInTransit([entryId]));
+    }
+
+    await createAuditLog({
+      userId: user.id,
+      action: "create",
+      module: "project_site_logs",
+      recordId: entry._id.toString(),
+      newValue: {
+        project: project._id.toString(), material: material.productId, quantity: entryQty,
+        billingType, ...(referenceNo ? { referenceNo } : {}),
+      },
+    });
 
     let shortage = null;
     if (shortQty > 0) {

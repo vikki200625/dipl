@@ -472,6 +472,9 @@ export default function ProjectDetailPage() {
     setModal(null);
     load();
   };
+  const billableMaterials = d.materials.filter((m) => m.billingType !== "non-billable");
+  const freeMaterials = d.materials.filter((m) => m.billingType === "non-billable");
+  const freeQty = freeMaterials.reduce((s, m) => s + m.allocated, 0);
   const boqTotal = e.boq.supply + e.boq.install;
   const matVarPct = e.boq.materialEarned ? (e.boq.materialVariance ?? 0) / e.boq.materialEarned : 0;
   const labVarPct = e.boq.labourEarned ? (e.boq.labourVariance ?? 0) / e.boq.labourEarned : 0;
@@ -593,7 +596,7 @@ export default function ProjectDetailPage() {
       <section>
         <SectionHeader
           title="Material position"
-          description="Expected is what the job was planned to need. Allocated left the warehouse for it, consumed was used, and the balance is physically at site today."
+          description="Expected is what the job was planned to need. Billable and non-billable materials are shown as separate records; free issues carry no rate or value."
           actions={
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {/* Mobile: Expected materials / Requirement / Stock ledger collapse into one dropdown. */}
@@ -658,11 +661,11 @@ export default function ProjectDetailPage() {
             </div>
           }
         />
-        {d.materials.length === 0 ? (
-          <div className="card px-4 py-12 text-center text-[13px] text-ink-400 sm:hidden">No expected or dispatched materials yet.</div>
+        {billableMaterials.length === 0 ? (
+          <div className="card px-4 py-12 text-center text-[13px] text-ink-400 sm:hidden">No expected or billable materials yet.</div>
         ) : (
           <div className="sm:hidden space-y-2">
-            {d.materials.map((m) => (
+            {billableMaterials.map((m) => (
               <div key={m.productId} className="card p-3">
                 <div className="text-[13.5px] font-medium text-ink-900 leading-tight">{m.name}</div>
                 <div className="text-[10.5px] text-ink-400 leading-tight">
@@ -689,7 +692,7 @@ export default function ProjectDetailPage() {
               </div>
             ))}
             <div className="card p-3 grid grid-cols-2 gap-x-2.5 gap-y-2">
-              <MaterialStat label="Total contract value" value={inr(d.materials.reduce((s, m) => s + m.planned * m.rate, 0))} muted />
+              <MaterialStat label="Total contract value" value={inr(billableMaterials.reduce((s, m) => s + m.planned * m.rate, 0))} muted />
               <MaterialStat label="Allocated" value={inr(e.materialAllocated)} strong />
               <MaterialStat label="Consumed" value={inr(e.materialConsumed)} strong />
               <MaterialStat label="Returned" value={inr(e.materialReturned)} strong />
@@ -714,14 +717,14 @@ export default function ProjectDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {d.materials.length === 0 && (
+                {billableMaterials.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-4 py-12 text-center text-[13px] text-ink-400">
-                      No expected or dispatched materials yet.
+                      No expected or billable materials yet.
                     </td>
                   </tr>
                 )}
-                {d.materials.map((m) => (
+                {billableMaterials.map((m) => (
                   <tr key={m.productId} className="hover:bg-paper-100/80">
                     <td className="td">
                       <div className="font-medium text-ink-900">{m.name}</div>
@@ -753,14 +756,14 @@ export default function ProjectDetailPage() {
                   </tr>
                 ))}
               </tbody>
-              {d.materials.length > 0 && (
+              {billableMaterials.length > 0 && (
                 <tfoot>
                   <tr>
                     <td className="td font-semibold" colSpan={2}>
                       Total
                     </td>
                     <td className="tdn font-semibold text-ink-500">
-                      {inr(d.materials.reduce((s, m) => s + m.planned * m.rate, 0))}
+                      {inr(billableMaterials.reduce((s, m) => s + m.planned * m.rate, 0))}
                     </td>
                     <td className="tdn font-semibold">{inr(e.materialAllocated)}</td>
                     <td className="tdn font-semibold">{inr(e.materialConsumed)}</td>
@@ -773,6 +776,81 @@ export default function ProjectDetailPage() {
             </table>
           </div>
         </div>
+
+        {freeMaterials.length > 0 && (
+          <div className="mt-5 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-[13px] font-semibold text-ink-900">Non-billable materials — free of charge</h3>
+              <Chip tone="green">Free issue</Chip>
+              <span className="text-[11.5px] text-ink-400">Supplied at no cost — no rate or value is booked.</span>
+            </div>
+            <div className="sm:hidden space-y-2">
+              {freeMaterials.map((m) => (
+                <div key={`free-${m.productId}`} className="card p-3">
+                  <div className="text-[13.5px] font-medium text-ink-900 leading-tight">{m.name}</div>
+                  <div className="text-[10.5px] text-ink-400 font-mono">
+                    {m.sku}{m.referenceNo && ` · ${m.referenceNo}`}
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                    <MaterialStat label="Allocated" value={m.allocated ? qty(m.allocated, m.unit) : "—"} />
+                    <MaterialStat label="Consumed" value={qty(m.consumed, m.unit)} />
+                    <MaterialStat label="Returned" value={m.returned ? qty(m.returned, m.unit) : "—"} muted />
+                    <MaterialStat label="At site" value={m.balance ? qty(m.balance, m.unit) : "—"} strong />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="card overflow-hidden hidden sm:block">
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr>
+                      <th className="th">Material</th>
+                      <th className="th text-right">Expected</th>
+                      <th className="th text-right">Allocated</th>
+                      <th className="th text-right">Consumed</th>
+                      <th className="th text-right">Returned</th>
+                      <th className="th text-right">Balance at site</th>
+                      <th className="th">Reference</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {freeMaterials.map((m) => (
+                      <tr key={`free-${m.productId}`} className="hover:bg-paper-100/80">
+                        <td className="td">
+                          <div className="font-medium text-ink-900">
+                            {m.name} <span className="ml-1 chip bg-pos/10 text-pos">Free issue</span>
+                          </div>
+                          <div className="text-[11px] text-ink-400">
+                            <span className="font-mono">{m.sku}</span>
+                            {m.category && ` · ${m.category}`}
+                          </div>
+                        </td>
+                        <td className="tdn">{m.planned ? qty(m.planned, m.unit) : "—"}</td>
+                        <td className="tdn">{m.allocated ? qty(m.allocated, m.unit) : "—"}</td>
+                        <td className="tdn">{qty(m.consumed, m.unit)}</td>
+                        <td className="tdn text-ink-500">{m.returned ? qty(m.returned, m.unit) : "—"}</td>
+                        <td className="tdn font-medium">{m.balance ? qty(m.balance, m.unit) : "—"}</td>
+                        <td className="td text-[11px] text-ink-400">{m.referenceNo ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td className="td font-semibold">Total — free of charge</td>
+                      <td className="tdn" />
+                      <td className="tdn font-semibold">{qty(freeMaterials.reduce((s, m) => s + m.allocated, 0))}</td>
+                      <td className="tdn font-semibold">{qty(freeMaterials.reduce((s, m) => s + m.consumed, 0))}</td>
+                      <td className="tdn font-semibold">{qty(freeMaterials.reduce((s, m) => s + m.returned, 0))}</td>
+                      <td className="tdn font-semibold">{qty(freeMaterials.reduce((s, m) => s + m.balance, 0))}</td>
+                      <td className="tdn text-ink-400">{freeQty ? `${qty(freeQty)} allocated at site` : "—"}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       <section>

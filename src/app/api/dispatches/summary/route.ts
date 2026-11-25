@@ -15,7 +15,9 @@ export async function GET() {
   todayEnd.setHours(23, 59, 59, 999);
 
   const [today] = await ProjectSiteLog.aggregate<{ lines: number; value: number; projects: unknown[] }>([
-    { $match: { type: "dispatch", date: { $gte: todayStart, $lte: todayEnd } } },
+    // A requirement that has only been raised has not left the warehouse — don't
+    // count it as dispatched. Free-issue lines carry a zero value by design.
+    { $match: { type: "dispatch", date: { $gte: todayStart, $lte: todayEnd }, deliveryStatus: { $in: ["in_transit", "delivered"] } } },
     { $group: { _id: null, lines: { $sum: 1 }, value: { $sum: "$value" }, projects: { $addToSet: "$project" } } },
   ]);
 

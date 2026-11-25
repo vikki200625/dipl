@@ -11,6 +11,7 @@ import {
   parsePaginationParams,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { nextOrderNo } from "@/server/services/order-no";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -90,9 +91,9 @@ export async function POST(req: NextRequest) {
 
   const totalAmount = lines.reduce((s: number, l: { amount: number }) => s + l.amount, 0);
 
-  // Generate a sequential order number: PO-0001, PO-0002, ...
-  const count = await PrimaryOrder.countDocuments({});
-  const orderNo = `PO-${String(count + 1).padStart(4, "0")}`;
+  // Allocate from a persistent atomic counter so deleted orders and concurrent
+  // requests can never produce a duplicate number.
+  const orderNo = await nextOrderNo();
 
   try {
     // Direct-to-project orders wait for the vendor-shipment confirmation in /deliver,

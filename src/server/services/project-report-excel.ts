@@ -154,7 +154,9 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
     });
   }
 
-  // ── Material position sheet ──
+  // ── Material position sheets — billable and non-billable kept separate ──
+  const billableRows = materials.filter((m) => m.billingType !== "non-billable");
+  const freeRows = materials.filter((m) => m.billingType === "non-billable");
   const matSheet = workbook.addWorksheet("Material Position");
   matSheet.columns = [
     { header: "Code", key: "sku", width: 14 },
@@ -170,7 +172,7 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
     { header: "Unit", key: "unit", width: 10 },
   ];
   styleHeaderRow1(matSheet);
-  for (const m of materials) {
+  for (const m of billableRows) {
     const over = m.planned > 0 && m.allocated > m.planned;
     const row = matSheet.addRow({
       sku: m.sku,
@@ -198,6 +200,41 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
   totalRow.getCell("allocated").numFmt = RUPEE_FMT;
   totalRow.getCell("consumed").numFmt = RUPEE_FMT;
   totalRow.getCell("balanceValue").numFmt = RUPEE_FMT;
+
+  if (freeRows.length > 0) {
+    const freeSheet = workbook.addWorksheet("Non-billable");
+    freeSheet.columns = [
+      { header: "Code", key: "sku", width: 14 },
+      { header: "Material", key: "name", width: 34 },
+      { header: "Category", key: "category", width: 20 },
+      { header: "Expected", key: "planned", width: 12 },
+      { header: "Allocated", key: "allocated", width: 12 },
+      { header: "Consumed", key: "consumed", width: 12 },
+      { header: "Returned", key: "returned", width: 12 },
+      { header: "Balance", key: "balance", width: 12 },
+      { header: "Unit", key: "unit", width: 10 },
+      { header: "Reference", key: "reference", width: 28 },
+    ];
+    styleHeaderRow1(freeSheet);
+    for (const m of freeRows) {
+      const row = freeSheet.addRow({
+        sku: m.sku, name: m.name, category: m.category,
+        planned: m.planned || null, allocated: m.allocated || null,
+        consumed: m.consumed || null, returned: m.returned || null,
+        balance: m.balance || null, unit: m.unit, reference: m.referenceNo ?? "",
+      });
+      row.getCell("name").font = { bold: true, color: GREEN, size: 9 };
+    }
+    const freeTotal = freeSheet.addRow({
+      sku: "TOTAL — FREE", name: "Non-billable — no rate, no value",
+      allocated: freeRows.reduce((s, m) => s + m.allocated, 0),
+      consumed: freeRows.reduce((s, m) => s + m.consumed, 0),
+      returned: freeRows.reduce((s, m) => s + m.returned, 0),
+      balance: freeRows.reduce((s, m) => s + m.balance, 0),
+    });
+    freeTotal.font = { bold: true };
+    freeTotal.eachCell((c) => (c.fill = TOTAL_FILL));
+  }
 
   // ── BOQ sheet ──
   if (boq.length > 0) {
