@@ -25,15 +25,21 @@ const displayPhone = (p: string) => (p.length === 12 && p.startsWith("91") ? `+9
 export default function DeliveryIssuesPage() {
   const [tab, setTab] = useState<"open" | "resolved">("open");
   const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
   // useFetch rebuilds its callback when this object's identity changes. Memoize it so
   // a response-triggered re-render doesn't create a new object and start another fetch.
   const extraParams = useMemo(() => ({ status: tab }), [tab]);
-  const { data, loading, refetch } = useFetch<Issue>("/api/delivery-issues", extraParams);
+  const { data, loading, error, refetch } = useFetch<Issue>("/api/delivery-issues", extraParams);
 
   async function setStatus(id: string, status: "open" | "resolved") {
     setBusy(id);
-    await apiPatch(`/api/delivery-issues/${id}`, { status });
+    setActionError("");
+    const res = await apiPatch(`/api/delivery-issues/${id}`, { status });
     setBusy(null);
+    if (res.success === false) {
+      setActionError(res.error?.message ?? "Could not update this issue");
+      return;
+    }
     refetch();
   }
 
@@ -61,8 +67,12 @@ export default function DeliveryIssuesPage() {
         ))}
       </div>
 
+      {actionError && <p className="text-[13px] text-red-600">{actionError}</p>}
+
       {loading ? (
         <div className="text-[13px] text-ink-400">Loading…</div>
+      ) : error ? (
+        <div className="card-pad text-[13px] text-red-600">{error}</div>
       ) : data.length === 0 ? (
         <div className="card-pad text-[13px] text-ink-400">
           No {tab} issues. These show up when someone taps &ldquo;Report an issue&rdquo; on a delivery WhatsApp.

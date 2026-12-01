@@ -4,6 +4,7 @@ import { Inventory } from "@/server/models/inventory";
 import { Product } from "@/server/models/product";
 import { Site } from "@/server/models/site";
 import { recordMovement, MovementError } from "@/server/services/movements";
+import { nextBundleNo } from "@/server/services/order-no";
 
 export async function dispatchBundle(input: { bundleType: string; units: number; warehouse: string; project: string; userId: string }) {
   const type = await BundleType.findOne({ _id: input.bundleType, isDeleted: { $ne: true } }).lean<{
@@ -25,34 +26,20 @@ export async function dispatchBundle(input: { bundleType: string; units: number;
     throw new MovementError(`Not enough stock in this warehouse for: ${skus}`, "INSUFFICIENT_STOCK");
   }
 
-  const count = await BundleInstance.countDocuments();
-  const number = `BND-${String(count + 1).padStart(6, "0")}`;
+  const number = await nextBundleNo();
   const instanceId = new mongoose.Types.ObjectId();
 
-  const components: IBundleComponent[] = [];
-  for (const n of need) {
-    await recordMovement({
-      type: "site_issue",
-      product: n.product,
-      warehouse: input.warehouse,
-      quantity: n.quantity,
-      project: input.project,
-      site: site ? String(site._id) : undefined,
-      referenceType: "Bundle",
-      referenceId: String(instanceId),
-      notes: `Bundle ${number} (${type.code})`,
-      userId: input.userId,
-    });
-    components.push({
-      product: new mongoose.Types.ObjectId(n.product),
-      quantity: n.quantity,
-      rate: products.find((p) => String(p._id) === n.product)?.purchasePrice ?? 0,
-      consumed: 0,
-      returned: 0,
-    });
-  }
+  const components: IBundleComponent[] = need.map((n) => ({
+    product: new mongoose.Types.ObjectId(n.product),
+    quantity: n.quantity,
+    rate: products.find((p) => String(p._id) === n.product)?.purchasePrice ?? 0,
+    consumed: 0,
+    returned: 0,
+  }));
 
-  return BundleInstance.create({
+  // Create the instance before issuing any stock so a mid-loop failure below always
+  // leaves a record of what was (and wasn't) actually dispatched — never a silent stock loss.
+  const instance = await BundleInstance.create({
     _id: instanceId,
     number,
     bundleType: input.bundleType,
@@ -60,17 +47,54 @@ export async function dispatchBundle(input: { bundleType: string; units: number;
     warehouse: input.warehouse,
     project: input.project,
     site: site?._id,
-    status: "at_site",
+    status: "dispatching",
     components,
     dispatchedAt: new Date(),
     createdBy: input.userId,
   });
+
+  try {
+    for (const n of need) {
+      await recordMovement({
+        type: "site_issue",
+        product: n.product,
+        warehouse: input.warehouse,
+        quantity: n.quantity,
+        project: input.project,
+        site: site ? String(site._id) : undefined,
+        referenceType: "Bundle",
+        referenceId: String(instanceId),
+        notes: `Bundle ${number} (${type.code})`,
+        userId: input.userId,
+      });
+    }
+  } catch (err) {
+    // Some components may already have had stock issued; the instance stays as the
+    // auditable record of exactly that partial state instead of disappearing.
+    await BundleInstance.updateOne({ _id: instanceId }, { $set: { status: "failed" } });
+    throw err;
+  }
+
+  instance.status = "at_site";
+  await instance.save();
+  return instance;
 }
 
 export async function settleBundle(id: string, lines: { product: string; consumed: number; returned: number }[], userId: string) {
   const inst = await BundleInstance.findById(id);
   if (!inst) throw new MovementError("Bundle not found", "NOT_FOUND");
   if (inst.status === "closed") throw new MovementError("This bundle is already closed", "INVALID_STATE");
+
+  // Merge multiple lines for the same product before validating — otherwise two lines
+  // each individually within the component's remaining quantity could together exceed it.
+  const merged = new Map<string, { product: string; consumed: number; returned: number }>();
+  for (const l of lines) {
+    const prev = merged.get(l.product) ?? { product: l.product, consumed: 0, returned: 0 };
+    prev.consumed += Number(l.consumed) || 0;
+    prev.returned += Number(l.returned) || 0;
+    merged.set(l.product, prev);
+  }
+  lines = [...merged.values()];
 
   for (const l of lines) {
     const comp = (inst.components as IBundleComponent[]).find((c) => String(c.product) === l.product);
@@ -82,8 +106,34 @@ export async function settleBundle(id: string, lines: { product: string; consume
       throw new MovementError("More settled than the bundle holds for a component", "VALIDATION_ERROR");
   }
 
+  // Apply the settlement to an in-memory copy of the components first.
+  const components = (inst.components as IBundleComponent[]).map((c) => ({ ...c }));
   for (const l of lines) {
-    const comp = (inst.components as IBundleComponent[]).find((c) => String(c.product) === l.product)!;
+    const comp = components.find((c) => String(c.product) === l.product)!;
+    comp.consumed += Number(l.consumed) || 0;
+    comp.returned += Number(l.returned) || 0;
+  }
+  const closed = components.every((c) => c.consumed + c.returned >= c.quantity);
+
+  // Claim the new component totals atomically, guarded by the version this read came
+  // from — BEFORE running any stock/ledger movement. If a concurrent settle beat us to
+  // it, this fails with nothing written to the ledger yet, so a client retry can't
+  // double-apply movements the way a save-after-movements order would under a race.
+  const claimed = await BundleInstance.findOneAndUpdate(
+    { _id: inst._id, __v: inst.__v },
+    {
+      $set: {
+        components,
+        ...(closed ? { status: "closed", closedAt: new Date() } : {}),
+      },
+      $inc: { __v: 1 },
+    },
+    { new: true }
+  );
+  if (!claimed)
+    throw new MovementError("This bundle was just updated by another request — reload and try again", "CONFLICT");
+
+  for (const l of lines) {
     const base = {
       product: l.product,
       warehouse: String(inst.warehouse),
@@ -95,19 +145,11 @@ export async function settleBundle(id: string, lines: { product: string; consume
     };
     if (Number(l.consumed) > 0) {
       await recordMovement({ ...base, type: "consumed", quantity: Number(l.consumed), notes: `Bundle ${inst.number} consumed` });
-      comp.consumed += Number(l.consumed);
     }
     if (Number(l.returned) > 0) {
       await recordMovement({ ...base, type: "site_return", quantity: Number(l.returned), notes: `Bundle ${inst.number} returned` });
-      comp.returned += Number(l.returned);
     }
   }
 
-  if ((inst.components as IBundleComponent[]).every((c) => c.consumed + c.returned >= c.quantity)) {
-    inst.status = "closed";
-    inst.closedAt = new Date();
-  }
-  inst.markModified("components");
-  await inst.save();
-  return inst;
+  return claimed;
 }

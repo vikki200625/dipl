@@ -50,6 +50,7 @@ export default function ServicePage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
@@ -58,7 +59,7 @@ export default function ServicePage() {
     [statusFilter]
   );
 
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<ServiceRequest>("/api/service-requests", extraParams);
 
   const set = (field: string, value: string) =>
@@ -67,6 +68,7 @@ export default function ServicePage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -82,17 +84,21 @@ export default function ServicePage() {
       notes: s.notes || "",
     });
     setEditId(s._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.serviceId) return;
+    setSaveError("");
+    if (!form.serviceId) return setSaveError("Service ID is required");
     setSaving(true);
     try {
-      if (editId) {
-        await apiPatch(`/api/service-requests/${editId}`, form);
-      } else {
-        await apiPost("/api/service-requests", form);
+      const res = editId
+        ? await apiPatch(`/api/service-requests/${editId}`, form)
+        : await apiPost("/api/service-requests", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the service request");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -194,6 +200,7 @@ export default function ServicePage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No service requests found. Click 'Add Request' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
@@ -204,6 +211,7 @@ export default function ServicePage() {
         title={editId ? "Edit Service Request" : "Add Service Request"}
         maxWidth="max-w-2xl"
       >
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-2 gap-4">
           <FormInput
             label="Service ID"

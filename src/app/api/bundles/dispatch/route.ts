@@ -15,6 +15,9 @@ export async function POST(req: NextRequest) {
   for (const k of ["bundleType", "warehouse", "project"])
     if (!mongoose.isValidObjectId(body[k])) return errorResponse(`Choose a ${k === "bundleType" ? "bundle" : k}`, "VALIDATION_ERROR", 400);
 
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === body.project))
+    return errorResponse("Project not found", "NOT_FOUND", 404);
+
   try {
     const inst = await dispatchBundle({
       bundleType: body.bundleType,

@@ -16,6 +16,8 @@ interface DataTableProps<T> {
   data: T[];
   keyField?: string;
   loading?: boolean;
+  /** When set, shown instead of the table body — distinguishes a failed fetch from a genuinely empty dataset. */
+  error?: string | null;
   emptyMessage?: string;
   onRowClick?: (row: T) => void;
   pagination?: {
@@ -31,6 +33,7 @@ export function DataTable<T extends object>({
   data,
   keyField = "_id",
   loading,
+  error,
   emptyMessage = "No data found",
   onRowClick,
   pagination,
@@ -59,6 +62,12 @@ export function DataTable<T extends object>({
                   ))}
                 </tr>
               ))
+            ) : error ? (
+              <tr>
+                <td colSpan={columns.length} className="px-4 py-14 text-center text-[13px] text-red-600">
+                  {error}
+                </td>
+              </tr>
             ) : data.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="px-4 py-14 text-center text-[13px] text-ink-400">

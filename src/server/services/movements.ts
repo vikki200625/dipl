@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { Inventory } from "@/server/models/inventory";
+import { Product } from "@/server/models/product";
 import { StockTransaction } from "@/server/models/stock-transaction";
 import { createAuditLog } from "@/lib/audit";
 import { applyToProjectMaterial, projectMaterialBalance, takeFromSite } from "@/server/services/project-materials";
@@ -83,6 +84,11 @@ export async function recordMovement(m: MovementInput) {
     throw new MovementError("Unknown movement type", "VALIDATION_ERROR");
   }
 
+  // Freeze the price at posting time — the ledger must not change retroactively
+  // when someone edits the product's purchase price later.
+  const product = await Product.findById(m.product).select("purchasePrice").lean<{ purchasePrice?: number }>();
+  const rate = product?.purchasePrice ?? 0;
+
   const txn = await StockTransaction.create({
     product: m.product,
     warehouse: m.warehouse,
@@ -90,6 +96,8 @@ export async function recordMovement(m: MovementInput) {
     quantity: m.quantity,
     previousQuantity,
     newQuantity,
+    rate,
+    value: m.quantity * rate,
     project: m.project,
     site: m.site,
     notes: m.notes,

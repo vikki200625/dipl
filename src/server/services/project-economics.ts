@@ -5,6 +5,7 @@ import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { ProjectCost } from "@/server/models/project-cost";
 import { BoqItem } from "@/server/models/boq-item";
 import { resolveCatalogItems } from "@/server/services/catalog";
+import type { IPriceBand } from "@/server/models/project-site-log";
 
 export const SITE_MOVES = ["site_issue", "consumed", "site_return", "dispatch", "returned"] as const;
 
@@ -29,6 +30,14 @@ export interface MaterialRow {
   referenceNo?: string;
   /** which catalogue this came from — the old Product/SKU master, or the Material catalogue */
   source: "product" | "material";
+  /** Price applied at site on a given day: rate, quantity, value, date. */
+  priceBreakdown: { rate: number; quantity: number; value: number; date?: Date }[];
+  /** Free-issue provenance collected across the row's movements. */
+  issueSources: ("vendor" | "inventory")[];
+  vendors: string[];
+  references: string[];
+  /** Dates the material actually arrived at site (deliveredAt), not when raised. */
+  arrivalDates: Date[];
 }
 
 export interface ProjectEconomics {
@@ -43,6 +52,8 @@ export interface ProjectEconomics {
   materialAllocated: number;
   materialConsumed: number;
   materialReturned: number;
+  /** DIPL's cost of non-billable material issued to site — not charged to the client. */
+  nonBillableCost: number;
   atSite: number;
   labour: number;
   other: number;
@@ -77,6 +88,12 @@ interface MaterialAcc {
   billingType: "billable" | "non-billable";
   referenceNo?: string;
   source: "product" | "material";
+  /** Un-grouped price slices from both collections; collapsed into priceBreakdown at the end. */
+  bands: IPriceBand[];
+  issueSources: ("vendor" | "inventory")[];
+  vendors: string[];
+  references: string[];
+  arrivalDates: Date[];
 }
 
 // One project + catalogue code + billing nature is one row. The same item can be
@@ -113,6 +130,10 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
       acc.allocated += r.allocated;
       acc.consumed += r.consumed;
       acc.returned += r.returned;
+      if (r.allocated > 0)
+        acc.bands.push({ rate: item.purchasePrice, quantity: r.allocated, value: r.allocated * item.purchasePrice });
+      const first = (r as { firstIssuedAt?: Date }).firstIssuedAt;
+      if (first) acc.arrivalDates.push(first);
     } else {
       merged.set(key, {
         projectId: String(r.project),
@@ -128,12 +149,41 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         returned: r.returned,
         billingType: "billable",
         source: item.source,
+        // Legacy rows only know the catalogue price; newer logs add their own bands below.
+        bands:
+          r.allocated > 0
+            ? [{ rate: item.purchasePrice, quantity: r.allocated, value: r.allocated * item.purchasePrice }]
+            : [],
+        issueSources: [],
+        vendors: [],
+        references: [],
+        arrivalDates: (r as { firstIssuedAt?: Date }).firstIssuedAt
+          ? [(r as { firstIssuedAt?: Date }).firstIssuedAt!]
+          : [],
+
       });
     }
   }
 
   // ── New system: ProjectSiteLog → materials ──
-  const newRows = await ProjectSiteLog.aggregate([
+  const newRows = await ProjectSiteLog.aggregate<{
+    _id: { project: mongoose.Types.ObjectId; material: mongoose.Types.ObjectId; productId: string; billingType: string };
+    rate: number;
+    referenceNo?: string;
+    allocated: number;
+    consumed: number;
+    returned: number;
+    // One array of bands per counted movement; flattened below.
+    bands: { rate: number; quantity: number; value: number; date?: Date }[][];
+    // One array of arrival dates per delivered movement; flattened below.
+    arrivalDates: Date[][];
+    sources: ("vendor" | "inventory")[];
+    references: string[];
+    vendorIds: mongoose.Types.ObjectId[];
+    v: { vendorName?: string }[];
+    stock: { purchasePrice?: number }[];
+    m: { name: string; unit: string; category: string };
+  }>([
     { $match: { project: { $in: ids } } },
     {
       $group: {
@@ -148,7 +198,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         rate: { $first: "$rate" },
         referenceNo: { $first: "$referenceNo" },
         // "In transit" dispatches have already left inventory, but only count toward
-        // Allocated once delivery at site is confirmed.
+        // Allocated once delivery at site is confirmed. Their bands must not count yet.
         allocated: {
           $sum: {
             $cond: [{ $and: [{ $eq: ["$type", "dispatch"] }, { $eq: ["$deliveryStatus", "delivered"] }] }, "$quantity", 0],
@@ -156,21 +206,96 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         },
         consumed: { $sum: { $cond: [{ $eq: ["$type", "consumed"] }, "$quantity", 0] } },
         returned: { $sum: { $cond: [{ $eq: ["$type", "returned"] }, "$quantity", 0] } },
+        bands: {
+          $push: {
+            $cond: [
+              {
+                $or: [
+                  { $eq: ["$type", "consumed"] },
+                  { $eq: ["$type", "returned"] },
+                  { $and: [{ $eq: ["$type", "dispatch"] }, { $eq: ["$deliveryStatus", "delivered"] }] },
+                ],
+              },
+              {
+                $cond: [
+                  { $gt: [{ $size: { $ifNull: ["$priceBands", []] } }, 0] },
+                  {
+                    $map: {
+                      input: "$priceBands",
+                      as: "b",
+                      in: {
+                        rate: "$$b.rate",
+                        quantity: "$$b.quantity",
+                        value: "$$b.value",
+                        // The day it reached site, never the day the PO/requirement was raised.
+                        date: { $ifNull: ["$deliveredAt", "$date"] },
+                      },
+                    },
+                  },
+                  // Old logs have no bands: fall back to their single rate/quantity.
+                  [{
+                    rate: "$rate",
+                    quantity: "$quantity",
+                    value: { $multiply: ["$quantity", "$rate"] },
+                    date: { $ifNull: ["$deliveredAt", "$date"] },
+                  }],
+                ],
+              },
+              [],
+            ],
+          },
+        },
+        arrivalDates: {
+          $push: {
+            $cond: [
+              { $and: [{ $eq: ["$type", "dispatch"] }, { $eq: ["$deliveryStatus", "delivered"] }] },
+              [{ $ifNull: ["$deliveredAt", "$date"] }],
+              [],
+            ],
+          },
+        },
+        sources: { $addToSet: "$source" },
+        references: { $addToSet: "$referenceNo" },
+        vendorIds: { $addToSet: "$vendor" },
       },
     },
     { $lookup: { from: "materials", localField: "_id.material", foreignField: "_id", as: "m" } },
     { $unwind: "$m" },
+    { $lookup: { from: "vendors", localField: "vendorIds", foreignField: "_id", as: "v" } },
+    { $lookup: { from: "inventorylogs", localField: "_id.material", foreignField: "material", as: "stock" } },
   ]);
 
   for (const r of newRows) {
     const billingType = r._id.billingType as "billable" | "non-billable";
     const key = materialKey(String(r._id.project), r._id.productId, billingType);
+    const rawBands = (r.bands ?? []).flat();
+    const arrivals = (r.arrivalDates ?? []).flat().filter(Boolean) as Date[];
+    const sources = (r.sources ?? []).filter(Boolean) as ("vendor" | "inventory")[];
+    const references = (r.references ?? []).filter(Boolean) as string[];
+    const vendors = (r.v ?? []).map((v) => v.vendorName).filter(Boolean) as string[];
+    // Older free issues were raised with rate 0. DIPL still paid for them —
+    // fall back to the material's stock purchase price so their cost is shown.
+    const stockPrice = r.stock?.[0]?.purchasePrice ?? 0;
+    const effectiveRate =
+      billingType === "non-billable" && !(r.rate > 0) && stockPrice > 0 ? stockPrice : r.rate ?? 0;
+    const bands =
+      billingType === "non-billable" && stockPrice > 0
+        ? rawBands.map((b) => (b.rate > 0 ? b : { ...b, rate: stockPrice, value: b.quantity * stockPrice }))
+        : rawBands;
     const acc = merged.get(key);
     if (acc) {
       acc.allocated += r.allocated;
       acc.consumed += r.consumed;
       acc.returned += r.returned;
-      if (!acc.rate) acc.rate = r.rate;
+      acc.bands.push(...bands);
+      for (const day of arrivals)
+        if (!acc.arrivalDates.some((d) => d.toISOString().slice(0, 10) === day.toISOString().slice(0, 10)))
+          acc.arrivalDates.push(day);
+      acc.arrivalDates.sort((a, b) => a.getTime() - b.getTime());
+      for (const s of sources) if (!acc.issueSources.includes(s)) acc.issueSources.push(s);
+      for (const x of vendors) if (!acc.vendors.includes(x)) acc.vendors.push(x);
+      for (const x of references) if (!acc.references.includes(x)) acc.references.push(x);
+      if (!acc.rate) acc.rate = effectiveRate;
     } else {
       merged.set(key, {
         projectId: String(r._id.project),
@@ -179,7 +304,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         name: r.m.name,
         unit: r.m.unit,
         category: r.m.category,
-        rate: r.rate,
+        rate: effectiveRate,
         planned: 0,
         allocated: r.allocated,
         consumed: r.consumed,
@@ -187,13 +312,58 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         billingType,
         referenceNo: r.referenceNo || undefined,
         source: "material" as const,
+        bands,
+        issueSources: sources,
+        vendors,
+        references,
+        arrivalDates: arrivals,
       });
     }
   }
 
   return [...merged.values()].map((acc) => {
     const balance = Math.max(0, acc.allocated - acc.consumed - acc.returned);
-    return { ...acc, balance, balanceValue: balance * acc.rate };
+
+    // One row per rate AND day — a material can be bought at different prices
+    // on different days, and the day recorded is when it arrived at site.
+    const byBand = new Map<string, { rate: number; quantity: number; value: number; date?: Date }>();
+    for (const b of acc.bands) {
+      if (!(b.quantity > 0)) continue;
+      const rate = Math.round(b.rate * 100) / 100;
+      const date = b.date ? new Date(b.date) : undefined;
+      const day = date ? date.toISOString().slice(0, 10) : "";
+      const key = `${rate}\u0000${day}`;
+      const cur = byBand.get(key) ?? { rate, quantity: 0, value: 0, ...(date ? { date } : {}) };
+      cur.quantity += b.quantity;
+      cur.value += b.value;
+      byBand.set(key, cur);
+    }
+    const priceBreakdown = [...byBand.values()]
+      .map((b) => ({
+        rate: b.rate,
+        quantity: b.quantity,
+        value: b.quantity * b.rate,
+        ...(b.date ? { date: b.date } : {}),
+      }))
+      .sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0) || a.rate - b.rate);
+    const bandQty = priceBreakdown.reduce((s, b) => s + b.quantity, 0);
+
+    // Rate is the weighted average cost, for billable and non-billable alike —
+    // DIPL pays for non-billable items too, they just aren't charged to the client.
+    const rate =
+      bandQty > 0
+        ? Math.round((priceBreakdown.reduce((s, b) => s + b.value, 0) / bandQty) * 10000) / 10000
+        : acc.rate;
+
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- internal slices are not part of the API row
+    const { bands: _bands, ...row } = acc;
+    return {
+      ...row,
+      rate,
+      balance,
+      balanceValue: balance * rate,
+      priceBreakdown,
+    };
   });
 }
 
@@ -240,6 +410,9 @@ export async function computeEconomics(filter: Record<string, unknown> = {}) {
     const contractValue = b ? b.supply + b.install : p.budget ?? 0;
     const earned = contractValue * pct;
     const materialConsumed = mine.reduce((s, r) => s + r.consumed * r.rate, 0);
+    const nonBillableCost = mine
+      .filter((r) => r.billingType === "non-billable")
+      .reduce((s, r) => s + r.allocated * r.rate, 0);
     const labour = costOf("labour");
     const other = costOf("transport") + costOf("overhead") + costOf("other");
     const totalCost = materialConsumed + labour + other;
@@ -258,6 +431,7 @@ export async function computeEconomics(filter: Record<string, unknown> = {}) {
       earned,
       materialAllocated: mine.reduce((s, r) => s + r.allocated * r.rate, 0),
       materialConsumed,
+      nonBillableCost,
       materialReturned: mine.reduce((s, r) => s + r.returned * r.rate, 0),
       atSite: mine.reduce((s, r) => s + r.balanceValue, 0),
       labour,

@@ -19,6 +19,8 @@ export interface IChallan extends Document {
   placeOfSupply?: string;
   timeOfSupply?: string;
   gstPercent: number;
+  /** What the delivery actually cost (freight/transport charges), entered with the vehicle details. */
+  deliveryCost?: number;
   /** Opaque id that lets the PDF be fetched without a login — e.g. by Meta's servers for a WhatsApp attachment. */
   shareToken?: string;
   createdBy?: mongoose.Types.ObjectId;
@@ -38,6 +40,7 @@ const ChallanSchema = new Schema<IChallan>(
     placeOfSupply: { type: String, trim: true },
     timeOfSupply: { type: String, trim: true },
     gstPercent: { type: Number, default: 18, min: 0, max: 28 },
+    deliveryCost: { type: Number, min: 0 },
     shareToken: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },

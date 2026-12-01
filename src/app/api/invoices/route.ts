@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { PurchaseOrder } from "@/server/models/purchase-order";
+import { Product } from "@/server/models/product";
 import {
   getAuthenticatedUser,
   errorResponse,
@@ -70,10 +71,20 @@ export async function POST(req: NextRequest) {
     lines.length === 0 ||
     lines.some(
       (l: { product?: string; quantity: number; rate: number; gstPercent: number }) =>
-        !mongoose.isValidObjectId(l.product) || !(l.quantity > 0) || !(l.rate >= 0) || !(l.gstPercent >= 0 && l.gstPercent <= 28)
+        !mongoose.isValidObjectId(l.product) ||
+        !Number.isFinite(l.quantity) ||
+        !(l.quantity > 0) ||
+        !Number.isFinite(l.rate) ||
+        !(l.rate >= 0) ||
+        !Number.isFinite(l.gstPercent) ||
+        !(l.gstPercent >= 0 && l.gstPercent <= 28)
     )
   )
-    return errorResponse("Every line needs a SKU, a quantity above zero, a rate and GST between 0 and 28%", "VALIDATION_ERROR", 400);
+    return errorResponse("Every line needs a SKU, a finite quantity above zero, a finite rate and GST between 0 and 28%", "VALIDATION_ERROR", 400);
+
+  const productCount = await Product.countDocuments({ _id: { $in: lines.map((l: { product: string }) => l.product) } });
+  if (productCount !== new Set(lines.map((l: { product: string }) => l.product)).size)
+    return errorResponse("One or more products no longer exist", "VALIDATION_ERROR", 400);
 
   const totals = invoiceTotals(lines);
   let invoice;

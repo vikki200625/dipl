@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import type { LucideIcon } from "lucide-react";
+import { useCountUp } from "@/hooks/use-count-up";
 
 interface KpiCardProps {
   title: string;
@@ -9,6 +10,12 @@ interface KpiCardProps {
   tone?: "default" | "pos" | "neg" | "warn";
   trend?: { value: number; label: string };
   className?: string;
+  /** Staggered entrance animation with a count-up on numeric values. */
+  animate?: boolean;
+  index?: number;
+  decimals?: number;
+  prefix?: string;
+  suffix?: string;
 }
 
 const toneCls = {
@@ -18,14 +25,47 @@ const toneCls = {
   warn: "text-warn",
 };
 
-export function KpiCard({ title, value, subtitle, icon: Icon, tone = "default", trend, className }: KpiCardProps) {
+export function KpiCard({
+  title,
+  value,
+  subtitle,
+  icon: Icon,
+  tone = "default",
+  trend,
+  className,
+  animate = false,
+  index = 0,
+  decimals = 0,
+  prefix,
+  suffix,
+}: KpiCardProps) {
+  const numeric = typeof value === "number" ? value : 0;
+  const counted = useCountUp(numeric);
+  const shown =
+    animate && typeof value === "number"
+      ? decimals > 0
+        ? counted.toFixed(decimals)
+        : Math.round(counted).toLocaleString("en-IN")
+      : value;
+
   return (
-    <div className={clsx("card-pad", className)}>
+    <div
+      className={clsx("card-pad", animate && "ceo-rise ceo-hover ceo-shine", className)}
+      style={animate ? { animationDelay: `${index * 60}ms` } : undefined}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="label">{title}</div>
-        {Icon && <Icon className="h-4 w-4 text-ink-400 shrink-0" strokeWidth={1.7} />}
+        {Icon && (
+          <span className="ceo-icon-lift inline-flex">
+            <Icon className="h-4 w-4 text-ink-400 shrink-0" strokeWidth={1.7} />
+          </span>
+        )}
       </div>
-      <div className={clsx("mt-2 font-serif text-[22px] sm:text-[30px] leading-none tnum", toneCls[tone])}>{value}</div>
+      <div className={clsx("mt-2 font-serif text-[22px] sm:text-[30px] leading-none tnum", toneCls[tone])}>
+        {prefix}
+        {shown}
+        {suffix}
+      </div>
       {subtitle && <div className="mt-2 text-[12px] text-ink-500 leading-snug">{subtitle}</div>}
       {trend && (
         <div className="mt-2 flex items-center gap-1 text-[12px]">
@@ -36,6 +76,7 @@ export function KpiCard({ title, value, subtitle, icon: Icon, tone = "default", 
           <span className="text-ink-400">{trend.label}</span>
         </div>
       )}
+      {animate && <div className="ceo-accent" style={{ animationDelay: `${index * 60 + 300}ms` }} />}
     </div>
   );
 }

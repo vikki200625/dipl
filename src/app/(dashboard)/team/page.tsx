@@ -37,8 +37,9 @@ export default function TeamPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Employee>("/api/employees");
 
   const set = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
@@ -46,6 +47,7 @@ export default function TeamPage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -60,17 +62,19 @@ export default function TeamPage() {
       status: e.status || "active",
     });
     setEditId(e._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.employeeId || !form.name || !form.phone) return;
+    setSaveError("");
+    if (!form.employeeId || !form.name || !form.phone) return setSaveError("Fill in the required fields");
     setSaving(true);
     try {
-      if (editId) {
-        await apiPatch(`/api/employees/${editId}`, form);
-      } else {
-        await apiPost("/api/employees", form);
+      const res = editId ? await apiPatch(`/api/employees/${editId}`, form) : await apiPost("/api/employees", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the employee");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -140,6 +144,7 @@ export default function TeamPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No employees found. Click 'Add Employee' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
@@ -150,6 +155,7 @@ export default function TeamPage() {
         title={editId ? "Edit Employee" : "Add Employee"}
         maxWidth="max-w-2xl"
       >
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-2 gap-4">
           <FormInput label="Employee ID" required value={form.employeeId} onChange={(e) => set("employeeId", e.target.value)} />
           <FormInput label="Name" required value={form.name} onChange={(e) => set("name", e.target.value)} />

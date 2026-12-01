@@ -12,6 +12,16 @@ import mongoose, { Schema, type Document } from "mongoose";
  *   consumed    → material is installed / used at site
  *   returned    → material comes back from site to warehouse
  */
+/** A slice of a movement at one purchase price. Old rows have none and fall back to rate/quantity. */
+export interface IPriceBand {
+  rate: number;
+  quantity: number;
+  value: number;
+  lot?: mongoose.Types.ObjectId;           // ref → StockLot, when this came from received stock
+  referenceNo?: string;                    // PO / order number it was received against
+  date?: Date;                             // the day this price applied at site
+}
+
 export interface IProjectSiteLog extends Document {
   project: mongoose.Types.ObjectId;
   material: mongoose.Types.ObjectId;       // ref → Material (the 393 Excel items)
@@ -20,6 +30,8 @@ export interface IProjectSiteLog extends Document {
   quantity: number;                        // always positive; type gives direction
   rate: number;                            // per-unit purchase price at the time
   value: number;                           // quantity × rate
+  /** The prices this movement was actually made up of — one entry per PO rate. */
+  priceBands: IPriceBand[];
   date: Date;                              // when it happened
   // For "dispatch" entries only. "requested" = a material requirement was
   // raised but stock hasn't left the warehouse yet. "in_transit" = stock has
@@ -29,7 +41,11 @@ export interface IProjectSiteLog extends Document {
   complimentary?: boolean; // legacy alias for billingType === "non-billable"
   /** Commercial nature of the line. Set when the requirement is raised and never inferred from the rate. */
   billingType: "billable" | "non-billable";
-  /** Origin of a free issue (e.g. "Tax Invoice 345/2026-27"), so the client can trace it. */
+  /** Where the material came from: a vendor PO or our own inventory stock. */
+  source?: "vendor" | "inventory";
+  /** Vendor that supplied the material directly (non-billable POs / free issues). */
+  vendor?: mongoose.Types.ObjectId;
+  /** Origin reference — PO number, challan or invoice — so the cost can be traced. */
   referenceNo?: string;
   reserved?: boolean;      // a "requested" entry whose quantity was already taken off quantityToDispatch when it was raised
   expectedDate?: Date;     // for "requested" entries — when the project needs this material by
@@ -40,6 +56,18 @@ export interface IProjectSiteLog extends Document {
   createdAt: Date;
   updatedAt: Date;
 }
+
+const PriceBandSchema = new Schema<IPriceBand>(
+  {
+    rate: { type: Number, required: true, default: 0 },
+    quantity: { type: Number, required: true, min: 0 },
+    value: { type: Number, default: 0 },
+    lot: { type: Schema.Types.ObjectId, ref: "StockLot" },
+    referenceNo: { type: String, trim: true },
+    date: { type: Date },
+  },
+  { _id: false }
+);
 
 const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
   {
@@ -54,10 +82,13 @@ const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
     quantity: { type: Number, required: true, min: 0 },
     rate: { type: Number, required: true, default: 0 },
     value: { type: Number, default: 0 },
+    priceBands: { type: [PriceBandSchema], default: [] },
     date: { type: Date, required: true, default: Date.now },
     deliveryStatus: { type: String, enum: ["requested", "in_transit", "delivered"], default: "delivered" },
     complimentary: { type: Boolean, default: false },
     billingType: { type: String, enum: ["billable", "non-billable"], default: "billable" },
+    source: { type: String, enum: ["vendor", "inventory"] },
+    vendor: { type: Schema.Types.ObjectId, ref: "Vendor" },
     referenceNo: { type: String, trim: true },
     reserved: { type: Boolean, default: false },
     expectedDate: { type: Date },

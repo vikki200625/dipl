@@ -12,9 +12,13 @@ export async function GET() {
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
   if (!user.permissions.includes("inventory.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
+  // Project Managers only see bundle instances for the projects assigned to them.
+  const instanceFilter: Record<string, unknown> =
+    user.role === "PROJECT_MANAGER" ? { project: { $in: user.assignedProjects || [] } } : {};
+
   const [types, instances, stock] = await Promise.all([
     BundleType.find({ isDeleted: { $ne: true } }).populate("components.product", "sku name unit purchasePrice").sort({ code: 1 }).lean(),
-    BundleInstance.find()
+    BundleInstance.find(instanceFilter)
       .populate("bundleType", "code name")
       .populate("project", "projectId name")
       .populate("warehouse", "name")

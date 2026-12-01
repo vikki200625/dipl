@@ -37,7 +37,7 @@ export default function AuditLogsPage() {
     [moduleFilter]
   );
 
-  const { data, loading, page, pages, total, setPage, setSearch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch } =
     useFetch<AuditLog>("/api/audit-logs", extraParams);
 
   function handleSearch() {
@@ -109,6 +109,7 @@ export default function AuditLogsPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No audit logs found."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />

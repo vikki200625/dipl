@@ -22,22 +22,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!description) return errorResponse("Description is required", "VALIDATION_ERROR", 400);
   if (!Number.isFinite(amount) || amount <= 0) return errorResponse("Amount must be positive", "VALIDATION_ERROR", 400);
 
-  const cost = await ProjectCost.create({
-    project: id,
-    type: body.type,
-    description,
-    amount,
-    date: body.date ? new Date(body.date) : new Date(),
-    createdBy: user.id,
-  });
+  const date = body.date ? new Date(body.date) : new Date();
+  if (Number.isNaN(date.getTime())) return errorResponse("Invalid date", "VALIDATION_ERROR", 400);
 
-  await createAuditLog({
-    userId: user.id,
-    action: "create",
-    module: "project_costs",
-    recordId: cost._id.toString(),
-    newValue: { project: id, type: body.type, amount, description },
-  });
+  try {
+    const cost = await ProjectCost.create({
+      project: id,
+      type: body.type,
+      description,
+      amount,
+      date,
+      createdBy: user.id,
+    });
 
-  return successResponse(cost, 201);
+    await createAuditLog({
+      userId: user.id,
+      action: "create",
+      module: "project_costs",
+      recordId: cost._id.toString(),
+      newValue: { project: id, type: body.type, amount, description },
+    });
+
+    return successResponse(cost, 201);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Could not record the cost.";
+    return errorResponse(message, "CREATE_ERROR", 400);
+  }
 }

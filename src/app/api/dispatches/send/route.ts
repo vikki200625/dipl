@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { notifyInTransit } from "@/server/services/whatsapp";
 import { markDispatchInTransit } from "@/server/services/dispatch-send";
 import { connectDB } from "@/server/db/connection";
+import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 
 /**
@@ -19,9 +20,22 @@ export async function PATCH(req: NextRequest) {
   const ids: string[] = Array.isArray(body.ids) ? body.ids.filter((i: unknown) => typeof i === "string" && mongoose.isValidObjectId(i)) : [];
   if (ids.length === 0) return errorResponse("Choose at least one dispatch", "VALIDATION_ERROR", 400);
 
+  // Project Managers may only send dispatches that belong to their assigned projects.
+  let allowedIds = ids;
+  if (user.role === "PROJECT_MANAGER") {
+    const assigned = (user.assignedProjects || []).map(String);
+    const entries = await ProjectSiteLog.find({ _id: { $in: ids } }).select("project").lean<{ _id: mongoose.Types.ObjectId; project: unknown }[]>();
+    const allowedSet = new Set(entries.filter((e) => assigned.includes(String(e.project))).map((e) => String(e._id)));
+    allowedIds = ids.filter((id) => allowedSet.has(id));
+  }
+
   const sent: string[] = [];
   const failed: { id: string; message: string }[] = [];
   for (const id of ids) {
+    if (!allowedIds.includes(id)) {
+      failed.push({ id, message: "Not found" });
+      continue;
+    }
     const result = await markDispatchInTransit(id, user.id);
     if (result.ok) sent.push(id);
     else failed.push({ id, message: result.message });

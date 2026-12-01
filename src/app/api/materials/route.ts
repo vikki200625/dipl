@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
-import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams, escapeRegex } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
 export async function GET(req: NextRequest) {
@@ -41,12 +41,13 @@ export async function GET(req: NextRequest) {
   if (params.get("category")) filter.category = params.get("category");
 
   if (search) {
+    const escaped = escapeRegex(search);
     filter.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { make: { $regex: search, $options: "i" } },
-      { modelNo: { $regex: search, $options: "i" } },
-      { size: { $regex: search, $options: "i" } },
-      { productId: { $regex: search, $options: "i" } },
+      { name: { $regex: escaped, $options: "i" } },
+      { make: { $regex: escaped, $options: "i" } },
+      { modelNo: { $regex: escaped, $options: "i" } },
+      { size: { $regex: escaped, $options: "i" } },
+      { productId: { $regex: escaped, $options: "i" } },
     ];
   }
 
@@ -95,10 +96,13 @@ export async function POST(req: NextRequest) {
     // category so it still shows up under that filter tab.
     if (!fields.sheet) fields.sheet = fields.category;
 
-    const material = await Material.create(fields);
-
     const qtyNum = Number(quantity) || 0;
     const priceNum = Number(purchasePrice) || 0;
+    if (!Number.isFinite(qtyNum) || qtyNum < 0) return errorResponse("Quantity cannot be negative", "VALIDATION_ERROR", 400);
+    if (!Number.isFinite(priceNum) || priceNum < 0) return errorResponse("Purchase price cannot be negative", "VALIDATION_ERROR", 400);
+
+    const material = await Material.create(fields);
+
     if (qtyNum > 0 || priceNum > 0) {
       await InventoryLog.create({
         material: material._id,

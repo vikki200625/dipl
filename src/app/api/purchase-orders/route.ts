@@ -64,10 +64,14 @@ export async function POST(req: NextRequest) {
     clean.length === 0 ||
     clean.some(
       (l: { product?: string; quantity: number; rate: number }) =>
-        !mongoose.isValidObjectId(l.product) || !(l.quantity > 0) || !(l.rate >= 0)
+        !mongoose.isValidObjectId(l.product) ||
+        !Number.isFinite(l.quantity) ||
+        !(l.quantity > 0) ||
+        !Number.isFinite(l.rate) ||
+        !(l.rate >= 0)
     )
   )
-    return errorResponse("Every line needs a SKU, a quantity above zero and a rate", "VALIDATION_ERROR", 400);
+    return errorResponse("Every line needs a SKU, a finite quantity above zero and a finite rate", "VALIDATION_ERROR", 400);
 
   try {
     const po = await PurchaseOrder.create({

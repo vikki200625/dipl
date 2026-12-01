@@ -4,6 +4,7 @@ import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { settleBundle } from "@/server/services/bundles";
 import { MovementError } from "@/server/services/movements";
+import { BundleInstance } from "@/server/models/bundle";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -11,6 +12,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const user = await getAuthenticatedUser();
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
+
+  if (user.role === "PROJECT_MANAGER") {
+    const bundle = await BundleInstance.findById(id).select("project").lean<{ project: unknown }>();
+    if (!bundle || !(user.assignedProjects || []).some((p) => String(p) === String(bundle.project)))
+      return errorResponse("Not found", "NOT_FOUND", 404);
+  }
 
   const body = await req.json();
   const lines = (Array.isArray(body.lines) ? body.lines : []).filter(

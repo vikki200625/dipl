@@ -48,11 +48,17 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (token.id) {
         await connectDB();
         const dbUser = await User.findById(token.id).lean();
-        if (dbUser) {
+        if (dbUser && dbUser.isActive && !dbUser.isDeleted) {
           const role = await Role.findById(dbUser.role).lean();
           token.role = role?.code || "PROJECT_MANAGER";
           token.permissions = role?.permissions ? [...role.permissions] : [];
           token.assignedProjects = (dbUser.assignedProjects || []).map((p: { toString(): string }) => p.toString());
+        } else {
+          // User was deactivated or deleted after this session was issued — strip all
+          // access immediately rather than letting a stale JWT stay privileged until it expires.
+          token.role = "";
+          token.permissions = [];
+          token.assignedProjects = [];
         }
       }
       return token;

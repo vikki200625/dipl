@@ -78,14 +78,16 @@ function CustomersPanel() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyCustomerForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } = useFetch<Customer>("/api/customers");
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } = useFetch<Customer>("/api/customers");
 
   const set = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
 
   function openCreate() {
     setForm(emptyCustomerForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -103,15 +105,20 @@ function CustomersPanel() {
       notes: c.notes || "",
     });
     setEditId(c._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.companyName || !form.contactPerson || !form.phone) return;
+    setSaveError("");
+    if (!form.companyName || !form.contactPerson || !form.phone) return setSaveError("Fill in the required fields");
     setSaving(true);
     try {
-      if (editId) await apiPatch(`/api/customers/${editId}`, form);
-      else await apiPost("/api/customers", form);
+      const res = editId ? await apiPatch(`/api/customers/${editId}`, form) : await apiPost("/api/customers", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the customer");
+        return;
+      }
       setModalOpen(false);
       refetch();
     } finally {
@@ -170,11 +177,13 @@ function CustomersPanel() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No customers found. Click 'Add Customer' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editId ? "Edit Customer" : "Add Customer"} maxWidth="max-w-2xl">
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-2 gap-4">
           <FormInput label="Company Name" required value={form.companyName} onChange={(e) => set("companyName", e.target.value)} />
           <FormInput label="Contact Person" required value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} />
@@ -214,15 +223,17 @@ function VendorsPanel() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyVendorForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } = useFetch<Vendor>("/api/vendors");
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } = useFetch<Vendor>("/api/vendors");
 
   const set = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
 
   function openCreate() {
     setForm(emptyVendorForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -241,15 +252,20 @@ function VendorsPanel() {
       notes: v.notes || "",
     });
     setEditId(v._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.vendorName || !form.contactPerson || !form.phone) return;
+    setSaveError("");
+    if (!form.vendorName || !form.contactPerson || !form.phone) return setSaveError("Fill in the required fields");
     setSaving(true);
     try {
-      if (editId) await apiPatch(`/api/vendors/${editId}`, form);
-      else await apiPost("/api/vendors", form);
+      const res = editId ? await apiPatch(`/api/vendors/${editId}`, form) : await apiPost("/api/vendors", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the vendor");
+        return;
+      }
       setModalOpen(false);
       refetch();
     } finally {
@@ -315,6 +331,7 @@ function VendorsPanel() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         onRowClick={(row) => setDetailId(row._id)}
         emptyMessage="No vendors found. Click 'Add Vendor' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
@@ -323,6 +340,7 @@ function VendorsPanel() {
       <VendorDetailModal vendorId={detailId} onClose={() => setDetailId(null)} />
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editId ? "Edit Vendor" : "Add Vendor"} maxWidth="max-w-2xl">
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-2 gap-4">
           <FormInput label="Vendor Name" required value={form.vendorName} onChange={(e) => set("vendorName", e.target.value)} />
           <FormInput label="Contact Person" required value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} />

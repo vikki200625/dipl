@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
+import { usePermission, useUserRole } from "@/hooks/use-permission";
+import { DeleteButton } from "@/components/recycle/delete-button";
 import { PO_LETTERHEAD } from "@/config/brand";
 import { inr, qtyDual, shortDate } from "@/lib/format";
 import { rupeesInWords } from "@/lib/number-words";
@@ -40,6 +42,8 @@ function TotalRow({ label, value, strong }: { label: string; value: number; stro
 
 export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
   const router = useRouter();
+  const role = useUserRole();
+  const canDeletePO = usePermission("purchase_order.delete") && (role === "ADMIN" || role === "TEAM");
   const [state, setState] = useState<{ id: string; order?: Order; error?: string } | null>(null);
 
   useEffect(() => {
@@ -85,9 +89,14 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back
           </button>
-          <Button onClick={download} disabled={!o}>
-            <Download className="h-4 w-4" /> Download PDF
-          </Button>
+          <div className="flex items-center gap-2">
+            {canDeletePO && o && (
+              <DeleteButton endpoint={`/api/primary-orders/${orderId}`} label={`Purchase order ${o.orderNo}`} redirectTo="/procurement" />
+            )}
+            <Button onClick={download} disabled={!o}>
+              <Download className="h-4 w-4" /> Download PDF
+            </Button>
+          </div>
         </div>
 
         {!current ? (

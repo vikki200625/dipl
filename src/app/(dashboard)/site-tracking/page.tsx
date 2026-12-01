@@ -40,8 +40,9 @@ export default function SiteTrackingPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<SiteVisit>("/api/site-visits");
 
   const set = (field: string, value: string) =>
@@ -50,6 +51,7 @@ export default function SiteTrackingPage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -66,17 +68,19 @@ export default function SiteTrackingPage() {
       nextAction: v.nextAction || "",
     });
     setEditId(v._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.purpose) return;
+    setSaveError("");
+    if (!form.purpose) return setSaveError("Purpose is required");
     setSaving(true);
     try {
-      if (editId) {
-        await apiPatch(`/api/site-visits/${editId}`, form);
-      } else {
-        await apiPost("/api/site-visits", form);
+      const res = editId ? await apiPatch(`/api/site-visits/${editId}`, form) : await apiPost("/api/site-visits", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the site visit");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -161,6 +165,7 @@ export default function SiteTrackingPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No site visits found. Click 'Add Visit' to log one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
@@ -171,6 +176,7 @@ export default function SiteTrackingPage() {
         title={editId ? "Edit Site Visit" : "Add Site Visit"}
         maxWidth="max-w-2xl"
       >
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-2 gap-4">
           <FormInput
             label="Visit Date"

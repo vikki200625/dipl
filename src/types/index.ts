@@ -143,5 +143,6 @@ export const RoleCode = {
   ADMIN: "ADMIN",
   PROJECT_MANAGER: "PROJECT_MANAGER",
   PROCUREMENT: "PROCUREMENT",
+  TEAM: "TEAM",
 } as const;
 export type RoleCode = (typeof RoleCode)[keyof typeof RoleCode];

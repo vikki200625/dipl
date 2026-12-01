@@ -31,8 +31,9 @@ export default function WarehousesPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<WarehouseItem>("/api/warehouses");
 
   const set = (field: string, value: string) =>
@@ -41,6 +42,7 @@ export default function WarehousesPage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -52,17 +54,19 @@ export default function WarehousesPage() {
       status: w.status || "active",
     });
     setEditId(w._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.name) return;
+    setSaveError("");
+    if (!form.name) return setSaveError("Name is required");
     setSaving(true);
     try {
-      if (editId) {
-        await apiPatch(`/api/warehouses/${editId}`, form);
-      } else {
-        await apiPost("/api/warehouses", form);
+      const res = editId ? await apiPatch(`/api/warehouses/${editId}`, form) : await apiPost("/api/warehouses", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the warehouse");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -130,6 +134,7 @@ export default function WarehousesPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No warehouses found. Click 'Add Warehouse' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
@@ -139,6 +144,7 @@ export default function WarehousesPage() {
         onClose={() => setModalOpen(false)}
         title={editId ? "Edit Warehouse" : "Add Warehouse"}
       >
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-1 gap-4">
           <FormInput label="Name" required value={form.name} onChange={(e) => set("name", e.target.value)} />
           <FormInput label="Location" value={form.location} onChange={(e) => set("location", e.target.value)} />

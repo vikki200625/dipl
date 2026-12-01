@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Challan } from "@/server/models/challan";
 import { Site } from "@/server/models/site";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { nextChallanNo } from "@/server/services/order-no";
 
 const SENT = ["in_transit", "delivered"];
 
@@ -21,9 +22,8 @@ export async function openChallanForDay(projectId: string, date: string, userId?
   });
   if (eligible === 0) return null;
 
-  const count = await Challan.countDocuments();
   for (let attempt = 0; attempt < 5; attempt++) {
-    const challanNo = `CH-${String(count + 1 + attempt).padStart(4, "0")}`;
+    const challanNo = await nextChallanNo();
     try {
       return await Challan.create({ challanNo, project: projectId, dispatchDate: date, placeOfSupply: "Maharashtra", createdBy: userId });
     } catch (err) {
@@ -38,13 +38,23 @@ export async function openChallanForDay(projectId: string, date: string, userId?
 
 /** A challan's own share link, for handing to something outside the app (e.g. a WhatsApp document attachment). */
 export async function getChallanShareToken(challanId: mongoose.Types.ObjectId | string) {
-  const challan = await Challan.findById(challanId);
-  if (!challan) return null;
-  if (!challan.shareToken) {
-    challan.shareToken = crypto.randomBytes(16).toString("hex");
-    await challan.save();
-  }
-  return challan.shareToken;
+  const existing = await Challan.findById(challanId).select("shareToken").lean<{ shareToken?: string }>();
+  if (!existing) return null;
+  if (existing.shareToken) return existing.shareToken;
+
+  // Atomically claim the token slot: only the first of two concurrent callers wins and
+  // generates one, so an already-shared link can never be silently replaced by another.
+  const claimed = await Challan.findOneAndUpdate(
+    { _id: challanId, shareToken: { $in: [null, undefined] } },
+    { $set: { shareToken: crypto.randomBytes(16).toString("hex") } },
+    { new: true }
+  ).select("shareToken").lean<{ shareToken?: string }>();
+
+  if (claimed?.shareToken) return claimed.shareToken;
+
+  // Lost the race — re-read whatever the winner wrote.
+  const again = await Challan.findById(challanId).select("shareToken").lean<{ shareToken?: string }>();
+  return again?.shareToken ?? null;
 }
 
 /** One challan with its goods (read live from that day's in-transit / delivered dispatches) and both parties. */
@@ -52,12 +62,14 @@ export async function getChallanDetail(challanId: string) {
   const challan = await Challan.findById(challanId)
     .populate({
       path: "project",
-      select: "projectId name location customer",
+      select: "projectId name location customer isDeleted",
       populate: { path: "customer", select: "companyName address city state pincode gst phone contactPerson" },
     })
     .populate("createdBy", "name")
-    .lean<Record<string, unknown> & { project: { _id: unknown } | null; dispatchDate: string }>();
-  if (!challan || !challan.project) return null;
+    .lean<Record<string, unknown> & { project: { _id: unknown; isDeleted?: boolean } | null; dispatchDate: string }>();
+  // populate() doesn't filter a soft-deleted project out — without this, a share-token
+  // link or direct fetch would keep serving a challan for a project that's been deleted.
+  if (!challan || !challan.project || challan.project.isDeleted) return null;
 
   const start = new Date(`${challan.dispatchDate}T00:00:00.000Z`);
   const end = new Date(start.getTime() + 86_400_000);
@@ -71,7 +83,11 @@ export async function getChallanDetail(challanId: string) {
       .populate("material", "name make size unit")
       .sort({ date: 1 })
       .lean(),
+    // Not a real fix for multi-site projects (there's no field recording which site a
+    // dispatch actually went to) — just makes the arbitrary pick deterministic instead
+    // of flipping between page loads.
     Site.findOne({ project: challan.project._id, isDeleted: { $ne: true } })
+      .sort({ createdAt: 1 })
       .select("name address city state pincode contactPerson contactNumber")
       .lean(),
   ]);

@@ -5,6 +5,7 @@ import { connectDB } from "@/server/db/connection";
 import { PrimaryOrder, type IPrimaryOrderLine } from "@/server/models/primary-order";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { receiveLot } from "@/server/services/stock-lots";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -23,28 +24,50 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
   try {
-    const order = await PrimaryOrder.findById(id);
-    if (!order) return errorResponse("Order not found", "NOT_FOUND", 404);
-    if (order.status === "delivered")
-      return errorResponse("This order was already marked delivered", "ALREADY_DELIVERED", 409);
-
     const now = new Date();
+
+    // Atomically claim the order before doing any ledger writes: this is the single
+    // compare-and-set that prevents two concurrent confirms from both passing the
+    // status check and duplicating InventoryLog/ProjectSiteLog entries.
+    const order = await PrimaryOrder.findOneAndUpdate(
+      { _id: id, status: { $ne: "delivered" } },
+      {
+        $set: {
+          status: "delivered",
+          deliveredAt: now,
+          ...(mongoose.isValidObjectId(user.id) ? { deliveredBy: new mongoose.Types.ObjectId(user.id) } : {}),
+        },
+      },
+      { new: false }
+    );
+    if (!order) {
+      const exists = await PrimaryOrder.exists({ _id: id });
+      return exists
+        ? errorResponse("This order was already marked delivered", "ALREADY_DELIVERED", 409)
+        : errorResponse("Order not found", "NOT_FOUND", 404);
+    }
 
     if (order.destination === "inventory") {
       for (const line of order.lines) {
         const existing = await InventoryLog.findOne({ material: line.material });
         if (existing) {
           // Newly arrived stock raises both the lifetime total and what's available to dispatch.
+          // totalValue accumulates what was actually paid for each receipt (this is the cost
+          // layers' total); purchasePrice is then the resulting weighted average, never just
+          // the newest rate — otherwise every unit ever received gets silently revalued at
+          // whatever the latest delivery cost, even stock bought at a very different price.
           const newQty = existing.quantity + line.quantity;
           const newToDispatch = existing.quantityToDispatch + line.quantity;
+          const newTotalValue = existing.totalValue + line.quantity * line.rate;
+          const weightedPrice = newQty > 0 ? newTotalValue / newQty : line.rate;
           await InventoryLog.updateOne(
             { _id: existing._id },
             {
               $set: {
                 quantity: newQty,
                 quantityToDispatch: newToDispatch,
-                purchasePrice: line.rate,
-                totalValue: newQty * line.rate,
+                purchasePrice: weightedPrice,
+                totalValue: newTotalValue,
                 addedAt: now,
               },
             }
@@ -61,6 +84,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             addedAt: now,
           });
         }
+        // Keep this PO line's own price so issues from stock can show which
+        // quantity came from which purchase rate.
+        await receiveLot({
+          material: line.material,
+          productId: line.productId,
+          quantity: line.quantity,
+          rate: line.rate,
+          referenceNo: order.orderNo,
+          vendor: order.vendor,
+          receivedAt: now,
+        });
       }
     } else if (order.destination === "project" && order.project) {
       // The vendor has shipped it, but it still needs someone at site to confirm it actually
@@ -74,6 +108,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         quantity: line.quantity,
         rate: line.rate,
         value: line.quantity * line.rate,
+        priceBands: [
+          { rate: line.rate, quantity: line.quantity, value: line.quantity * line.rate, referenceNo: order.orderNo },
+        ],
+        billingType: order.billingType === "non-billable" ? "non-billable" : "billable",
+        complimentary: order.billingType === "non-billable",
+        source: "vendor" as const,
+        vendor: order.vendor,
+        referenceNo: order.orderNo,
         date: now,
         deliveryStatus: "in_transit" as const,
         note: `From order ${order.orderNo}`,
@@ -82,13 +124,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const created = await ProjectSiteLog.insertMany(logs);
       after(() => notifyInTransit(created.map((c) => c._id)));
     }
-
-    order.status = "delivered";
-    order.deliveredAt = now;
-    if (mongoose.isValidObjectId(user.id)) {
-      order.deliveredBy = new mongoose.Types.ObjectId(user.id);
-    }
-    await order.save();
 
     await createAuditLog({
       userId: user.id,

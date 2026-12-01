@@ -50,10 +50,11 @@ export default function UsersPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<User>("/api/users");
 
   useEffect(() => {
@@ -79,6 +80,7 @@ export default function UsersPage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -94,12 +96,16 @@ export default function UsersPage() {
       isActive: u.isActive,
     });
     setEditId(u._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.name || !form.email) return;
-    if (!editId && !form.password) return;
+    setSaveError("");
+    if (!form.name || !form.email) return setSaveError("Name and email are required");
+    if ((!editId || form.password) && form.password.length > 0 && form.password.length < 8)
+      return setSaveError("Password must be at least 8 characters");
+    if (!editId && !form.password) return setSaveError("Password is required");
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -109,9 +115,11 @@ export default function UsersPage() {
       if (editId) {
         // Don't send empty password on edit
         if (!payload.password) delete payload.password;
-        await apiPatch(`/api/users/${editId}`, payload);
-      } else {
-        await apiPost("/api/users", payload);
+      }
+      const res = editId ? await apiPatch(`/api/users/${editId}`, payload) : await apiPost("/api/users", payload);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the user");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -207,6 +215,7 @@ export default function UsersPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No users found. Click 'Add User' to create one."
         onRowClick={openEdit}
         pagination={{ page, pages, total, onPageChange: setPage }}
@@ -218,6 +227,7 @@ export default function UsersPage() {
         title={editId ? "Edit User" : "Add User"}
         maxWidth="max-w-lg"
       >
+        {saveError && <p className="mb-1 text-[13px] text-red-600">{saveError}</p>}
         <div className="space-y-4">
           <FormInput
             label="Name"

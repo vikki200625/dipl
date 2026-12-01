@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { PrimaryOrder, PRIMARY_ORDER_DESTINATIONS } from "@/server/models/primary-order";
+import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { Material } from "@/server/models/material";
 import {
   getAuthenticatedUser,
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
   const { page, limit, skip } = parsePaginationParams(params);
 
-  const filter: Record<string, unknown> = {};
+  const filter: Record<string, unknown> = { isDeleted: { $ne: true } };
   if (params.get("destination")) filter.destination = params.get("destination");
   if (params.get("status")) filter.status = params.get("status");
   if (params.get("project") && mongoose.isValidObjectId(params.get("project"))) filter.project = params.get("project");
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   const sortBy: Record<string, 1 | -1> =
     params.get("sort") === "expectedDate" ? { expectedDate: 1 } : { createdAt: -1 };
 
-  const [rows, total] = await Promise.all([
+  const [rows, total, arrivals] = await Promise.all([
     PrimaryOrder.find(filter)
       .populate("vendor", "vendorName contactPerson phone")
       .populate("project", "projectId name")
@@ -39,9 +40,23 @@ export async function GET(req: NextRequest) {
       .limit(limit)
       .lean(),
     PrimaryOrder.countDocuments(filter),
+    // The day the goods actually reached site, confirmed on the project page.
+    ProjectSiteLog.aggregate<{ _id: string; arrivedAt: Date }>([
+      { $match: { type: "dispatch", deliveryStatus: "delivered", referenceNo: { $nin: [null, ""] } } },
+      { $group: { _id: "$referenceNo", arrivedAt: { $min: "$deliveredAt" } } },
+    ]),
   ]);
 
-  return paginatedResponse(rows, total, page, limit);
+  const arrivalByOrder = new Map(arrivals.map((a) => [a._id, a.arrivedAt]));
+  return paginatedResponse(
+    rows.map((o: Record<string, unknown>) => ({
+      ...o,
+      siteArrivedAt: arrivalByOrder.get(String(o.orderNo)) ?? null,
+    })),
+    total,
+    page,
+    limit
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -54,12 +69,17 @@ export async function POST(req: NextRequest) {
 
   if (!mongoose.isValidObjectId(body.vendor)) return errorResponse("Choose a vendor", "VALIDATION_ERROR", 400);
   if (!body.expectedDate) return errorResponse("Expected delivery date is required", "VALIDATION_ERROR", 400);
+  const expectedDate = new Date(body.expectedDate);
+  if (Number.isNaN(expectedDate.getTime())) return errorResponse("Invalid expected delivery date", "VALIDATION_ERROR", 400);
 
   const destination = body.destination;
   if (!(PRIMARY_ORDER_DESTINATIONS as readonly string[]).includes(destination))
     return errorResponse("Choose a destination", "VALIDATION_ERROR", 400);
   if (destination === "project" && !mongoose.isValidObjectId(body.project))
     return errorResponse("Choose a project for direct-to-site delivery", "VALIDATION_ERROR", 400);
+  const billingType = body.billingType === "non-billable" ? "non-billable" : "billable";
+  if (body.billingType !== undefined && body.billingType !== "billable" && body.billingType !== "non-billable")
+    return errorResponse("Invalid billing type", "VALIDATION_ERROR", 400);
 
   const rawLines = Array.isArray(body.lines) ? body.lines : [];
   if (rawLines.length === 0) return errorResponse("Add at least one material", "VALIDATION_ERROR", 400);
@@ -86,8 +106,13 @@ export async function POST(req: NextRequest) {
     };
   });
 
-  if (lines.some((l: { quantity: number; rate: number; productId: string }) => !l.productId || !(l.quantity > 0) || !(l.rate >= 0)))
-    return errorResponse("Every line needs a material, a quantity above zero and a rate", "VALIDATION_ERROR", 400);
+  if (
+    lines.some(
+      (l: { quantity: number; rate: number; productId: string }) =>
+        !l.productId || !Number.isFinite(l.quantity) || !(l.quantity > 0) || !Number.isFinite(l.rate) || !(l.rate >= 0)
+    )
+  )
+    return errorResponse("Every line needs a material, a finite quantity above zero and a finite rate", "VALIDATION_ERROR", 400);
 
   const totalAmount = lines.reduce((s: number, l: { amount: number }) => s + l.amount, 0);
 
@@ -105,12 +130,16 @@ export async function POST(req: NextRequest) {
       vendor: body.vendor,
       lines,
       totalAmount,
-      freight: Math.max(0, Number(body.freight) || 0),
-      gstPercent: Math.min(28, Math.max(0, body.gstPercent === "" || body.gstPercent == null ? 18 : Number(body.gstPercent) || 0)),
+      freight: Math.max(0, Number.isFinite(Number(body.freight)) ? Number(body.freight) : 0),
+      gstPercent: Math.min(
+        28,
+        Math.max(0, body.gstPercent === "" || body.gstPercent == null || !Number.isFinite(Number(body.gstPercent)) ? 18 : Number(body.gstPercent))
+      ),
       paymentTerms: typeof body.paymentTerms === "string" ? body.paymentTerms.trim() || undefined : undefined,
-      expectedDate: new Date(body.expectedDate),
+      expectedDate,
       destination,
       project: isDirectToProject ? body.project : undefined,
+      billingType,
       notes: body.notes,
       status: "placed",
       createdBy: user.id,

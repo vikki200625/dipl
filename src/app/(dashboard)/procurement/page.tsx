@@ -315,9 +315,10 @@ function ProcurementPageInner() {
   const [raisePoInitial] = useState(() => parseRaisePoParam(searchParams.get("raisePo")));
   const [creating, setCreating] = useState(() => !!raisePoInitial);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [shortageError, setShortageError] = useState("");
 
   const extra = useMemo(() => ({ status }), [status]);
-  const { data, loading, page, pages, total, setPage, refetch } = useFetch<PoRow>("/api/purchase-orders", extra);
+  const { data, loading, error, page, pages, total, setPage, refetch } = useFetch<PoRow>("/api/purchase-orders", extra);
 
   const loadSide = useCallback(() => {
     apiFetch("/api/procurement/summary").then((j) => j.success && setSummary(j.data));
@@ -452,6 +453,7 @@ function ProcurementPageInner() {
           columns={columns}
           data={data}
           loading={loading}
+        error={error}
           emptyMessage="No purchase orders here."
           pagination={{ page, pages, total, onPageChange: setPage }}
         />
@@ -463,6 +465,7 @@ function ProcurementPageInner() {
             title="Material shortage"
             description={`${shortages.length} item${shortages.length === 1 ? "" : "s"} project requirements asked for beyond what inventory could dispatch.`}
           />
+          {shortageError && <p className="mb-2 text-[13px] text-red-600">{shortageError}</p>}
           <div className="card overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -510,7 +513,12 @@ function ProcurementPageInner() {
                               type="button"
                               className="link ml-3 text-[12.5px]"
                               onClick={async () => {
-                                await apiPatch(`/api/material-shortages/${s._id}`, { status: "ordered" });
+                                setShortageError("");
+                                const res = await apiPatch(`/api/material-shortages/${s._id}`, { status: "ordered" });
+                                if (res.success === false) {
+                                  setShortageError(res.error?.message ?? "Could not mark this shortage ordered");
+                                  return;
+                                }
                                 loadSide();
                               }}
                             >

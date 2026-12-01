@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { MapPin, Plus, Search, Filter } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
 
 interface Site {
   _id: string;
@@ -58,7 +58,6 @@ const buildingTypeOptions = [
 ];
 
 const emptyForm = {
-  siteId: "",
   name: "",
   address: "",
   city: "",
@@ -82,8 +81,16 @@ export default function SitesPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [projects, setProjects] = useState<{ _id: string; name: string; projectId: string }[]>([]);
+  const [customers, setCustomers] = useState<{ _id: string; companyName: string }[]>([]);
+
+  useEffect(() => {
+    apiFetch("/api/projects?limit=500&sort=name").then((j) => j.success && setProjects(j.data));
+    apiFetch("/api/customers?limit=500&sort=companyName").then((j) => j.success && setCustomers(j.data));
+  }, []);
 
   const extraParams: Record<string, string> = useMemo(() => {
     const params: Record<string, string> = {};
@@ -91,7 +98,7 @@ export default function SitesPage() {
     return params;
   }, [statusFilter]);
 
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Site>("/api/sites", extraParams);
 
   const set = (field: string, value: string) =>
@@ -100,12 +107,14 @@ export default function SitesPage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
   function openEdit(s: Site) {
+    // These fields come back populated (an object), not the bare ObjectId string the form needs.
+    const idOf = (v: unknown) => (v && typeof v === "object" ? (v as { _id: string })._id : (v as string) || "");
     setForm({
-      siteId: s.siteId || "",
       name: s.name,
       address: s.address || "",
       city: s.city || "",
@@ -118,17 +127,21 @@ export default function SitesPage() {
       numberOfFloors: s.numberOfFloors != null ? String(s.numberOfFloors) : "",
       constructionStatus: s.constructionStatus || "",
       notes: s.notes || "",
-      project: s.project || "",
-      customer: s.customer || "",
-      siteEngineer: s.siteEngineer || "",
-      supervisor: s.supervisor || "",
+      project: idOf(s.project),
+      customer: idOf(s.customer),
+      siteEngineer: idOf(s.siteEngineer),
+      supervisor: idOf(s.supervisor),
     });
     setEditId(s._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.name) return;
+    setSaveError("");
+    if (!form.name) return setSaveError("Name is required");
+    if (!form.project) return setSaveError("Choose a project");
+    if (!form.customer) return setSaveError("Choose a customer");
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -137,10 +150,12 @@ export default function SitesPage() {
           ? Number(form.numberOfFloors)
           : undefined,
       };
-      if (editId) {
-        await apiPatch(`/api/sites/${editId}`, payload);
-      } else {
-        await apiPost("/api/sites", payload);
+      const res = editId
+        ? await apiPatch(`/api/sites/${editId}`, payload)
+        : await apiPost("/api/sites", payload);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the site");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -236,6 +251,7 @@ export default function SitesPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No sites found. Click 'Add Site' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
@@ -246,12 +262,8 @@ export default function SitesPage() {
         title={editId ? "Edit Site" : "Add Site"}
         maxWidth="max-w-3xl"
       >
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-2 gap-4">
-          <FormInput
-            label="Site ID"
-            value={form.siteId}
-            onChange={(e) => set("siteId", e.target.value)}
-          />
           <FormInput
             label="Name"
             required
@@ -323,18 +335,32 @@ export default function SitesPage() {
             value={form.constructionStatus}
             onChange={(e) => set("constructionStatus", e.target.value)}
           />
-          <FormInput
-            label="Project (ID)"
-            placeholder="ObjectId reference"
+          <FormSelect
+            label="Project"
+            required
             value={form.project}
             onChange={(e) => set("project", e.target.value)}
-          />
-          <FormInput
-            label="Customer (ID)"
-            placeholder="ObjectId reference"
+          >
+            <option value="">Select project</option>
+            {projects.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.projectId} — {p.name}
+              </option>
+            ))}
+          </FormSelect>
+          <FormSelect
+            label="Customer"
+            required
             value={form.customer}
             onChange={(e) => set("customer", e.target.value)}
-          />
+          >
+            <option value="">Select customer</option>
+            {customers.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.companyName}
+              </option>
+            ))}
+          </FormSelect>
           <FormInput
             label="Site Engineer (ID)"
             placeholder="ObjectId reference"

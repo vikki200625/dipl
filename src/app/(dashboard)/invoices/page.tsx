@@ -264,7 +264,7 @@ export default function InvoiceCapturePage() {
   const [summary, setSummary] = useState<{ purchased: number; purchasedGross: number; postedInvoices: number; draftInvoices: number; vendors: unknown[] } | null>(null);
 
   const extra = useMemo(() => ({ status }), [status]);
-  const { data, loading, page, pages, total, setPage, refetch } = useFetch<Invoice>("/api/invoices", extra);
+  const { data, loading, error, page, pages, total, setPage, refetch } = useFetch<Invoice>("/api/invoices", extra);
 
   const loadSummary = useCallback(() => {
     apiFetch("/api/procurement/summary").then((j) => j.success && setSummary(j.data));
@@ -369,7 +369,8 @@ export default function InvoiceCapturePage() {
             </div>
           }
         />
-        <DataTable columns={columns} data={data} loading={loading} emptyMessage="No bills here." pagination={{ page, pages, total, onPageChange: setPage }} />
+        <DataTable columns={columns} data={data} loading={loading}
+        error={error} emptyMessage="No bills here." pagination={{ page, pages, total, onPageChange: setPage }} />
       </section>
 
       <CaptureModal

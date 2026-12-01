@@ -13,8 +13,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!user.permissions.includes("purchase_order.create")) return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
+  if (user.role === "PROJECT_MANAGER") {
+    const shortage = await MaterialShortage.findById(id).select("project").lean<{ project: unknown }>();
+    if (!shortage || !(user.assignedProjects || []).some((p) => String(p) === String(shortage.project)))
+      return errorResponse("Not found", "NOT_FOUND", 404);
+  }
+
   const { status } = await req.json();
-  if (status !== "open" && status !== "ordered") return errorResponse("Invalid status", "VALIDATION_ERROR", 400);
+  if (status !== "open" && status !== "ordered" && status !== "fulfilled")
+    return errorResponse("Invalid status", "VALIDATION_ERROR", 400);
 
   const row = await MaterialShortage.findByIdAndUpdate(id, { $set: { status } }, { new: true }).lean();
   if (!row) return errorResponse("Shortage not found", "NOT_FOUND", 404);

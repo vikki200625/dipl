@@ -169,6 +169,7 @@ function NewPrimaryOrderForm() {
   );
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState(() => searchParams.get("project") ?? "");
+  const [billingType, setBillingType] = useState<"billable" | "non-billable">("billable");
   const [notes, setNotes] = useState("");
   const [freight, setFreight] = useState("");
   const [gstPercent, setGstPercent] = useState("18");
@@ -349,6 +350,7 @@ function NewPrimaryOrderForm() {
       expectedDate,
       destination,
       project: destination === "project" ? projectId : undefined,
+      billingType: destination === "project" ? billingType : "billable",
       notes,
       freight,
       gstPercent,
@@ -776,21 +778,37 @@ function NewPrimaryOrderForm() {
         </div>
 
         {destination === "project" && (
-          <FormSelect
-            label="Project"
-            required
-            value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
-            error={touched && !projectId ? "Choose a project" : undefined}
-            className="max-w-md"
-          >
-            <option value="">Select project</option>
-            {projects.map((p) => (
-              <option key={p._id} value={p._id}>
-                {p.name}
-              </option>
-            ))}
-          </FormSelect>
+          <>
+            <FormSelect
+              label="Project"
+              required
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              error={touched && !projectId ? "Choose a project" : undefined}
+              className="max-w-md"
+            >
+              <option value="">Select project</option>
+              {projects.map((p) => (
+                <option key={p._id} value={p._id}>
+                  {p.name}
+                </option>
+              ))}
+            </FormSelect>
+            <FormSelect
+              label="Billing"
+              value={billingType}
+              onChange={(e) => setBillingType(e.target.value as "billable" | "non-billable")}
+              className="max-w-md"
+            >
+              <option value="billable">Billable — customer is charged</option>
+              <option value="non-billable">Non-billable — DIPL pays, not charged to customer</option>
+            </FormSelect>
+            {billingType === "non-billable" && (
+              <p className="-mt-2 text-[12px] text-ink-500">
+                DIPL bears this cost. These lines stay independent of the BOQ and are never billed to the customer.
+              </p>
+            )}
+          </>
         )}
 
         <div className="grid gap-4 sm:grid-cols-3">

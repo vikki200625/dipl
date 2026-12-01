@@ -13,6 +13,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!user.permissions.includes("project.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
+  // Project Managers may only export the projects assigned to them.
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
+    return errorResponse("Not found", "NOT_FOUND", 404);
+
   const data = await getProjectOverviewData(id, { fullHistory: true });
   if (!data) return errorResponse("Not found", "NOT_FOUND", 404);
 

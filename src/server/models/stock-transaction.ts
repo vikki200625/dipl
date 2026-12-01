@@ -8,6 +8,10 @@ export interface IStockTransaction extends Document {
   quantity: number;
   previousQuantity: number;
   newQuantity: number;
+  /** Per-unit price snapshotted when the movement was posted. Old rows leave this unset. */
+  rate?: number;
+  /** quantity × rate, frozen at posting time so later price edits don't rewrite history. */
+  value?: number;
   project?: mongoose.Types.ObjectId;
   site?: mongoose.Types.ObjectId;
   referenceType?: string;
@@ -32,6 +36,8 @@ const StockTransactionSchema = new Schema<IStockTransaction>(
     quantity: { type: Number, required: true },
     previousQuantity: { type: Number, required: true },
     newQuantity: { type: Number, required: true },
+    rate: { type: Number },
+    value: { type: Number },
     project: { type: Schema.Types.ObjectId, ref: "Project" },
     site: { type: Schema.Types.ObjectId, ref: "Site" },
     referenceType: { type: String },

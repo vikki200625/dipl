@@ -7,9 +7,23 @@ import {
   successResponse,
   paginatedResponse,
   parsePaginationParams,
+  escapeRegex,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import bcrypt from "bcryptjs";
+
+/** Fields a caller may set when creating a user. Everything else (isDeleted, createdBy, etc.) is system-managed. */
+const CREATABLE_FIELDS = [
+  "name",
+  "username",
+  "email",
+  "password",
+  "role",
+  "phone",
+  "department",
+  "assignedProjects",
+  "isActive",
+] as const;
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -23,9 +37,10 @@ export async function GET(req: NextRequest) {
 
   const filter: Record<string, unknown> = { isDeleted: { $ne: true } };
   if (search) {
+    const escaped = escapeRegex(search);
     filter.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { email: { $regex: search, $options: "i" } },
+      { name: { $regex: escaped, $options: "i" } },
+      { email: { $regex: escaped, $options: "i" } },
     ];
   }
 
@@ -45,12 +60,22 @@ export async function POST(req: NextRequest) {
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   try {
-    const body = await req.json();
-    const hashedPassword = await bcrypt.hash(body.password || "password123", 12);
+    const rawBody = await req.json();
+
+    if (!rawBody.password || String(rawBody.password).length < 8) {
+      return errorResponse("Password is required and must be at least 8 characters", "WEAK_PASSWORD", 400);
+    }
+
+    const body: Record<string, unknown> = {};
+    for (const field of CREATABLE_FIELDS) {
+      if (rawBody[field] !== undefined) body[field] = rawBody[field];
+    }
+    const hashedPassword = await bcrypt.hash(body.password as string, 12);
 
     const newUser = await User.create({
       ...body,
       password: hashedPassword,
+      isDeleted: false,
       createdBy: authUser.id,
     });
 

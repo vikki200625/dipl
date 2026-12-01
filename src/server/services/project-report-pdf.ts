@@ -312,8 +312,8 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
   if (free.length > 0) {
     sectionTitle(
       doc,
-      "Material position — non-billable (free of charge)",
-      "Supplied at no cost. No rate or value is booked — quantities are shown for physical reconciliation only.",
+      "Material position — non-billable (DIPL cost)",
+      "DIPL pays for these materials but never charges the customer. Quantities are shown here; the cost breakdown is on the project's Material position screen.",
       17 * 4
     );
     const freeCols: Col[] = [

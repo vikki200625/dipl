@@ -42,8 +42,9 @@ export default function CustomersPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Customer>("/api/customers");
 
   const set = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
@@ -51,6 +52,7 @@ export default function CustomersPage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -68,17 +70,19 @@ export default function CustomersPage() {
       notes: c.notes || "",
     });
     setEditId(c._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.companyName || !form.contactPerson || !form.phone) return;
+    setSaveError("");
+    if (!form.companyName || !form.contactPerson || !form.phone) return setSaveError("Fill in the required fields");
     setSaving(true);
     try {
-      if (editId) {
-        await apiPatch(`/api/customers/${editId}`, form);
-      } else {
-        await apiPost("/api/customers", form);
+      const res = editId ? await apiPatch(`/api/customers/${editId}`, form) : await apiPost("/api/customers", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the customer");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -144,6 +148,7 @@ export default function CustomersPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No customers found. Click 'Add Customer' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
@@ -154,6 +159,7 @@ export default function CustomersPage() {
         title={editId ? "Edit Customer" : "Add Customer"}
         maxWidth="max-w-2xl"
       >
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-2 gap-4">
           <FormInput label="Company Name" required value={form.companyName} onChange={(e) => set("companyName", e.target.value)} />
           <FormInput label="Contact Person" required value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} />

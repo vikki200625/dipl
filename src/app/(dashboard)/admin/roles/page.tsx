@@ -30,11 +30,12 @@ const PERMISSION_GROUPS = ALL_PERMISSIONS.reduce<Record<string, Permission[]>>((
 
 export default function RolesPage() {
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Role>("/api/roles");
   const [editRole, setEditRole] = useState<Role | null>(null);
   const [form, setForm] = useState({ name: "", description: "", permissions: [] as string[] });
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   function handleSearch() {
     setSearch(searchInput);
@@ -43,6 +44,7 @@ export default function RolesPage() {
 
   function openEdit(role: Role) {
     setEditRole(role);
+    setSaveError("");
     setForm({
       name: role.name,
       description: role.description || "",
@@ -70,10 +72,15 @@ export default function RolesPage() {
   }
 
   async function handleSave() {
-    if (!editRole || !form.name) return;
+    setSaveError("");
+    if (!editRole || !form.name) return setSaveError("Name is required");
     setSaving(true);
     try {
-      await apiPatch(`/api/roles/${editRole._id}`, form);
+      const res = await apiPatch(`/api/roles/${editRole._id}`, form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the role");
+        return;
+      }
       setEditRole(null);
       refetch();
     } finally {
@@ -142,6 +149,7 @@ export default function RolesPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No roles found."
         onRowClick={openEdit}
         pagination={{ page, pages, total, onPageChange: setPage }}
@@ -153,6 +161,7 @@ export default function RolesPage() {
         title={`Edit role · ${editRole?.code ?? ""}`}
         maxWidth="max-w-2xl"
       >
+        {saveError && <p className="text-[13px] text-red-600">{saveError}</p>}
         <div className="space-y-4">
           <FormInput
             label="Name"

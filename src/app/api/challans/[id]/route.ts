@@ -19,6 +19,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 
   const detail = await getChallanDetail(id);
   if (!detail) return errorResponse("Challan not found", "NOT_FOUND", 404);
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === String(detail.project?._id)))
+    return errorResponse("Challan not found", "NOT_FOUND", 404);
 
   return successResponse(detail);
 }
@@ -32,6 +34,12 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (!user.permissions.includes("inventory.issue")) return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
+  if (user.role === "PROJECT_MANAGER") {
+    const existing = await Challan.findById(id).select("project").lean<{ project: unknown }>();
+    if (!existing || !(user.assignedProjects || []).some((p) => String(p) === String(existing.project)))
+      return errorResponse("Challan not found", "NOT_FOUND", 404);
+  }
+
   const body = await req.json();
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : undefined);
   const set: Record<string, unknown> = {};
@@ -40,9 +48,14 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const v = text(body[f]);
     if (v !== undefined) set[f] = v;
   }
+  if (body.deliveryCost !== undefined && body.deliveryCost !== "") {
+    const cost = Number(body.deliveryCost);
+    if (!Number.isFinite(cost) || !(cost >= 0)) return errorResponse("Delivery cost must be a finite, non-negative number", "VALIDATION_ERROR", 400);
+    set.deliveryCost = cost;
+  }
   if (body.gstPercent !== undefined && body.gstPercent !== "") {
     const g = Number(body.gstPercent);
-    if (!(g >= 0 && g <= 28)) return errorResponse("GST must be between 0 and 28", "VALIDATION_ERROR", 400);
+    if (!Number.isFinite(g) || !(g >= 0 && g <= 28)) return errorResponse("GST must be a finite number between 0 and 28", "VALIDATION_ERROR", 400);
     set.gstPercent = g;
   }
 

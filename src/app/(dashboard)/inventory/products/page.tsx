@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { clsx } from "clsx";
 import { Plus, Search } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
@@ -32,6 +31,7 @@ interface Material {
   /* enriched from inventory_logs */
   stockId: string | null;
   quantity: number;
+  available: number;
   purchasePrice: number;
   totalValue: number;
   addedAt: string | null;
@@ -83,6 +83,7 @@ export default function MaterialCataloguePage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [openStock, setOpenStock] = useState<string | null>(null);
+  const [categories, setCategories] = useState<string[]>([]);
 
   const extra = useMemo(() => {
     const p: Record<string, string> = { sort: "productId", limit: "50" };
@@ -90,7 +91,7 @@ export default function MaterialCataloguePage() {
     return p;
   }, [sheet]);
 
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Material>("/api/materials", extra);
 
   const loadSummary = useCallback(() => {
@@ -100,6 +101,12 @@ export default function MaterialCataloguePage() {
   }, []);
 
   useEffect(() => { loadSummary(); }, [loadSummary]);
+
+  useEffect(() => {
+    apiFetch("/api/categories?limit=200&sort=name").then((j) => {
+      if (j.success) setCategories(j.data.map((c: { name: string }) => c.name));
+    });
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 250);
@@ -169,11 +176,11 @@ export default function MaterialCataloguePage() {
       render: (r) => <Chip tone="slate">{r.category}</Chip>,
     },
     {
-      key: "quantity",
+      key: "available",
       label: "Qty",
       className: "text-right",
       render: (r) => (
-        <span className="tnum font-medium">{r.quantity > 0 ? qty(r.quantity, r.unit) : <span className="text-ink-400">—</span>}</span>
+        <span className="tnum font-medium">{r.available > 0 ? qty(r.available, r.unit) : <span className="text-ink-400">—</span>}</span>
       ),
     },
     {
@@ -189,13 +196,15 @@ export default function MaterialCataloguePage() {
       label: "Value",
       className: "text-right",
       render: (r) => {
-        const val = r.purchasePrice * r.quantity;
+        // Current stock valued at the weighted-average purchase price — not the lifetime
+        // received quantity, which would overstate the value of anything already dispatched.
+        const val = r.purchasePrice * r.available;
         return (
           <div className="text-right">
             <span className="tnum font-medium">{val > 0 ? inr(val) : <span className="text-ink-400">—</span>}</span>
             {val > 0 && (
               <div className="text-[10.5px] text-ink-400 tnum">
-                {inr(r.purchasePrice)} × {r.quantity}
+                {inr(r.purchasePrice)} × {r.available}
               </div>
             )}
           </div>
@@ -228,10 +237,17 @@ export default function MaterialCataloguePage() {
       />
 
       {/* KPI row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard title="SKUs in catalogue" value={summary?.total ?? "—"} />
-        <KpiCard title="Sheets imported" value={summary?.sheets.length ?? "—"} />
-        <KpiCard title="Categories" value={summary?.categories.length ?? "—"} />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <KpiCard
+          title="SKUs in catalogue"
+          value={summary?.total ?? "—"}
+          subtitle={summary ? `across ${summary.sheets.length} sheets` : undefined}
+        />
+        <KpiCard
+          title="Categories"
+          value={summary?.categories.length ?? "—"}
+          subtitle="product groupings"
+        />
         <KpiCard
           title="Total stock value"
           value={summary ? inrShort(summary.stockValue) : "—"}
@@ -239,9 +255,9 @@ export default function MaterialCataloguePage() {
         />
       </div>
 
-      {/* Search + sheet tabs */}
-      <div className="flex flex-col gap-3">
-        <div className="relative w-full lg:w-80">
+      {/* Search + sheet filter — one compact row */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative w-full sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
           <input
             type="text"
@@ -251,35 +267,19 @@ export default function MaterialCataloguePage() {
             className="field !pl-8"
           />
         </div>
-        <div className="flex flex-wrap gap-1">
-          <button
-            type="button"
-            onClick={() => { setSheet(""); setPage(1); }}
-            className={clsx(
-              "px-2.5 py-1.5 text-[12px] font-medium border transition-colors",
-              !sheet
-                ? "bg-ink-900 text-paper-50 border-ink-900"
-                : "border-paper-300 bg-paper-50 text-ink-600 hover:text-ink-900"
-            )}
-          >
-            All
-          </button>
+        <select
+          aria-label="Filter by sheet"
+          value={sheet}
+          onChange={(e) => { setSheet(e.target.value); setPage(1); }}
+          className="field w-full sm:w-56"
+        >
+          <option value="">All sheets</option>
           {sheets.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => { setSheet(s); setPage(1); }}
-              className={clsx(
-                "px-2.5 py-1.5 text-[12px] font-medium border transition-colors",
-                sheet === s
-                  ? "bg-ink-900 text-paper-50 border-ink-900"
-                  : "border-paper-300 bg-paper-50 text-ink-600 hover:text-ink-900"
-              )}
-            >
+            <option key={s} value={s}>
               {TAB_LABELS[s] ?? s}
-            </button>
+            </option>
           ))}
-        </div>
+        </select>
       </div>
 
       {/* Table */}
@@ -287,6 +287,7 @@ export default function MaterialCataloguePage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         onRowClick={(r) => r.stockId && setOpenStock(r.stockId)}
         emptyMessage="No materials match."
         pagination={{ page, pages, total, onPageChange: setPage }}
@@ -304,7 +305,7 @@ export default function MaterialCataloguePage() {
           <FormInput label="Description" required value={form.name} onChange={(e) => set("name", e.target.value)} className="col-span-2" />
           <FormSelect label="Category" required value={form.category} onChange={(e) => set("category", e.target.value)}>
             <option value="">Select category</option>
-            {(summary?.categories ?? []).map((c) => (
+            {[...new Set([...(summary?.categories ?? []), ...categories])].map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </FormSelect>

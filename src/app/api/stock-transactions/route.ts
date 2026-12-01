@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
-import { StockTransaction } from "@/server/models/stock-transaction";
+import { runLedgerPage, type LedgerFilters } from "@/server/services/ledger";
 import {
   getAuthenticatedUser,
   errorResponse,
@@ -34,27 +34,23 @@ export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
   const { page, limit, skip } = parsePaginationParams(params);
 
-  const filter: Record<string, unknown> = {};
-  for (const k of ["product", "warehouse", "project"]) {
+  const filters: LedgerFilters = {
+    item: params.get("item") || undefined,
+  };
+  for (const k of ["product", "warehouse", "project"] as const) {
     const v = params.get(k);
-    if (v && mongoose.isValidObjectId(v)) filter[k] = v;
+    if (v && mongoose.isValidObjectId(v)) filters[k] = v;
   }
-  if (params.get("type") && TYPE_PERMISSION[params.get("type")!]) filter.type = params.get("type");
+  const type = params.get("type");
+  if (type && TYPE_PERMISSION[type]) filters.type = type;
 
-  const [data, total] = await Promise.all([
-    StockTransaction.find(filter)
-      .populate("product")
-      .populate("warehouse")
-      .populate("project", "projectId name")
-      .populate("createdBy", "name email")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-    StockTransaction.countDocuments(filter),
-  ]);
-
-  return paginatedResponse(data, total, page, limit);
+  const [result] = await runLedgerPage(filters, skip, limit);
+  return paginatedResponse(
+    result?.data ?? [],
+    result?.total[0]?.count ?? 0,
+    page,
+    limit
+  );
 }
 
 export async function POST(req: NextRequest) {

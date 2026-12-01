@@ -49,7 +49,7 @@ export interface IBundleInstance extends Document {
   warehouse: mongoose.Types.ObjectId;
   project: mongoose.Types.ObjectId;
   site?: mongoose.Types.ObjectId;
-  status: "at_site" | "closed";
+  status: "dispatching" | "at_site" | "closed" | "failed";
   components: IBundleComponent[];
   dispatchedAt: Date;
   closedAt?: Date;
@@ -66,7 +66,7 @@ const BundleInstanceSchema = new Schema<IBundleInstance>(
     warehouse: { type: Schema.Types.ObjectId, ref: "Warehouse", required: true },
     project: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     site: { type: Schema.Types.ObjectId, ref: "Site" },
-    status: { type: String, enum: ["at_site", "closed"], default: "at_site" },
+    status: { type: String, enum: ["dispatching", "at_site", "closed", "failed"], default: "at_site" },
     components: [
       {
         _id: false,

@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Tags, Plus, Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { FormInput, FormTextarea } from "@/components/ui/form-field";
 import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission, useUserRole } from "@/hooks/use-permission";
 
 interface Category {
   _id: string;
@@ -24,12 +25,15 @@ const emptyForm = {
 };
 
 export default function CategoriesPage() {
+  const role = useUserRole();
+  const canManage = usePermission("product.create") && (role === "ADMIN" || role === "TEAM");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Category>("/api/categories");
 
   const set = (field: string, value: string) =>
@@ -38,6 +42,7 @@ export default function CategoriesPage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -48,17 +53,19 @@ export default function CategoriesPage() {
       parent: c.parent || "",
     });
     setEditId(c._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.name) return;
+    setSaveError("");
+    if (!form.name) return setSaveError("Name is required");
     setSaving(true);
     try {
-      if (editId) {
-        await apiPatch(`/api/categories/${editId}`, form);
-      } else {
-        await apiPost("/api/categories", form);
+      const res = editId ? await apiPatch(`/api/categories/${editId}`, form) : await apiPost("/api/categories", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the category");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -78,11 +85,12 @@ export default function CategoriesPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
-        <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
-          Edit
-        </Button>
-      ),
+      render: (row) =>
+        canManage ? (
+          <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>Edit</Button>
+        ) : (
+          <span className="text-ink-400">—</span>
+        ),
     },
   ];
 
@@ -93,9 +101,11 @@ export default function CategoriesPage() {
         title="Categories"
         description="How the SKU master is grouped."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add Category
-          </Button>
+          canManage ? (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Category
+            </Button>
+          ) : undefined
         }
       />
 
@@ -120,6 +130,7 @@ export default function CategoriesPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         emptyMessage="No categories found. Click 'Add Category' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
@@ -129,6 +140,7 @@ export default function CategoriesPage() {
         onClose={() => setModalOpen(false)}
         title={editId ? "Edit Category" : "Add Category"}
       >
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-1 gap-4">
           <FormInput label="Name" required value={form.name} onChange={(e) => set("name", e.target.value)} />
           <FormInput label="Parent Category" value={form.parent} onChange={(e) => set("parent", e.target.value)} placeholder="Parent category name" />

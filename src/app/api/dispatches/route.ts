@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { InventoryLog } from "@/server/models/inventory-log";
-import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams, escapeRegex } from "@/lib/api-utils";
 
 /**
  * Every dispatch (material sent out of inventory to a project site),
@@ -20,8 +20,16 @@ export async function GET(req: NextRequest) {
   const filter: Record<string, unknown> = { type: "dispatch" };
   if (params.get("project")) filter.project = params.get("project");
 
+  // Project Managers only see dispatches for the projects assigned to them.
+  if (user.role === "PROJECT_MANAGER") {
+    const assigned = (user.assignedProjects || []).map(String);
+    filter.project = filter.project
+      ? (assigned.includes(String(filter.project)) ? filter.project : { $in: [] })
+      : { $in: assigned };
+  }
+
   if (search) {
-    const re = { $regex: search, $options: "i" };
+    const re = { $regex: escapeRegex(search), $options: "i" };
     filter.$or = [{ productId: re }];
   }
 

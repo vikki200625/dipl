@@ -11,7 +11,11 @@ export async function GET(req: NextRequest) {
   if (!user.permissions.includes("purchase_order.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   const status = req.nextUrl.searchParams.get("status") ?? "open";
-  const rows = await MaterialShortage.find(status === "all" ? {} : { status })
+  const filter: Record<string, unknown> = status === "all" ? {} : { status };
+  // Project Managers only see shortages for the projects assigned to them.
+  if (user.role === "PROJECT_MANAGER") filter.project = { $in: user.assignedProjects || [] };
+
+  const rows = await MaterialShortage.find(filter)
     .populate("project", "projectId name")
     .sort({ createdAt: -1 })
     .limit(200)

@@ -22,6 +22,11 @@ export interface IProject extends Document {
   progress: number;
   notes?: string;
   isDeleted: boolean;
+  /** Soft-delete trail — restored from Deleted items for 30 days. */
+  deletedAt?: Date;
+  deletedBy?: mongoose.Types.ObjectId;
+  deletedByName?: string;
+  deleteApprovedBy?: string;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -50,13 +55,17 @@ const ProjectSchema = new Schema<IProject>(
       enum: ["low", "medium", "high", "critical"],
       default: "medium",
     },
-    budget: { type: Number },
+    budget: { type: Number, validate: { validator: (v: number) => v == null || Number.isFinite(v), message: "Budget must be a finite number" } },
     location: { type: String, trim: true },
     latitude: { type: Number, min: -90, max: 90 },
     longitude: { type: Number, min: -180, max: 180 },
     progress: { type: Number, default: 0, min: 0, max: 100 },
     notes: { type: String },
     isDeleted: { type: Boolean, default: false },
+    deletedAt: { type: Date },
+    deletedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    deletedByName: { type: String },
+    deleteApprovedBy: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }

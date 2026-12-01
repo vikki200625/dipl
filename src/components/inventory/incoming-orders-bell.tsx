@@ -31,6 +31,7 @@ interface IncomingOrder {
   status: string;
   destination: "inventory" | "project";
   project?: { _id: string; projectId: string; name: string };
+  billingType?: "billable" | "non-billable";
 }
 
 /** How close an order is to its expected delivery date. */
@@ -153,6 +154,7 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
                         </div>
                         <div className="text-[11px] text-ink-500 truncate">
                           → {o.destination === "project" ? o.project?.name ?? "Project" : "Inventory"}
+                          {o.billingType === "non-billable" && <span className="ml-1.5 text-pos">· DIPL cost</span>}
                         </div>
                       </div>
                       <span

@@ -12,6 +12,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (!user.permissions.includes("project.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
+  // Project Managers may only export the projects assigned to them.
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
+    return errorResponse("Not found", "NOT_FOUND", 404);
+
   const summary = await getGrnSummary(id);
   if (!summary) return errorResponse("Not found", "NOT_FOUND", 404);
   const grn = await buildGrnExcel(summary);

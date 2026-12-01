@@ -1,0 +1,240 @@
+import mongoose, { type PipelineStage } from "mongoose";
+import { StockTransaction } from "@/server/models/stock-transaction";
+import { ProjectSiteLog } from "@/server/models/project-site-log";
+
+/**
+ * The Stock ledger used to be only the old Product-based StockTransaction
+ * collection. Both flows now share one pipeline: old ledger rows and the
+ * project-site movements (dispatch / consumed / returned) are normalised into
+ * the same shape so the table, the type counts and the item dropdown can never
+ * disagree.
+ */
+export interface LedgerFilters {
+  type?: string;
+  project?: string;
+  warehouse?: string;
+  item?: string;
+  product?: string;
+}
+
+export interface LedgerRow {
+  _id: mongoose.Types.ObjectId;
+  source: "ledger" | "site";
+  type: string;
+  billingType?: "billable" | "non-billable";
+  issueSource?: "vendor" | "inventory";
+  quantity: number;
+  previousQuantity?: number;
+  newQuantity?: number;
+  createdAt: Date;
+  notes?: string;
+  inTransit?: boolean;
+  sku?: string;
+  itemName?: string;
+  unit?: string;
+  rate: number;
+  value: number;
+  warehouse?: { name?: string } | null;
+  project?: { projectId?: string; name?: string } | null;
+  createdBy?: { name?: string } | null;
+}
+
+const objectId = (v?: string) =>
+  v && mongoose.isValidObjectId(v) ? new mongoose.Types.ObjectId(v) : undefined;
+
+function filterMatch(filters: LedgerFilters): Record<string, unknown> {
+  const match: Record<string, unknown> = {};
+  if (filters.type) match.type = filters.type;
+  const project = objectId(filters.project);
+  if (project) match.project = project;
+  const warehouse = objectId(filters.warehouse);
+  if (warehouse) match.warehouse = warehouse;
+  // Items are identified by SKU / productId string, because the same physical
+  // item can exist in both catalogues with different ObjectIds.
+  if (filters.item) match.sku = filters.item;
+  const product = objectId(filters.product);
+  if (product) match.$or = [{ product }, { material: product }];
+  return match;
+}
+
+/** Union + catalogue lookups + unified item key, shared by every ledger query. */
+export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
+  const match = filterMatch(filters);
+  return [
+    {
+      $project: {
+        _id: 1,
+        source: { $literal: "ledger" },
+        type: 1,
+        quantity: 1,
+        previousQuantity: 1,
+        newQuantity: 1,
+        product: "$product",
+        material: { $literal: null },
+        warehouse: "$warehouse",
+        project: "$project",
+        createdAt: "$createdAt",
+        createdBy: "$createdBy",
+        notes: "$notes",
+        rate: "$rate",
+        value: "$value",
+        inTransit: { $literal: false },
+        billingType: { $literal: "billable" },
+        issueSource: { $literal: null },
+      },
+    },
+    {
+      $unionWith: {
+        coll: ProjectSiteLog.collection.name,
+        pipeline: [
+          // A requested requirement has not moved any stock yet.
+          { $match: { deliveryStatus: { $ne: "requested" } } },
+          {
+            $project: {
+              _id: 1,
+              source: { $literal: "site" },
+              type: {
+                $switch: {
+                  branches: [
+                    { case: { $eq: ["$type", "dispatch"] }, then: "site_issue" },
+                    { case: { $eq: ["$type", "returned"] }, then: "site_return" },
+                  ],
+                  default: "$type",
+                },
+              },
+              quantity: 1,
+              previousQuantity: { $literal: null },
+              newQuantity: { $literal: null },
+              product: { $literal: null },
+              material: "$material",
+              warehouse: { $literal: null },
+              project: "$project",
+              createdAt: "$createdAt",
+              createdBy: "$createdBy",
+              notes: "$notes",
+              rate: "$rate",
+              value: { $ifNull: ["$value", { $multiply: ["$quantity", { $ifNull: ["$rate", 0] }] }] },
+              inTransit: { $eq: ["$deliveryStatus", "in_transit"] },
+              billingType: {
+                $cond: [
+                  { $eq: ["$billingType", "non-billable"] },
+                  "non-billable",
+                  { $cond: [{ $eq: ["$complimentary", true] }, "non-billable", "billable"] },
+                ],
+              },
+              issueSource: "$source",
+            },
+          },
+        ],
+      },
+    },
+    { $lookup: { from: "products", localField: "product", foreignField: "_id", as: "p" } },
+    { $lookup: { from: "materials", localField: "material", foreignField: "_id", as: "m" } },
+    {
+      $addFields: {
+        sku: { $ifNull: [{ $arrayElemAt: ["$p.sku", 0] }, { $arrayElemAt: ["$m.productId", 0] }] },
+        itemName: { $ifNull: [{ $arrayElemAt: ["$p.name", 0] }, { $arrayElemAt: ["$m.name", 0] }] },
+        unit: { $ifNull: [{ $arrayElemAt: ["$p.unit", 0] }, { $arrayElemAt: ["$m.unit", 0] }] },
+        catalogPrice: { $ifNull: [{ $arrayElemAt: ["$p.purchasePrice", 0] }, 0] },
+      },
+    },
+    // Old rows without a snapshot fall back to the catalogue price; new rows
+    // keep the rate stored on the movement (now the weighted average).
+    { $addFields: { displayRate: { $ifNull: ["$rate", "$catalogPrice"] } } },
+    {
+      $addFields: {
+        displayValue: { $ifNull: ["$value", { $multiply: ["$quantity", "$displayRate"] }] },
+      },
+    },
+    ...(Object.keys(match).length ? [{ $match: match } as PipelineStage] : []),
+  ];
+}
+
+export function ledgerPagePipeline(filters: LedgerFilters, skip: number, limit: number): PipelineStage[] {
+  return [
+    ...ledgerBasePipeline(filters),
+    {
+      $facet: {
+        data: [
+          { $sort: { createdAt: -1, _id: -1 } },
+          { $skip: skip },
+          { $limit: limit },
+          { $lookup: { from: "warehouses", localField: "warehouse", foreignField: "_id", as: "wh" } },
+          { $lookup: { from: "projects", localField: "project", foreignField: "_id", as: "pr" } },
+          { $lookup: { from: "users", localField: "createdBy", foreignField: "_id", as: "usr" } },
+          {
+            $project: {
+              _id: 1,
+              source: 1,
+              type: 1,
+              quantity: 1,
+              previousQuantity: 1,
+              newQuantity: 1,
+              createdAt: 1,
+              notes: 1,
+              inTransit: 1,
+              billingType: 1,
+              issueSource: 1,
+              sku: 1,
+              itemName: 1,
+              unit: 1,
+              rate: "$displayRate",
+              value: "$displayValue",
+              warehouse: { $arrayElemAt: ["$wh", 0] },
+              project: { $arrayElemAt: ["$pr", 0] },
+              createdBy: { $arrayElemAt: ["$usr", 0] },
+            },
+          },
+        ],
+        total: [{ $count: "count" }],
+      },
+    },
+  ];
+}
+
+export function ledgerSummaryPipeline(
+  filters: LedgerFilters,
+  today: Date,
+  weekAgo: Date
+): PipelineStage[] {
+  return [
+    ...ledgerBasePipeline(filters),
+    {
+      $facet: {
+        total: [{ $count: "count" }],
+        postedToday: [{ $match: { createdAt: { $gte: today } } }, { $count: "count" }],
+        lastWeek: [{ $match: { createdAt: { $gte: weekAgo } } }, { $count: "count" }],
+        byType: [{ $group: { _id: "$type", count: { $sum: 1 } } }],
+      },
+    },
+  ];
+}
+
+export interface LedgerItem {
+  code: string;
+  name: string;
+  count: number;
+}
+
+export function ledgerItemsPipeline(filters: LedgerFilters): PipelineStage[] {
+  return [
+    ...ledgerBasePipeline(filters),
+    { $match: { sku: { $nin: [null, ""] } } },
+    {
+      $group: {
+        _id: "$sku",
+        name: { $first: "$itemName" },
+        count: { $sum: 1 },
+      },
+    },
+    { $project: { _id: 0, code: "$_id", name: 1, count: 1 } },
+    { $sort: { name: 1, code: 1 } },
+  ];
+}
+
+export function runLedgerPage(filters: LedgerFilters, skip: number, limit: number) {
+  return StockTransaction.aggregate<{
+    data: LedgerRow[];
+    total: { count: number }[];
+  }>(ledgerPagePipeline(filters, skip, limit));
+}

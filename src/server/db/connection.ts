@@ -26,6 +26,7 @@ import "@/server/models/project-material";
 import "@/server/models/material";
 import "@/server/models/inventory-log";
 import "@/server/models/project-site-log";
+import "@/server/models/stock-lot";
 import "@/server/models/primary-order";
 import "@/server/models/whatsapp-message";
 import "@/server/models/delivery-issue";

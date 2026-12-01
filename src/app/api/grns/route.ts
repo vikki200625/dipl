@@ -7,6 +7,7 @@ import { Project } from "@/server/models/project";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import { deliveredDays } from "@/server/services/project-grn-excel";
+import { nextGrnNo } from "@/server/services/order-no";
 
 interface DayGroup {
   _id: { project: mongoose.Types.ObjectId; day: string };
@@ -96,10 +97,9 @@ export async function POST(req: NextRequest) {
   if (!mongoose.isValidObjectId(body.project)) return errorResponse("Choose a project", "VALIDATION_ERROR", 400);
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    const [days, earlier, count] = await Promise.all([
+    const [days, earlier] = await Promise.all([
       deliveredDays(body.project),
       Grn.find({ project: body.project }).select("days sequence").lean<{ days: string[]; sequence: number }[]>(),
-      Grn.countDocuments(),
     ]);
     const covered = new Set(earlier.flatMap((g) => g.days));
     const fresh = days.filter((d) => !covered.has(d));
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
       return errorResponse("Everything delivered to this project is already on a GRN", "NOTHING_RECEIVED", 400);
 
     const sequence = Math.max(0, ...earlier.map((g) => g.sequence)) + 1;
-    const grnNo = `GRN-${String(count + 1 + attempt).padStart(4, "0")}`;
+    const grnNo = await nextGrnNo();
     try {
       const doc = await Grn.create({ grnNo, project: body.project, sequence, days: fresh, createdBy: user.id });
       await createAuditLog({

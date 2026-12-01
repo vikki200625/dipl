@@ -6,11 +6,27 @@ import {
   paginatedResponse,
   getAuthenticatedUser,
   parsePaginationParams,
+  escapeRegex,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import type { Permission } from "@/config/permissions";
 import type { Model } from "mongoose";
+import { isValidObjectId } from "mongoose";
 import type { getAuthenticatedUser as GetAuthUser } from "@/lib/api-utils";
+
+/** Fields never settable via generic create/update bodies — they are system-managed. */
+const PROTECTED_FIELDS = ["_id", "createdBy", "createdAt", "updatedAt", "isDeleted"];
+
+function stripProtectedFields(body: Record<string, unknown>): Record<string, unknown> {
+  const clean = { ...body };
+  for (const field of PROTECTED_FIELDS) delete clean[field];
+  return clean;
+}
+
+/** Only allows a whitelisted set of top-level keys to be used for sorting, to avoid unvalidated field names. */
+function sanitizeSortField(sort: string, fallback: string): string {
+  return /^-?[a-zA-Z0-9_.]+$/.test(sort) ? sort : fallback;
+}
 
 type AuthUser = NonNullable<Awaited<ReturnType<typeof GetAuthUser>>>;
 
@@ -33,13 +49,16 @@ export async function handleList(req: NextRequest, options: ListOptions) {
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   const params = req.nextUrl.searchParams;
-  const { page, limit, sort, search, skip } = parsePaginationParams(params);
+  const { page, limit, sort: rawSort, search, skip } = parsePaginationParams(params);
+  const defaultSort = options.defaultSort || "-createdAt";
+  const sort = sanitizeSortField(rawSort, defaultSort);
 
-  const filter: Record<string, unknown> = { isDeleted: { $ne: true } };
+  const filter: Record<string, unknown> = {};
 
   if (search && options.searchFields?.length) {
+    const escaped = escapeRegex(search);
     filter.$or = options.searchFields.map((f) => ({
-      [f]: { $regex: search, $options: "i" },
+      [f]: { $regex: escaped, $options: "i" },
     }));
   }
 
@@ -49,6 +68,9 @@ export async function handleList(req: NextRequest, options: ListOptions) {
 
   const scope = options.scopeFn?.(user);
   if (scope) Object.assign(filter, scope);
+
+  // Always enforced last so filterFn/scope can never resurrect soft-deleted records.
+  filter.isDeleted = { $ne: true };
 
   const sortObj: Record<string, 1 | -1> = {};
   if (sort.startsWith("-")) {
@@ -85,6 +107,8 @@ export async function handleGet(id: string, options: GetOptions) {
   if (!user.permissions.includes(options.permission))
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 
+  if (!isValidObjectId(id)) return errorResponse("Invalid ID", "INVALID_ID", 400);
+
   const scope = options.scopeFn?.(user);
   let query = options.model.findOne({ _id: id, isDeleted: { $ne: true }, ...(scope || {}) });
   if (options.populate) {
@@ -114,8 +138,9 @@ export async function handleCreate(
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   try {
-    const body = await req.json();
-    const doc = await options.model.create({ ...body, createdBy: user.id });
+    const rawBody = await req.json();
+    const body = stripProtectedFields(rawBody);
+    const doc = await options.model.create({ ...body, createdBy: user.id, isDeleted: false });
 
     await createAuditLog({
       userId: user.id,
@@ -139,6 +164,7 @@ interface UpdateOptions {
   model: Model<unknown>;
   permission: Permission;
   module: string;
+  scopeFn?: (user: AuthUser) => Record<string, unknown> | null;
 }
 
 export async function handleUpdate(
@@ -152,9 +178,13 @@ export async function handleUpdate(
   if (!user.permissions.includes(options.permission))
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 
+  if (!isValidObjectId(id)) return errorResponse("Invalid ID", "INVALID_ID", 400);
+
   try {
-    const body = await req.json();
-    const previous = await options.model.findById(id).lean();
+    const rawBody = await req.json();
+    const body = stripProtectedFields(rawBody);
+    const scope = options.scopeFn?.(user);
+    const previous = await options.model.findOne({ _id: id, ...(scope || {}) }).lean();
     if (!previous) return errorResponse("Not found", "NOT_FOUND", 404);
 
     const doc = await options.model

@@ -31,6 +31,13 @@ export interface IPrimaryOrder extends Document {
   project?: mongoose.Types.ObjectId;  // required when destination === "project"
   notes?: string;
   status: "draft" | "placed" | "delivered";
+  /** Whole-PO billing nature. Non-billable = DIPL pays the vendor, customer is not charged. */
+  billingType: "billable" | "non-billable";
+  isDeleted?: boolean;
+  deletedAt?: Date;
+  deletedBy?: mongoose.Types.ObjectId;
+  deletedByName?: string;
+  deleteApprovedBy?: string;
   deliveredAt?: Date;
   deliveredBy?: mongoose.Types.ObjectId;
   createdBy?: mongoose.Types.ObjectId;
@@ -65,6 +72,12 @@ const PrimaryOrderSchema = new Schema<IPrimaryOrder>(
     project: { type: Schema.Types.ObjectId, ref: "Project" },
     notes: { type: String, trim: true },
     status: { type: String, enum: ["draft", "placed", "delivered"], default: "placed" },
+    billingType: { type: String, enum: ["billable", "non-billable"], default: "billable" },
+    isDeleted: { type: Boolean, default: false },
+    deletedAt: { type: Date },
+    deletedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    deletedByName: { type: String },
+    deleteApprovedBy: { type: String },
     deliveredAt: { type: Date },
     deliveredBy: { type: Schema.Types.ObjectId, ref: "User" },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },

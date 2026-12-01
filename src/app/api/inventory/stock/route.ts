@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import type { PipelineStage } from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { InventoryLog } from "@/server/models/inventory-log";
-import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams, escapeRegex } from "@/lib/api-utils";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
 
   // Text search across productId, name, make, size
   if (search) {
-    const re = { $regex: search, $options: "i" };
+    const re = { $regex: escapeRegex(search), $options: "i" };
     pipeline.push({
       $match: {
         $or: [

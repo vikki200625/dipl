@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { clsx } from "clsx";
-import { Plus } from "lucide-react";
+import { ChevronDown, Plus, X } from "lucide-react";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
@@ -18,14 +19,29 @@ interface Txn {
   _id: string;
   type: string;
   quantity: number;
-  previousQuantity: number;
-  newQuantity: number;
+  previousQuantity?: number;
+  newQuantity?: number;
   notes?: string;
   createdAt: string;
+  source?: "ledger" | "site";
+  billingType?: "billable" | "non-billable";
+  issueSource?: "vendor" | "inventory";
+  inTransit?: boolean;
+  sku?: string;
+  itemName?: string;
+  unit?: string;
+  rate?: number;
+  value?: number;
   product?: { sku: string; name: string; unit: string; purchasePrice?: number };
   warehouse?: { name: string };
   project?: { projectId: string; name: string };
   createdBy?: { name: string };
+}
+
+interface LedgerItem {
+  code: string;
+  name: string;
+  count: number;
 }
 
 const MOVE_TYPES: Record<string, { label: string; tone: Tone; permission: string; site?: boolean }> = {
@@ -150,22 +166,61 @@ function NewMovementModal({ open, onClose, onSaved }: { open: boolean; onClose: 
   );
 }
 
-export default function StockLedgerPage() {
+function StockLedgerPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const projectId = searchParams.get("project") ?? "";
   const perms = usePermissions();
   const canPost = Object.values(MOVE_TYPES).some((m) => perms.includes(m.permission));
   const [type, setType] = useState("");
+  const [item, setItem] = useState("");
+  const [itemOpen, setItemOpen] = useState(false);
+  const [itemSearch, setItemSearch] = useState("");
+  const [items, setItems] = useState<LedgerItem[]>([]);
+  const [projectCode, setProjectCode] = useState("");
+  const itemMenuRef = useRef<HTMLDivElement>(null);
   const [modal, setModal] = useState(false);
   const [summary, setSummary] = useState<{ total: number; postedToday: number; lastWeek: number; byType: Record<string, number> } | null>(null);
 
-  const extra = useMemo(() => ({ type }), [type]);
-  const { data, loading, page, pages, total, setPage, refetch } = useFetch<Txn>("/api/stock-transactions", extra);
+  const extra = useMemo(
+    () => ({ type, item, ...(projectId ? { project: projectId } : {}) }),
+    [type, item, projectId]
+  );
+  const { data, loading, error, page, pages, total, setPage, refetch } = useFetch<Txn>("/api/stock-transactions", extra);
 
   const loadSummary = useCallback(() => {
-    apiFetch("/api/stock-transactions/summary").then((j) => j.success && setSummary(j.data));
-  }, []);
+    const params = new URLSearchParams();
+    if (type) params.set("type", type);
+    if (item) params.set("item", item);
+    if (projectId) params.set("project", projectId);
+    apiFetch(`/api/stock-transactions/summary?${params}`).then((j) => j.success && setSummary(j.data));
+  }, [type, item, projectId]);
   useEffect(() => {
     loadSummary();
   }, [loadSummary]);
+
+  // The dropdown lists every item present in the ledger (scoped to the project
+  // when opened from one), independent of the currently selected item.
+  const loadItems = useCallback(() => {
+    const params = new URLSearchParams();
+    if (projectId) params.set("project", projectId);
+    apiFetch(`/api/stock-transactions/items?${params}`).then((j) => j.success && setItems(j.data));
+    if (projectId) {
+      apiFetch(`/api/projects/${projectId}`).then((j) => j.success && setProjectCode(j.data?.projectId ?? ""));
+    }
+  }, [projectId]);
+  useEffect(() => {
+    loadItems();
+  }, [loadItems]);
+
+  useEffect(() => {
+    if (!itemOpen) return;
+    function onClick(e: MouseEvent) {
+      if (itemMenuRef.current && !itemMenuRef.current.contains(e.target as Node)) setItemOpen(false);
+    }
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [itemOpen]);
 
   const typesInUse = summary ? Object.keys(summary.byType).length : 0;
   const siteMoves = summary ? (summary.byType.site_issue ?? 0) + (summary.byType.consumed ?? 0) + (summary.byType.site_return ?? 0) : 0;
@@ -183,15 +238,21 @@ export default function StockLedgerPage() {
     {
       key: "type",
       label: "Type",
-      render: (r) => <Chip tone={MOVE_TYPES[r.type]?.tone ?? "slate"}>{MOVE_TYPES[r.type]?.label ?? r.type}</Chip>,
+      render: (r) => (
+        <div className="flex items-center gap-1.5">
+          <Chip tone={MOVE_TYPES[r.type]?.tone ?? "slate"}>{MOVE_TYPES[r.type]?.label ?? r.type}</Chip>
+          {r.billingType === "non-billable" && <Chip tone="green">Non-billable · {r.issueSource ?? "—"}</Chip>}
+          {r.inTransit && <span className="whitespace-nowrap text-[10px] text-ink-400">in transit</span>}
+        </div>
+      ),
     },
     {
       key: "product",
       label: "SKU",
       render: (r) => (
         <div className="min-w-[180px]">
-          <div className="font-mono text-[11.5px] text-ink-700">{r.product?.sku}</div>
-          <div className="text-[12px] text-ink-500 truncate max-w-[260px]">{r.product?.name}</div>
+          <div className="font-mono text-[11.5px] text-ink-700">{r.sku ?? r.product?.sku}</div>
+          <div className="text-[12px] text-ink-500 truncate max-w-[260px]">{r.itemName ?? r.product?.name}</div>
         </div>
       ),
     },
@@ -200,18 +261,20 @@ export default function StockLedgerPage() {
       label: "Project",
       render: (r) => (r.project ? <span className="font-mono text-[12px] whitespace-nowrap">{r.project.projectId}</span> : <span className="text-ink-400">—</span>),
     },
-    { key: "quantity", label: "Qty", className: "text-right", render: (r) => <span className="tnum">{qty(r.quantity, r.product?.unit)}</span> },
+    { key: "quantity", label: "Qty", className: "text-right", render: (r) => <span className="tnum">{qty(r.quantity, r.unit ?? r.product?.unit)}</span> },
     {
       key: "rate",
       label: "Rate",
       className: "text-right",
-      render: (r) => <span className="tnum text-ink-500">{r.product?.purchasePrice ? inr(r.product.purchasePrice) : "—"}</span>,
+      render: (r) => <span className="tnum text-ink-500">{inr(r.rate ?? r.product?.purchasePrice ?? 0)}</span>,
     },
     {
       key: "value",
       label: "Value",
       className: "text-right",
-      render: (r) => <span className="tnum font-medium">{inr(r.quantity * (r.product?.purchasePrice ?? 0))}</span>,
+      render: (r) => (
+        <span className="tnum font-medium">{inr(r.value ?? r.quantity * (r.product?.purchasePrice ?? 0))}</span>
+      ),
     },
     {
       key: "route",
@@ -274,7 +337,7 @@ export default function StockLedgerPage() {
           title="Ledger"
           description="Newest first."
           actions={
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap items-center gap-1.5">
               {[["", "All"], ...Object.entries(MOVE_TYPES).filter(([k]) => summary?.byType[k]).map(([k, m]) => [k, m.label])].map(([k, label]) => (
                 <button
                   key={k || "all"}
@@ -292,6 +355,92 @@ export default function StockLedgerPage() {
                   {k && <span className="tnum opacity-60"> {summary?.byType[k]}</span>}
                 </button>
               ))}
+
+              {projectId && (
+                <span className="inline-flex items-center gap-1 rounded border border-paper-300 bg-paper-50 px-2 py-1.5 text-[12px] text-ink-600">
+                  Project · {projectCode || "scoped"}
+                  <button
+                    type="button"
+                    aria-label="Clear project filter"
+                    onClick={() => {
+                      setProjectCode("");
+                      router.push("/inventory/stock-movements");
+                    }}
+                    className="text-ink-400 hover:text-ink-900"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+
+              {/* Item-specific filter: dynamic list of every item in the ledger. */}
+              <div className="relative" ref={itemMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setItemOpen((o) => !o)}
+                  aria-expanded={itemOpen}
+                  className="inline-flex items-center gap-1.5 border border-paper-300 bg-paper-50 px-2.5 py-1.5 text-[12px] font-medium text-ink-600 hover:text-ink-900"
+                >
+                  <span className="max-w-[180px] truncate font-mono">{item || "All items"}</span>
+                  <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", itemOpen && "rotate-180")} />
+                </button>
+                {itemOpen && (
+                  <div className="card absolute right-0 z-30 mt-2 w-72 overflow-hidden shadow-lift">
+                    <div className="border-b border-paper-200 p-2">
+                      <input
+                        type="search"
+                        autoFocus
+                        value={itemSearch}
+                        onChange={(e) => setItemSearch(e.target.value)}
+                        placeholder="Search items…"
+                        className="field !py-1.5 !text-[12.5px]"
+                      />
+                    </div>
+                    <div className="max-h-80 overflow-y-auto py-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setItem("");
+                          setItemOpen(false);
+                          setPage(1);
+                        }}
+                        className={clsx(
+                          "flex w-full items-center px-3 py-2 text-left text-[12.5px] hover:bg-paper-100",
+                          !item ? "font-semibold text-ink-900" : "text-ink-600"
+                        )}
+                      >
+                        All items
+                      </button>
+                      {items
+                        .filter((i) => !itemSearch || `${i.code} ${i.name ?? ""}`.toLowerCase().includes(itemSearch.toLowerCase()))
+                        .map((i) => (
+                          <button
+                            key={i.code}
+                            type="button"
+                            onClick={() => {
+                              setItem(i.code);
+                              setItemOpen(false);
+                              setPage(1);
+                            }}
+                            className={clsx(
+                              "flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] hover:bg-paper-100",
+                              item === i.code ? "bg-paper-100 font-semibold text-ink-900" : "text-ink-600"
+                            )}
+                          >
+                            <span className="min-w-0 flex-1 truncate">
+                              <span className="font-mono">{i.code}</span>
+                              {i.name && <span className="ml-1.5 text-ink-400">· {i.name}</span>}
+                            </span>
+                            <span className="tnum shrink-0 text-[11px] text-ink-400">{i.count}</span>
+                          </button>
+                        ))}
+                      {items.length === 0 && (
+                        <div className="px-3 py-4 text-center text-[12px] text-ink-400">No items in the ledger.</div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           }
         />
@@ -299,6 +448,7 @@ export default function StockLedgerPage() {
           columns={columns}
           data={data}
           loading={loading}
+        error={error}
           emptyMessage="No movements posted yet."
           pagination={{ page, pages, total, onPageChange: setPage }}
         />
@@ -311,8 +461,18 @@ export default function StockLedgerPage() {
           setModal(false);
           refetch();
           loadSummary();
+          loadItems();
         }}
       />
     </div>
+  );
+}
+
+// useSearchParams needs a Suspense boundary so this route can still prerender.
+export default function StockLedgerPageRoot() {
+  return (
+    <Suspense fallback={<div className="card-pad text-[13px] text-ink-400">Loading ledger…</div>}>
+      <StockLedgerPage />
+    </Suspense>
   );
 }

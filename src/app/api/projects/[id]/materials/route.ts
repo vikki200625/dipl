@@ -30,6 +30,10 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
   if (!user.permissions.includes("project.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
+  // Project Managers may only see materials for the projects assigned to them.
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
+    return errorResponse("Not found", "NOT_FOUND", 404);
+
   return successResponse(await withCatalog(id));
 }
 
@@ -42,6 +46,9 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   if (!user.permissions.includes("project.edit") && !user.permissions.includes("project.create"))
     return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id) || !(await Project.exists({ _id: id, isDeleted: { $ne: true } })))
+    return errorResponse("Project not found", "NOT_FOUND", 404);
+
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
     return errorResponse("Project not found", "NOT_FOUND", 404);
 
   const body = await req.json();

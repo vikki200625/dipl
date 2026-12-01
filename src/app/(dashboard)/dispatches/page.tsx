@@ -74,6 +74,7 @@ export default function DispatchesPage() {
   const [groupByProject, setGroupByProject] = useState(true);
   const [rows, setRows] = useState<Dispatch[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [dispatching, setDispatching] = useState(false);
   const [sending, setSending] = useState(false);
   const [challanBusy, setChallanBusy] = useState(false);
@@ -83,7 +84,12 @@ export default function DispatchesPage() {
 
   function load() {
     apiFetch("/api/dispatches?limit=100&sort=-date").then((j) => {
-      if (j.success) setRows(j.data);
+      if (j.success) {
+        setRows(j.data);
+        setLoadError("");
+      } else {
+        setLoadError(j.error?.message ?? "Failed to load dispatches");
+      }
       setLoading(false);
     });
     apiFetch("/api/dispatches/summary").then((j) => j.success && setToday(j.data.today));
@@ -91,8 +97,14 @@ export default function DispatchesPage() {
 
   async function sendRequested(ids: string[]) {
     setSending(true);
-    await apiPatch("/api/dispatches/send", { ids });
+    const res = await apiPatch("/api/dispatches/send", { ids });
     setSending(false);
+    if (res.success === false) {
+      setLoadError(res.error?.message ?? "Could not send the selected dispatches");
+    } else {
+      const failed = res.data?.failed ?? [];
+      setLoadError(failed.length ? `${failed.length} of ${ids.length} dispatches could not be sent: ${failed[0].message}` : "");
+    }
     load();
   }
 
@@ -282,6 +294,8 @@ export default function DispatchesPage() {
 
       {loading ? (
         <div className="card-pad text-center text-[13px] text-ink-400">Loading…</div>
+      ) : loadError ? (
+        <div className="card-pad text-center text-[13px] text-red-600">{loadError}</div>
       ) : !groupByProject ? (
         <DataTable
           columns={dayColumns}

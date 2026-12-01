@@ -11,7 +11,8 @@ const ALL_PERMISSIONS = [
   "inventory.transfer", "inventory.adjust", "product.view", "product.create", "product.edit",
   "product.delete", "warehouse.view", "warehouse.create", "warehouse.edit",
   "purchase_request.view", "purchase_request.create", "purchase_request.approve",
-  "purchase_order.view", "purchase_order.create", "purchase_order.approve",
+  "purchase_order.view", "purchase_order.create", "purchase_order.approve", "purchase_order.delete",
+  "recycle.view", "recycle.restore",
   "goods_receipt.view", "goods_receipt.create",
   "service.view", "service.create", "service.assign", "service.complete",
   "customer.view", "customer.create", "customer.edit",
@@ -62,7 +63,21 @@ async function sync() {
     "report.view",
   ]);
 
-  const KEEP = ["ADMIN", "PROJECT_MANAGER", "PROCUREMENT"];
+  await upsertRole("TEAM", "Team", "Operational access under the CEO", [
+    "dashboard.view", "project.view", "project.delete",
+    "inventory.view", "inventory.create", "inventory.edit", "inventory.issue", "inventory.receive", "inventory.adjust",
+    "product.view", "product.create", "product.edit",
+    "purchase_request.view", "purchase_request.create",
+    "purchase_order.view", "purchase_order.create", "purchase_order.delete",
+    "goods_receipt.view", "goods_receipt.create",
+    "recycle.view", "recycle.restore", "notification.view",
+    "site.view", "site.visit", "task.view", "task.create", "task.edit",
+    "service.view", "service.create", "service.assign", "service.complete",
+    "report.view", "report.export", "document.view", "document.upload",
+    "customer.view", "vendor.view", "employee.view",
+  ]);
+
+  const KEEP = ["ADMIN", "PROJECT_MANAGER", "PROCUREMENT", "TEAM"];
   const stray = await roles.find({ code: { $nin: KEEP } }).toArray();
   if (stray.length === 0) {
     console.log("\nNo other roles found — already down to Admin + Project Manager + Procurement.");

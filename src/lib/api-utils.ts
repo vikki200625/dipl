@@ -64,10 +64,17 @@ export async function withAuth(
 }
 
 export function parsePaginationParams(searchParams: URLSearchParams) {
-  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-  const limit = Math.min(500, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
+  const rawPage = parseInt(searchParams.get("page") || "1", 10);
+  const rawLimit = parseInt(searchParams.get("limit") || "20", 10);
+  const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+  const limit = Math.min(500, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 20));
   const sort = searchParams.get("sort") || "-createdAt";
   const search = searchParams.get("search") || "";
 
   return { page, limit, sort, search, skip: (page - 1) * limit };
+}
+
+/** Escapes a string for safe use inside a RegExp (prevents ReDoS / regex injection via $regex filters). */
+export function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

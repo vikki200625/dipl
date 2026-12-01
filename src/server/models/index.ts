@@ -23,7 +23,8 @@ export { BundleType, BundleInstance, type IBundleType, type IBundleInstance } fr
 export { Material, type IMaterial } from "./material";
 export { InventoryLog, type IInventoryLog } from "./inventory-log";
 export { ProjectMaterial, type IProjectMaterial } from "./project-material";
-export { ProjectSiteLog, type IProjectSiteLog } from "./project-site-log";
+export { ProjectSiteLog, type IProjectSiteLog, type IPriceBand } from "./project-site-log";
+export { StockLot, type IStockLot } from "./stock-lot";
 export { Challan, type IChallan } from "./challan";
 export { Grn, type IGrn } from "./grn";
 export { PrimaryOrder, type IPrimaryOrder, PRIMARY_ORDER_DESTINATIONS } from "./primary-order";

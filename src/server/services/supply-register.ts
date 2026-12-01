@@ -33,7 +33,7 @@ export interface SupplyRegister {
   rows: SupplyRow[];
   billable: SupplyRow[];
   nonBillable: SupplyRow[];
-  totals: { billableQty: number; nonBillableQty: number; billableValue: number; lines: number };
+  totals: { billableQty: number; nonBillableQty: number; billableValue: number; nonBillableValue: number; lines: number };
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -80,8 +80,9 @@ export async function getSupplyRegister(projectId: string): Promise<SupplyRegist
       unit: (l.material?.unit || "Nos").toUpperCase(),
       billingType,
       quantity: l.quantity,
-      rate: billingType === "non-billable" ? 0 : (l.rate || 0),
-      value: billingType === "non-billable" ? 0 : (l.value || 0),
+      // Non-billable still has a real cost — DIPL pays it, the customer doesn't.
+      rate: l.rate || 0,
+      value: l.value || 0,
       referenceNo: l.referenceNo,
       note: l.note,
       raisedBy: l.createdBy?.name,
@@ -99,6 +100,7 @@ export async function getSupplyRegister(projectId: string): Promise<SupplyRegist
       billableQty: billable.reduce((s, r) => s + r.quantity, 0),
       nonBillableQty: nonBillable.reduce((s, r) => s + r.quantity, 0),
       billableValue: billable.reduce((s, r) => s + r.value, 0),
+      nonBillableValue: nonBillable.reduce((s, r) => s + r.value, 0),
       lines: rows.length,
     },
   };
@@ -121,10 +123,10 @@ function addRows(sheet: ExcelJS.Worksheet, rows: SupplyRow[]) {
   rows.forEach((r, i) => {
     const row = sheet.addRow([
       i + 1, show(r.date), r.productId, r.description, r.unit,
-      r.billingType === "billable" ? "Billable" : "Non-billable — free",
+      r.billingType === "billable" ? "Billable" : "Non-billable — DIPL cost",
       r.quantity,
-      r.billingType === "billable" ? Math.round(r.rate * 100) / 100 : "—",
-      r.billingType === "billable" ? Math.round(r.value * 100) / 100 : "—",
+      Math.round(r.rate * 100) / 100,
+      Math.round(r.value * 100) / 100,
       STATUS_LABEL[r.deliveryStatus] ?? r.deliveryStatus,
       show(r.expectedDate), show(r.deliveredAt),
       [r.referenceNo, r.note].filter(Boolean).join(" / "),
@@ -218,10 +220,10 @@ export async function buildSupplyRegisterPdf(reg: SupplyRegister) {
     { label: "Date", w: 60, r: (r: SupplyRow) => show(r.date) },
     { label: "Code", w: 66, r: (r: SupplyRow) => r.productId },
     { label: "Description", w: 190, r: (r: SupplyRow) => r.description },
-    { label: "Bill", w: 62, r: (r: SupplyRow) => r.billingType === "billable" ? "Billable" : "FREE" },
+    { label: "Bill", w: 62, r: (r: SupplyRow) => r.billingType === "billable" ? "Billable" : "DIPL cost" },
     { label: "Qty", w: 56, r: (r: SupplyRow) => String(r.quantity) },
-    { label: "Rate", w: 60, r: (r: SupplyRow) => r.billingType === "billable" ? String(Math.round(r.rate * 100) / 100) : "—" },
-    { label: "Value", w: 66, r: (r: SupplyRow) => r.billingType === "billable" ? String(Math.round(r.value * 100) / 100) : "—" },
+    { label: "Rate", w: 60, r: (r: SupplyRow) => String(Math.round(r.rate * 100) / 100) },
+    { label: "Value", w: 66, r: (r: SupplyRow) => String(Math.round(r.value * 100) / 100) },
     { label: "Status", w: 60, r: (r: SupplyRow) => STATUS_LABEL[r.deliveryStatus] ?? r.deliveryStatus },
     { label: "Reference", w: 145, r: (r: SupplyRow) => [r.referenceNo, r.note].filter(Boolean).join(" / ") },
   ];

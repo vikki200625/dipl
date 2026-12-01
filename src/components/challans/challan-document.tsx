@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Building2, Download, FolderKanban, MapPin, Pencil, Phone, Truck } from "lucide-react";
+import { ArrowLeft, Building2, Download, FolderKanban, MapPin, Pencil, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Chip } from "@/components/ui/status-badge";
@@ -40,6 +40,7 @@ interface Challan {
   placeOfSupply?: string;
   timeOfSupply?: string;
   gstPercent: number;
+  deliveryCost?: number;
   project: {
     _id: string;
     projectId: string;
@@ -93,6 +94,7 @@ function TransportModal({ challan, onClose, onSaved }: { challan: Challan; onClo
     placeOfSupply: challan.placeOfSupply ?? "",
     timeOfSupply: challan.timeOfSupply ?? "",
     gstPercent: String(challan.gstPercent ?? 18),
+    deliveryCost: String(challan.deliveryCost ?? ""),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -123,6 +125,14 @@ function TransportModal({ challan, onClose, onSaved }: { challan: Challan; onClo
           <FormInput label="Place of supply" value={form.placeOfSupply} onChange={(e) => set("placeOfSupply", e.target.value)} />
           <FormInput label="Time of supply" value={form.timeOfSupply} onChange={(e) => set("timeOfSupply", e.target.value)} />
           <FormInput label="GST %" type="number" min="0" max="28" value={form.gstPercent} onChange={(e) => set("gstPercent", e.target.value)} />
+          <FormInput
+            label="Delivery cost (₹)"
+            type="number"
+            min={0}
+            step="0.01"
+            value={form.deliveryCost}
+            onChange={(e) => set("deliveryCost", e.target.value)}
+          />
         </div>
         {error && <p className="text-[13px] text-neg">{error}</p>}
         <div className="flex justify-end gap-2">

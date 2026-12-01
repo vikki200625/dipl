@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
-import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { ProjectSiteLog, type IPriceBand } from "@/server/models/project-site-log";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -22,15 +22,36 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
-  const entry = await ProjectSiteLog.findOne({ _id: id, type: "dispatch" });
-  if (!entry) return errorResponse("Dispatch not found", "NOT_FOUND", 404);
-  if (entry.deliveryStatus === "delivered")
+  const existing = await ProjectSiteLog.findOne({ _id: id, type: "dispatch" });
+  if (!existing) return errorResponse("Dispatch not found", "NOT_FOUND", 404);
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === String(existing.project)))
+    return errorResponse("Dispatch not found", "NOT_FOUND", 404);
+  if (existing.deliveryStatus === "delivered")
     return errorResponse("This dispatch was already marked delivered", "ALREADY_DELIVERED", 409);
+  // A requested requirement must be physically sent (see /send) before it can be
+  // confirmed as delivered — jumping straight from "requested" skips that check.
+  if (existing.deliveryStatus !== "in_transit")
+    return errorResponse("This dispatch must be sent before it can be marked delivered", "NOT_IN_TRANSIT", 409);
 
-  entry.deliveryStatus = "delivered";
-  entry.deliveredAt = new Date();
-  if (mongoose.isValidObjectId(user.id)) entry.deliveredBy = new mongoose.Types.ObjectId(user.id);
-  await entry.save();
+  const deliveredAt = new Date();
+  // Freeze the arrival day onto each price band so the day/price pair is kept
+  // permanently, even if the requirement was raised days earlier.
+  const priceBands = (existing.priceBands ?? []).map((b: IPriceBand) => ({ ...b, date: deliveredAt }));
+
+  const entry = await ProjectSiteLog.findOneAndUpdate(
+    { _id: id, type: "dispatch", deliveryStatus: "in_transit" },
+    {
+      $set: {
+        deliveryStatus: "delivered",
+        deliveredAt,
+        priceBands,
+        ...(mongoose.isValidObjectId(user.id) ? { deliveredBy: new mongoose.Types.ObjectId(user.id) } : {}),
+      },
+    },
+    { new: true }
+  );
+  if (!entry)
+    return errorResponse("This dispatch was already sent on or delivered", "ALREADY_DELIVERED", 409);
 
   await createAuditLog({
     userId: user.id,

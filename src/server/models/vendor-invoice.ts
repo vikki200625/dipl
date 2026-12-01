@@ -18,7 +18,12 @@ export interface IVendorInvoice extends Document {
   gst: number;
   total: number;
   captureMethod: "manual" | "upload";
-  status: "draft" | "posted";
+  status: "draft" | "posting" | "posted" | "posting_failed";
+  /** How many lines' stock movement + product price update have already been applied — lets a retry resume instead of reapplying. */
+  postedLineIndex: number;
+  /** Whether the linked PO's receivedQty has already been updated — a separate step after all lines post. */
+  poReceivedQtyApplied: boolean;
+  postingError?: string;
   postedAt?: Date;
   postedBy?: mongoose.Types.ObjectId;
   notes?: string;
@@ -49,7 +54,10 @@ const VendorInvoiceSchema = new Schema<IVendorInvoice>(
     gst: { type: Number, required: true },
     total: { type: Number, required: true },
     captureMethod: { type: String, enum: ["manual", "upload"], default: "manual" },
-    status: { type: String, enum: ["draft", "posted"], default: "draft" },
+    status: { type: String, enum: ["draft", "posting", "posted", "posting_failed"], default: "draft" },
+    postedLineIndex: { type: Number, default: 0 },
+    poReceivedQtyApplied: { type: Boolean, default: false },
+    postingError: { type: String },
     postedAt: { type: Date },
     postedBy: { type: Schema.Types.ObjectId, ref: "User" },
     notes: { type: String },

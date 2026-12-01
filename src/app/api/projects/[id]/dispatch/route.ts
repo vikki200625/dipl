@@ -7,6 +7,7 @@ import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { MaterialShortage } from "@/server/models/material-shortage";
+import { consumeLots, weightedRate } from "@/server/services/stock-lots";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -33,6 +34,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const project = await Project.findOne({ _id: id, isDeleted: { $ne: true } });
   if (!project) return errorResponse("Project not found", "NOT_FOUND", 404);
 
+  // Project Managers may only dispatch against the projects assigned to them.
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
+    return errorResponse("Project not found", "NOT_FOUND", 404);
+
   const body = await req.json();
   if (!mongoose.isValidObjectId(body.material)) return errorResponse("Choose a material", "VALIDATION_ERROR", 400);
   const quantity = Number(body.quantity);
@@ -55,13 +60,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const material = await Material.findOne({ _id: body.material, isActive: { $ne: false } }).lean();
   if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
 
-  if (requestOnly && !body.expectedDate) return errorResponse("Expected delivery date is required", "VALIDATION_ERROR", 400);
+  let expectedDate: Date | undefined;
+  if (requestOnly) {
+    if (!body.expectedDate) return errorResponse("Expected delivery date is required", "VALIDATION_ERROR", 400);
+    expectedDate = new Date(body.expectedDate);
+    if (Number.isNaN(expectedDate.getTime())) return errorResponse("Invalid expected delivery date", "VALIDATION_ERROR", 400);
+  }
 
   const log = await InventoryLog.findOne({ material: material._id });
   const available = log?.quantityToDispatch ?? 0;
   // Non-billable material is always zero-rated — a client-supplied rate is ignored.
   const typedRate = body.rate === undefined || body.rate === null || body.rate === "" ? NaN : Number(body.rate);
-  const rate = nonBillable ? 0 : typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
+  const rate = nonBillable ? 0 : Number.isFinite(typedRate) && typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
+
+  if (!requestOnly) {
+    // Direct dispatch must never exceed what inventory actually has on hand.
+    if (!log) return errorResponse("No stock record exists for this material", "VALIDATION_ERROR", 400);
+    if (available < quantity)
+      return errorResponse(`Only ${available} ${material.unit} available to dispatch`, "INSUFFICIENT_STOCK", 400);
+  }
 
   try {
     // A requirement reserves what inventory can give (quantityToDispatch, never the received total);
@@ -77,24 +94,43 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         );
         if (taken.modifiedCount === 1) reserve = want;
       }
+    } else {
+      // Direct dispatch: take the stock atomically now, guarded against a concurrent
+      // dispatch dropping it below zero between the earlier read and this write.
+      const taken = await InventoryLog.updateOne(
+        { _id: log!._id, quantityToDispatch: { $gte: quantity } },
+        { $inc: { quantityToDispatch: -quantity } }
+      );
+      if (taken.modifiedCount !== 1)
+        return errorResponse("Insufficient stock available to dispatch this quantity", "INSUFFICIENT_STOCK", 409);
     }
     const shortQty = requestOnly ? quantity - reserve : 0;
 
     // The project line is the record of what was asked for, so it is always created —
     // even when stock can cover none of it. The uncovered part also becomes a shortage.
     const entryQty = requestOnly && reserve === 0 ? quantity : reserve;
+
+    // Stock leaves the warehouse now (direct dispatch) or when a reserved
+    // requirement is raised. Draw down price lots at that moment and keep the
+    // bands on the entry so the project can show each purchase price separately.
+    const stockMoves = !requestOnly || reserve > 0;
+    const bands =
+      nonBillable || !stockMoves || entryQty <= 0 ? [] : await consumeLots(material._id, entryQty, rate);
+    const effectiveRate = bands.length ? weightedRate(bands, rate) : rate;
+
     const entry = await ProjectSiteLog.create({
       project: project._id,
       material: material._id,
       productId: material.productId,
       type: "dispatch",
       quantity: entryQty,
-      rate,
-      value: entryQty * rate,
+      rate: effectiveRate,
+      value: entryQty * effectiveRate,
+      priceBands: bands,
       date: new Date(),
       deliveryStatus: requestOnly ? "requested" : "in_transit",
       reserved: requestOnly && reserve > 0,
-      expectedDate: requestOnly && body.expectedDate ? new Date(body.expectedDate) : undefined,
+      expectedDate,
       complimentary: nonBillable,
       billingType,
       referenceNo,
@@ -102,9 +138,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       createdBy: user.id,
     });
 
-    if (!requestOnly && log) {
-      await InventoryLog.updateOne({ _id: log._id }, { $inc: { quantityToDispatch: -quantity } });
-    }
     if (!requestOnly) {
       const entryId = entry._id;
       after(() => notifyInTransit([entryId]));

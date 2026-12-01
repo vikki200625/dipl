@@ -16,7 +16,28 @@ const COUNTER_ID = "primary_order";
  * arrive at the same time. Existing databases are seeded from the highest
  * number already in use, so gaps left by deleted orders are harmless.
  */
-export async function nextOrderNo(): Promise<string> {
+interface SequenceOptions {
+  /** _id of the row in the `counters` collection. */
+  counterId: string;
+  /** Prefix the generated number starts with, e.g. "PO-". */
+  prefix: string;
+  /** Zero-padding width for the numeric part. */
+  padding: number;
+  /** Collection to scan when seeding the counter for the first time. */
+  collection: string;
+  /** Field in that collection holding the existing numbers. */
+  field: string;
+}
+
+/**
+ * Allocates the next number in a persistent, atomic, per-document-type sequence
+ * (`counters` collection, one row per type). Counting documents (`countDocuments({}) + 1`)
+ * is unsafe: once any document is deleted the count no longer matches the highest number
+ * in use, so every generated number collides with an existing one; it is also unsafe
+ * under concurrency, since two requests can read the same count. A counter with `$inc`
+ * gives each caller a distinct number even when requests arrive at the same time.
+ */
+async function allocateSequence(opts: SequenceOptions): Promise<string> {
   await connectDB();
   const db = mongoose.connection.db;
   if (!db) throw new Error("Database is not connected");
@@ -24,31 +45,48 @@ export async function nextOrderNo(): Promise<string> {
   const counters = db.collection<{ _id: string; seq: number }>("counters");
 
   // Seed once, from the highest number ever used (not from a document count).
-  if (!(await counters.findOne({ _id: COUNTER_ID }))) {
+  if (!(await counters.findOne({ _id: opts.counterId }))) {
+    const re = new RegExp(`^${opts.prefix}\\d+$`);
     const used = await db
-      .collection<{ orderNo: string }>("primaryorders")
-      .find({ orderNo: /^PO-\d+$/ }, { projection: { orderNo: 1 } })
+      .collection<Record<string, string>>(opts.collection)
+      .find({ [opts.field]: re }, { projection: { [opts.field]: 1 } })
       .toArray();
     const highest = used.reduce((max, doc) => {
-      const n = Number(doc.orderNo.slice(3));
+      const n = Number(String(doc[opts.field]).slice(opts.prefix.length));
       return Number.isFinite(n) ? Math.max(max, n) : max;
     }, 0);
 
     // Two concurrent first-time callers may both try to seed. `$setOnInsert`
     // makes only the first one win; both then increment the single counter.
     await counters.updateOne(
-      { _id: COUNTER_ID },
+      { _id: opts.counterId },
       { $setOnInsert: { seq: highest } },
       { upsert: true }
     );
   }
 
   const counter = await counters.findOneAndUpdate(
-    { _id: COUNTER_ID },
+    { _id: opts.counterId },
     { $inc: { seq: 1 } },
     { returnDocument: "after", upsert: true }
   );
-  if (!counter) throw new Error("Could not allocate a purchase order number");
+  if (!counter) throw new Error(`Could not allocate a ${opts.prefix} number`);
 
-  return `PO-${String(counter.seq).padStart(4, "0")}`;
+  return `${opts.prefix}${String(counter.seq).padStart(opts.padding, "0")}`;
+}
+
+export async function nextOrderNo(): Promise<string> {
+  return allocateSequence({ counterId: COUNTER_ID, prefix: "PO-", padding: 4, collection: "primaryorders", field: "orderNo" });
+}
+
+export async function nextChallanNo(): Promise<string> {
+  return allocateSequence({ counterId: "challan", prefix: "CH-", padding: 4, collection: "challans", field: "challanNo" });
+}
+
+export async function nextGrnNo(): Promise<string> {
+  return allocateSequence({ counterId: "grn", prefix: "GRN-", padding: 4, collection: "grns", field: "grnNo" });
+}
+
+export async function nextBundleNo(): Promise<string> {
+  return allocateSequence({ counterId: "bundle", prefix: "BND-", padding: 6, collection: "bundleinstances", field: "number" });
 }

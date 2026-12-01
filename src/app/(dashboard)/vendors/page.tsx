@@ -45,9 +45,10 @@ export default function VendorsPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
-  const { data, loading, page, pages, total, setPage, setSearch, refetch } =
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Vendor>("/api/vendors");
 
   const set = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
@@ -55,6 +56,7 @@ export default function VendorsPage() {
   function openCreate() {
     setForm(emptyForm);
     setEditId(null);
+    setSaveError("");
     setModalOpen(true);
   }
 
@@ -73,17 +75,19 @@ export default function VendorsPage() {
       notes: v.notes || "",
     });
     setEditId(v._id);
+    setSaveError("");
     setModalOpen(true);
   }
 
   async function handleSave() {
-    if (!form.vendorName || !form.contactPerson || !form.phone) return;
+    setSaveError("");
+    if (!form.vendorName || !form.contactPerson || !form.phone) return setSaveError("Fill in the required fields");
     setSaving(true);
     try {
-      if (editId) {
-        await apiPatch(`/api/vendors/${editId}`, form);
-      } else {
-        await apiPost("/api/vendors", form);
+      const res = editId ? await apiPatch(`/api/vendors/${editId}`, form) : await apiPost("/api/vendors", form);
+      if (res.success === false) {
+        setSaveError(res.error?.message ?? "Could not save the vendor");
+        return;
       }
       setModalOpen(false);
       refetch();
@@ -156,6 +160,7 @@ export default function VendorsPage() {
         columns={columns}
         data={data}
         loading={loading}
+        error={error}
         onRowClick={(row) => setDetailId(row._id)}
         emptyMessage="No vendors found. Click 'Add Vendor' to create one."
         pagination={{ page, pages, total, onPageChange: setPage }}
@@ -169,6 +174,7 @@ export default function VendorsPage() {
         title={editId ? "Edit Vendor" : "Add Vendor"}
         maxWidth="max-w-2xl"
       >
+        {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-2 gap-4">
           <FormInput label="Vendor Name" required value={form.vendorName} onChange={(e) => set("vendorName", e.target.value)} />
           <FormInput label="Contact Person" required value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} />

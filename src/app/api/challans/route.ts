@@ -26,9 +26,19 @@ export async function GET() {
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
   if (!user.permissions.includes("inventory.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
+  // Project Managers only see challans/pending days for the projects assigned to them.
+  const isPM = user.role === "PROJECT_MANAGER";
+  const assignedIds = isPM ? (user.assignedProjects || []).map((p) => new mongoose.Types.ObjectId(p)) : null;
+
   const [groups, challans] = await Promise.all([
     ProjectSiteLog.aggregate<DayGroup>([
-      { $match: { type: "dispatch", deliveryStatus: { $in: SENT }, project: { $ne: null } } },
+      {
+        $match: {
+          type: "dispatch",
+          deliveryStatus: { $in: SENT },
+          project: { $ne: null, ...(assignedIds ? { $in: assignedIds } : {}) },
+        },
+      },
       {
         $group: {
           _id: { project: "$project", day: { $dateToString: { format: "%Y-%m-%d", date: "$date" } } },
@@ -37,7 +47,11 @@ export async function GET() {
         },
       },
     ]),
-    Challan.find().populate("project", "projectId name").sort({ createdAt: -1 }).limit(300).lean(),
+    Challan.find(assignedIds ? { project: { $in: assignedIds } } : {})
+      .populate("project", "projectId name")
+      .sort({ createdAt: -1 })
+      .limit(300)
+      .lean(),
   ]);
 
   const key = (p: unknown, d: string) => `${String(p)}|${d}`;
@@ -75,6 +89,8 @@ export async function POST(req: NextRequest) {
   const date = String(body.date ?? "");
   if (!mongoose.isValidObjectId(body.project)) return errorResponse("Choose a project", "VALIDATION_ERROR", 400);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return errorResponse("Invalid dispatch date", "VALIDATION_ERROR", 400);
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === body.project))
+    return errorResponse("Project not found", "NOT_FOUND", 404);
 
   const existing = await Challan.findOne({ project: body.project, dispatchDate: date }).lean();
   if (existing) return successResponse(existing);

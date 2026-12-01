@@ -14,6 +14,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!user.permissions.includes("inventory.issue")) return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
+  if (user.role === "PROJECT_MANAGER") {
+    const entry = await ProjectSiteLog.findById(id).select("project").lean<{ project: unknown }>();
+    if (!entry || !(user.assignedProjects || []).some((p) => String(p) === String(entry.project)))
+      return errorResponse("Not found", "NOT_FOUND", 404);
+  }
+
   const result = await markDispatchInTransit(id, user.id);
   if (!result.ok) return errorResponse(result.message, result.code, result.status);
 
