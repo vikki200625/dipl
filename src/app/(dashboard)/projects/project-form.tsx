@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { apiFetch, apiPatch, apiPost, apiPut } from "@/hooks/use-api";
 import { ExpectedMaterials, type ExpectedItem } from "@/components/projects/expected-materials";
+import { ProjectGst } from "@/components/projects/project-gst";
+import { GSTIN_RE, normaliseGstin } from "@/lib/gst";
 
 export const STATUS_OPTIONS = ["draft", "planning", "approved", "active", "on_hold", "delayed", "completed", "cancelled"];
 export const PRIORITY_OPTIONS = ["low", "medium", "high", "critical"];
 export const TYPE_OPTIONS = ["New Installation", "Maintenance", "AMC", "Renovation", "Inspection", "Other"];
 
-type Ref = string | { _id: string; companyName?: string } | null | undefined;
+type Ref = string | { _id: string; companyName?: string; gst?: string } | null | undefined;
 
 export interface ProjectInput {
   _id?: string;
@@ -24,6 +26,8 @@ export interface ProjectInput {
   status?: string;
   priority?: string;
   budget?: number;
+  customerGst?: string;
+  placeOfSupply?: string;
   location?: string;
   latitude?: number;
   longitude?: number;
@@ -36,6 +40,7 @@ export interface ProjectInput {
 
 const refId = (r: Ref) => (typeof r === "string" ? r : r?._id ?? "");
 const refName = (r: Ref) => (typeof r === "object" && r ? r.companyName ?? "" : "");
+const refGst = (r: Ref) => (typeof r === "object" && r ? r.gst ?? "" : "");
 export const label = (s: string) => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 function toForm(p?: ProjectInput | null) {
@@ -50,6 +55,8 @@ function toForm(p?: ProjectInput | null) {
     status: p?.status ?? "draft",
     priority: p?.priority ?? "medium",
     budget: p?.budget != null ? String(p.budget) : "",
+    customerGst: p?.customerGst ?? refGst(p?.customer),
+    placeOfSupply: p?.placeOfSupply ?? "Maharashtra",
     location: p?.location ?? "",
     latitude: p?.latitude != null ? String(p.latitude) : "",
     longitude: p?.longitude != null ? String(p.longitude) : "",
@@ -66,6 +73,7 @@ export interface Option {
   companyName?: string;
   name?: string;
   role?: string;
+  gst?: string;
 }
 
 export function ProjectFormModal({
@@ -147,6 +155,11 @@ export function ProjectFormModal({
       setError("Enter an expected quantity for every material, or remove it.");
       return;
     }
+    const gstin = normaliseGstin(form.customerGst);
+    if (gstin && !GSTIN_RE.test(gstin)) {
+      setError("Enter a valid 15-character customer GSTIN, or leave it blank.");
+      return;
+    }
     setSaving(true);
     setError("");
 
@@ -161,8 +174,11 @@ export function ProjectFormModal({
         : null;
       if (match) {
         customerId = match._id;
+        // Fill a blank GSTIN on the customer master too, so it appears on challans/invoices.
+        // Never overwrite one that is already on file.
+        if (gstin && !match.gst) await apiPatch(`/api/customers/${match._id}`, { gst: gstin });
       } else {
-        const cRes = await apiPost("/api/customers", { companyName: typedName });
+        const cRes = await apiPost("/api/customers", { companyName: typedName, ...(gstin ? { gst: gstin } : {}) });
         if (cRes.success === false) {
           setSaving(false);
           setError(cRes.error?.message ?? "Could not create the customer.");
@@ -178,6 +194,8 @@ export function ProjectFormModal({
     delete payload.customerName;
     payload.customer = customerId;
     payload.progress = progress;
+    delete payload.customerGst;
+    if (gstin) payload.customerGst = gstin;
     if (form.budget) payload.budget = Number(form.budget);
     if (form.latitude) payload.latitude = Number(form.latitude);
     if (form.longitude) payload.longitude = Number(form.longitude);
@@ -279,6 +297,15 @@ export function ProjectFormModal({
           placeholder="Paste “lat, long” here"
         />
         <FormTextarea label="Description" value={form.description} onChange={set("description")} className="sm:col-span-2" />
+      </div>
+      <div className="mt-6 pt-5 border-t border-paper-200">
+        <ProjectGst
+          taxable={form.budget ? Number(form.budget) : 0}
+          placeOfSupply={form.placeOfSupply}
+          onPlaceOfSupplyChange={(v) => setForm((f) => ({ ...f, placeOfSupply: v }))}
+          gstin={form.customerGst}
+          onGstinChange={(v) => setForm((f) => ({ ...f, customerGst: v }))}
+        />
       </div>
       <div className="mt-6 pt-5 border-t border-paper-200">
         <ExpectedMaterials items={materials} onChange={setMaterials} contractValue={form.budget ? Number(form.budget) : undefined} />

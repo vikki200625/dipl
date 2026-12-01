@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
-import { apiFetch, apiPost, apiPut } from "@/hooks/use-api";
+import { apiFetch, apiPatch, apiPost, apiPut } from "@/hooks/use-api";
 import { ExpectedMaterials, type ExpectedItem } from "@/components/projects/expected-materials";
+import { ProjectGst } from "@/components/projects/project-gst";
+import { GSTIN_RE, normaliseGstin } from "@/lib/gst";
 import { STATUS_OPTIONS, PRIORITY_OPTIONS, TYPE_OPTIONS, label, type Option } from "../project-form";
 
 const emptyForm = {
@@ -19,6 +21,8 @@ const emptyForm = {
   status: "draft",
   priority: "medium",
   budget: "",
+  customerGst: "",
+  placeOfSupply: "Maharashtra",
   location: "",
   latitude: "",
   longitude: "",
@@ -73,6 +77,11 @@ export default function NewProjectPage() {
       setError("Enter an expected quantity for every material, or remove it.");
       return;
     }
+    const gstin = normaliseGstin(form.customerGst);
+    if (gstin && !GSTIN_RE.test(gstin)) {
+      setError("Enter a valid 15-character customer GSTIN, or leave it blank.");
+      return;
+    }
     setSaving(true);
     setError("");
 
@@ -87,8 +96,11 @@ export default function NewProjectPage() {
         : null;
       if (match) {
         customerId = match._id;
+        // Fill a blank GSTIN on the customer master too, so it appears on challans/invoices.
+        // Never overwrite one that is already on file.
+        if (gstin && !match.gst) await apiPatch(`/api/customers/${match._id}`, { gst: gstin });
       } else {
-        const cRes = await apiPost("/api/customers", { companyName: typedName });
+        const cRes = await apiPost("/api/customers", { companyName: typedName, ...(gstin ? { gst: gstin } : {}) });
         if (cRes.success === false) {
           setSaving(false);
           setError(cRes.error?.message ?? "Could not create the customer.");
@@ -103,6 +115,8 @@ export default function NewProjectPage() {
     delete payload.customerName;
     payload.customer = customerId;
     payload.progress = progress;
+    delete payload.customerGst;
+    if (gstin) payload.customerGst = gstin;
     if (form.budget) payload.budget = Number(form.budget);
     if (form.latitude) payload.latitude = Number(form.latitude);
     if (form.longitude) payload.longitude = Number(form.longitude);
@@ -202,6 +216,15 @@ export default function NewProjectPage() {
             placeholder="Paste “lat, long” here"
           />
           <FormTextarea label="Description" value={form.description} onChange={set("description")} className="sm:col-span-2" />
+        </div>
+        <div className="mt-6 pt-5 border-t border-paper-200">
+          <ProjectGst
+            taxable={form.budget ? Number(form.budget) : 0}
+            placeOfSupply={form.placeOfSupply}
+            onPlaceOfSupplyChange={(v) => setForm((f) => ({ ...f, placeOfSupply: v }))}
+            gstin={form.customerGst}
+            onGstinChange={(v) => setForm((f) => ({ ...f, customerGst: v }))}
+          />
         </div>
         <div className="mt-6 pt-5 border-t border-paper-200">
           <ExpectedMaterials items={materials} onChange={setMaterials} contractValue={form.budget ? Number(form.budget) : undefined} />
