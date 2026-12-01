@@ -16,6 +16,10 @@ export interface IProject extends Document {
   status: ProjectStatus;
   priority: Priority;
   budget?: number;
+  /** Customer's GSTIN, recorded against this project and printed on its tax documents. */
+  customerGst?: string;
+  /** State where the work is delivered — decides CGST + SGST (Maharashtra) vs IGST. */
+  placeOfSupply?: string;
   location?: string;
   latitude?: number;
   longitude?: number;
@@ -56,6 +60,8 @@ const ProjectSchema = new Schema<IProject>(
       default: "medium",
     },
     budget: { type: Number, validate: { validator: (v: number) => v == null || Number.isFinite(v), message: "Budget must be a finite number" } },
+    customerGst: { type: String, trim: true, uppercase: true },
+    placeOfSupply: { type: String, trim: true, default: "Maharashtra" },
     location: { type: String, trim: true },
     latitude: { type: Number, min: -90, max: 90 },
     longitude: { type: Number, min: -180, max: 180 },
