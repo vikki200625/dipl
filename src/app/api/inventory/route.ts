@@ -7,9 +7,8 @@ import {
   errorResponse,
   paginatedResponse,
   parsePaginationParams,
+  prefixRegex,
 } from "@/lib/api-utils";
-
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -25,8 +24,8 @@ export async function GET(req: NextRequest) {
   if (params.get("warehouse")) filter.warehouse = params.get("warehouse");
   if (params.get("product")) filter.product = params.get("product");
 
-  if (search) {
-    const re = { $regex: escapeRegex(search), $options: "i" };
+  if (search.trim()) {
+    const re = prefixRegex(search);
     const ids = await Product.find({ $or: [{ name: re }, { sku: re }] }).distinct("_id");
     filter.product = { $in: ids };
   }

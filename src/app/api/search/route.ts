@@ -5,18 +5,20 @@ import { Site } from "@/server/models/site";
 import { Customer } from "@/server/models/customer";
 import { Material } from "@/server/models/material";
 import { Employee } from "@/server/models/employee";
-import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, successResponse, prefixRegex } from "@/lib/api-utils";
 
 export async function GET(req: NextRequest) {
   await connectDB();
   const user = await getAuthenticatedUser();
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
 
-  const q = req.nextUrl.searchParams.get("q");
-  if (!q || q.length < 2) return successResponse({ results: [] });
+  const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
+  // A single character is enough: prefix matching shows every record that starts with it.
+  if (!q) return successResponse({ results: [] });
 
-  const regex = { $regex: q, $options: "i" };
-  const limit = 5;
+  const regex = prefixRegex(q);
+  // Generous cap so one typed letter really does surface all the matching items.
+  const limit = 100;
 
   const [projects, sites, customers, materials, employees] = await Promise.all([
     Project.find({ isDeleted: { $ne: true }, $or: [{ name: regex }, { projectId: regex }] })

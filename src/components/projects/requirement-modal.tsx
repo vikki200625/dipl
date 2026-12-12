@@ -88,7 +88,7 @@ export function RequirementModal({
 
   useEffect(() => {
     const term = extraSearch.trim();
-    if (!extraOpen || term.length < 2) return;
+    if (!extraOpen || !term) return;
     let live = true;
     const t = setTimeout(() => {
       apiFetch(`/api/materials?limit=15&search=${encodeURIComponent(term)}`).then((j) => {
@@ -136,7 +136,7 @@ export function RequirementModal({
 
   const q = search.trim().toLowerCase();
   const results = q
-    ? materials.filter((m) => !lines.some((l) => l.productId === m.productId) && (m.name.toLowerCase().includes(q) || m.sku.toLowerCase().includes(q)))
+    ? materials.filter((m) => !lines.some((l) => l.productId === m.productId) && (m.name.toLowerCase().startsWith(q) || m.sku.toLowerCase().startsWith(q)))
     : materials.filter((m) => !lines.some((l) => l.productId === m.productId));
 
   useEffect(() => {
@@ -348,7 +348,7 @@ export function RequirementModal({
                   onChange={(e) => setExtraSearch(e.target.value)}
                   className="field !pl-8"
                 />
-                {extraSearch.trim().length >= 2 && extraHits.length > 0 && (
+                {extraSearch.trim().length > 0 && extraHits.length > 0 && (
                   <div className="absolute z-10 mt-1 w-full max-h-56 overflow-y-auto card divide-y divide-paper-200 shadow-lg">
                     {extraHits
                       .filter((h) => !lines.some((l) => l.productId === h._id))

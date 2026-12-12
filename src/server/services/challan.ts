@@ -7,9 +7,20 @@ import { nextChallanNo } from "@/server/services/order-no";
 
 const SENT = ["in_transit", "delivered"];
 
-/** Opens the challan for a project's dispatch day, generating it first if it does not exist yet. */
-export async function openChallanForDay(projectId: string, date: string, userId?: string) {
-  const existing = await Challan.findOne({ project: projectId, dispatchDate: date });
+/**
+ * Matches a dispatch line's or challan's journey for a Mongo query. Pre-migration
+ * documents have no `source` field at all — a plain `{ source: "inventory" }` filter
+ * would silently exclude them, since Mongo does not match a missing field against a
+ * literal. Treat "inventory" as "inventory" OR absent; "vendor" has always been set
+ * explicitly at creation, so it needs no such fallback.
+ */
+export function sourceFilter(source: "vendor" | "inventory") {
+  return source === "inventory" ? { $in: ["inventory", null] } : source;
+}
+
+/** Opens the challan for a project's dispatch day and journey, generating it first if it does not exist yet. */
+export async function openChallanForDay(projectId: string, date: string, source: "vendor" | "inventory", userId?: string) {
+  const existing = await Challan.findOne({ project: projectId, dispatchDate: date, source: sourceFilter(source) });
   if (existing) return existing;
 
   const start = new Date(`${date}T00:00:00.000Z`);
@@ -17,6 +28,7 @@ export async function openChallanForDay(projectId: string, date: string, userId?
   const eligible = await ProjectSiteLog.countDocuments({
     type: "dispatch",
     project: projectId,
+    source: sourceFilter(source),
     deliveryStatus: { $in: SENT },
     date: { $gte: start, $lt: end },
   });
@@ -25,11 +37,11 @@ export async function openChallanForDay(projectId: string, date: string, userId?
   for (let attempt = 0; attempt < 5; attempt++) {
     const challanNo = await nextChallanNo();
     try {
-      return await Challan.create({ challanNo, project: projectId, dispatchDate: date, placeOfSupply: "Maharashtra", createdBy: userId });
+      return await Challan.create({ challanNo, project: projectId, dispatchDate: date, source, placeOfSupply: "Maharashtra", createdBy: userId });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (!msg.includes("E11000")) throw err;
-      const again = await Challan.findOne({ project: projectId, dispatchDate: date });
+      const again = await Challan.findOne({ project: projectId, dispatchDate: date, source: sourceFilter(source) });
       if (again) return again;
     }
   }
@@ -66,7 +78,7 @@ export async function getChallanDetail(challanId: string) {
       populate: { path: "customer", select: "companyName address city state pincode gst phone contactPerson" },
     })
     .populate("createdBy", "name")
-    .lean<Record<string, unknown> & { project: { _id: unknown; isDeleted?: boolean } | null; dispatchDate: string }>();
+    .lean<Record<string, unknown> & { project: { _id: unknown; isDeleted?: boolean } | null; dispatchDate: string; source?: "vendor" | "inventory" }>();
   // populate() doesn't filter a soft-deleted project out — without this, a share-token
   // link or direct fetch would keep serving a challan for a project that's been deleted.
   if (!challan || !challan.project || challan.project.isDeleted) return null;
@@ -77,10 +89,11 @@ export async function getChallanDetail(challanId: string) {
     ProjectSiteLog.find({
       type: "dispatch",
       project: challan.project._id,
+      source: sourceFilter(challan.source ?? "inventory"),
       deliveryStatus: { $in: SENT },
       date: { $gte: start, $lt: end },
     })
-      .populate("material", "name make size unit")
+      .populate("material", "name make size unit countedUnit countedUnitSize")
       .sort({ date: 1 })
       .lean(),
     // Not a real fix for multi-site projects (there's no field recording which site a

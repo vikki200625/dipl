@@ -269,12 +269,13 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
       .lean();
     if (logs.length === 0) return;
 
-    // One message per project per dispatch day — the same bucketing the Dispatched page and challans use.
-    const groups = new Map<string, { projectId: string; day: string; logs: typeof logs }>();
+    // One message per project per dispatch day and journey — the same bucketing the Dispatched page and challans use.
+    const groups = new Map<string, { projectId: string; day: string; source: "vendor" | "inventory"; logs: typeof logs }>();
     for (const l of logs) {
       const day = new Date(l.date).toISOString().slice(0, 10);
-      const key = `${String(l.project)}|${day}`;
-      const g = groups.get(key) ?? { projectId: String(l.project), day, logs: [] };
+      const source = l.source ?? "inventory";
+      const key = `${String(l.project)}|${day}|${source}`;
+      const g = groups.get(key) ?? { projectId: String(l.project), day, source, logs: [] as typeof logs };
       g.logs.push(l);
       groups.set(key, g);
     }
@@ -283,7 +284,7 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
     const base = (process.env.PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "").replace(/\/$/, "");
     const canAttachChallan = Boolean(prefix) && base.startsWith("https://");
 
-    for (const { projectId, day, logs: projectLogs } of groups.values()) {
+    for (const { projectId, day, source, logs: projectLogs } of groups.values()) {
       const project = await Project.findById(projectId)
         .select("projectId name projectManager projectEngineer")
         .populate("projectManager", "name phone status isDeleted")
@@ -305,7 +306,7 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
       let challan: { no: string; url: string } | null = null;
       if (canAttachChallan) {
         try {
-          const doc = await openChallanForDay(String(project._id), day);
+          const doc = await openChallanForDay(String(project._id), day, source);
           const token = doc ? await getChallanShareToken(doc._id) : null;
           if (doc && token) challan = { no: doc.challanNo, url: `${base}/api/whatsapp/challan-pdf/${token}` };
         } catch (err) {

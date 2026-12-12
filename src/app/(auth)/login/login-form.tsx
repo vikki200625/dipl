@@ -79,10 +79,6 @@ export function LoginForm() {
       >
         {loading ? "Signing in…" : "Enter control room"}
       </button>
-      <p className="text-[12px] text-ink-400 leading-relaxed">
-        Demo access · ID <span className="tnum font-medium text-ink-700">admin</span> · password{" "}
-        <span className="tnum font-medium text-ink-700">admin</span>
-      </p>
     </form>
   );
 }

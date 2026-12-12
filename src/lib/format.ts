@@ -18,9 +18,10 @@ export function qty(n: number, unit?: string) {
 }
 
 // GI pipe is bought/stocked by the Mtr (that's how the vendor invoices it) but dispatched to
-// site by the Nos (piece) — a standard trading length of 6m per piece. Everywhere a GI pipe
-// quantity is shown, surface both units so site staff counting pieces and the office valuing
-// stock by meter are looking at the same number.
+// site by the Nos (piece) — a standard trading length of 6m per piece. This was the first
+// (and for a while only) material counted differently from how it's stocked, hardcoded here
+// before every material could say so for itself via Material.countedUnit/countedUnitSize —
+// kept as the fallback for any material that still hasn't been given those fields.
 const GI_PIPE_NAME_RE = /^G\.I\.PIPES\b/i;
 export const GI_PIPE_METERS_PER_PIECE = 6;
 
@@ -29,12 +30,27 @@ export function isGiPipe(unit?: string, name?: string) {
   return unit === "Mtr" && !!name && GI_PIPE_NAME_RE.test(name);
 }
 
-export function qtyDual(n: number, unit?: string, name?: string) {
+export interface CountedUnit {
+  unit: string;
+  size: number;
+}
+
+/**
+ * A material's "counted" unit (e.g. Nos) and how many stock units make up
+ * one, if it has one — the material's own `countedUnit`/`countedUnitSize`
+ * take priority; falls back to the legacy GI pipe special case for
+ * materials that predate those fields.
+ */
+export function countedUnitOf(unit?: string, name?: string, countedUnit?: string, countedUnitSize?: number): CountedUnit | null {
+  if (countedUnit && countedUnitSize && countedUnitSize > 0) return { unit: countedUnit, size: countedUnitSize };
+  if (isGiPipe(unit, name)) return { unit: "Nos", size: GI_PIPE_METERS_PER_PIECE };
+  return null;
+}
+
+export function qtyDual(n: number, unit?: string, name?: string, countedUnit?: string, countedUnitSize?: number) {
   const base = qty(n, unit);
-  if (isGiPipe(unit, name)) {
-    return `${base} (${qty(n / GI_PIPE_METERS_PER_PIECE, "Nos")})`;
-  }
-  return base;
+  const counted = countedUnitOf(unit, name, countedUnit, countedUnitSize);
+  return counted ? `${base} (${qty(n / counted.size, counted.unit)})` : base;
 }
 
 export function shortDate(d: string | Date) {

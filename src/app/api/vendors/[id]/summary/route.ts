@@ -9,7 +9,7 @@ import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-
 interface OrderRow {
   _id: unknown;
   orderNo: string;
-  status: "draft" | "placed" | "delivered";
+  status: "draft" | "placed" | "partial" | "delivered";
   totalAmount: number;
   freight?: number;
   gstPercent?: number;

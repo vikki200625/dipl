@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
         lastStatus: r.lastStatus,
         count: r.count,
       }))
-      .filter((c) => !search || c.phone.includes(search) || c.contactName?.toLowerCase().includes(search));
+      .filter((c) => !search || c.phone.includes(search) || c.contactName?.toLowerCase().startsWith(search));
 
     return successResponse({ conversations, configured: isWhatsAppConfigured() });
   }, "settings.view");

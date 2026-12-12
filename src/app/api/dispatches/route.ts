@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { InventoryLog } from "@/server/models/inventory-log";
-import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams, escapeRegex } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams, prefixRegex } from "@/lib/api-utils";
 
 /**
  * Every dispatch (material sent out of inventory to a project site),
@@ -28,9 +28,8 @@ export async function GET(req: NextRequest) {
       : { $in: assigned };
   }
 
-  if (search) {
-    const re = { $regex: escapeRegex(search), $options: "i" };
-    filter.$or = [{ productId: re }];
+  if (search.trim()) {
+    filter.$or = [{ productId: prefixRegex(search) }];
   }
 
   const [rows, total] = await Promise.all([

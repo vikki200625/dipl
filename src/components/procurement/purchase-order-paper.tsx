@@ -3,11 +3,17 @@ import { PO_LETTERHEAD } from "@/config/brand";
 import { rupeesInWords } from "@/lib/number-words";
 
 export interface PurchaseOrderLine {
+  lineId?: string;
   material: string;
   productId: string;
   name: string;
+  make?: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   quantity: number;
+  /** How much has already arrived across all receipts. */
+  receivedQty?: number;
   rate: number;
   amount: number;
 }
@@ -16,8 +22,11 @@ export interface PurchaseOrder {
   _id: string;
   orderNo: string;
   createdAt: string;
+  orderDate?: string;
   expectedDate: string;
   destination: "inventory" | "project";
+  contactPerson?: string;
+  contactNumber?: string;
   status: string;
   lines: PurchaseOrderLine[];
   freight?: number;
@@ -58,8 +67,8 @@ const cell = "border border-black px-2 py-1";
 function PaperRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex">
-      <div className="w-[140px] shrink-0 text-right font-bold pr-2">{label} :</div>
-      <div className="flex-1">{children}</div>
+      <div className="w-[140px] shrink-0 text-left font-bold pr-2">{label} :</div>
+      <div className="flex-1 text-left">{children}</div>
     </div>
   );
 }
@@ -128,7 +137,7 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
         <div className="text-center font-bold py-1 border-r border-black self-end">PURCHASE ORDER</div>
         <div className="font-bold">
           <div className="px-2 py-0.5 border-b border-black">P.O.No.{o.orderNo}</div>
-          <div className="px-2 py-0.5">P.O. Date:-{paperDate(o.createdAt)}</div>
+          <div className="px-2 py-0.5">P.O. Date:-{paperDate(o.orderDate ?? o.createdAt)}</div>
         </div>
       </div>
 
@@ -149,8 +158,8 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
             <b>{toInventory ? "Inventory / Warehouse" : (o.site?.name ?? o.project?.name)?.toUpperCase()}</b>
           </PaperRow>
           <PaperRow label="Site Address">{siteAddress || "—"}</PaperRow>
-          <PaperRow label="Contact Person">{toInventory ? "" : o.site?.contactPerson}</PaperRow>
-          <PaperRow label="Mobile">{toInventory ? "" : o.site?.contactNumber}</PaperRow>
+          <PaperRow label="Contact Person">{o.contactPerson || (toInventory ? "" : o.site?.contactPerson)}</PaperRow>
+          <PaperRow label="Mobile">{o.contactNumber || (toInventory ? "" : o.site?.contactNumber)}</PaperRow>
         </div>
       </div>
 
@@ -171,7 +180,7 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
             return (
               <tr key={i} className="h-8 align-top">
                 <td className={`${cell} text-center`}>{l ? i + 1 : ""}</td>
-                <td className={`${cell} text-center`}>{l ? `${l.name} (${l.productId})` : ""}</td>
+                <td className={`${cell} text-center`}>{l ? `${l.name}${l.make ? ` / ${l.make}` : ""}` : ""}</td>
                 <td className={`${cell} text-center`}>{l?.unit}</td>
                 <td className={`${cell} text-center`}>{l?.quantity}</td>
                 <td className={`${cell} text-center`}>{l?.rate}</td>

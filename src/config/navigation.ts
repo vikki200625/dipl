@@ -17,6 +17,7 @@ import {
   UserCog,
   Shield,
   ScrollText,
+  History,
   TrendingUp,
   ShoppingCart,
   ScanLine,
@@ -114,6 +115,7 @@ export const navigation: NavGroup[] = [
     label: "Operate",
     items: [
       { label: "CEO Dashboard", href: "/ceo", icon: Crown, permission: "dashboard.view" },
+      { label: "CEO Report", href: "/ceo/report", icon: History, permission: "dashboard.view" },
       { label: "Control room", href: "/app", icon: LayoutGrid, permission: "dashboard.view" },
       { label: "Tasks", href: "/tasks", icon: ListTodo, permission: "task.view" },
       { label: "WhatsApp", href: "/whatsapp", icon: MessageCircle, permission: "settings.view" },

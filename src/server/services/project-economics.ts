@@ -16,6 +16,8 @@ export interface MaterialRow {
   sku: string;
   name: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   category: string;
   rate: number;
   planned: number;
@@ -79,6 +81,8 @@ interface MaterialAcc {
   sku: string;
   name: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   category: string;
   rate: number;
   planned: number;
@@ -141,6 +145,8 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         sku: item.sku,
         name: item.name,
         unit: item.unit,
+        countedUnit: item.countedUnit,
+        countedUnitSize: item.countedUnitSize,
         category: item.category,
         rate: item.purchasePrice,
         planned: r.planned ?? 0,
@@ -182,7 +188,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     vendorIds: mongoose.Types.ObjectId[];
     v: { vendorName?: string }[];
     stock: { purchasePrice?: number }[];
-    m: { name: string; unit: string; category: string };
+    m: { name: string; unit: string; category: string; countedUnit?: string; countedUnitSize?: number };
   }>([
     { $match: { project: { $in: ids } } },
     {
@@ -299,10 +305,14 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     } else {
       merged.set(key, {
         projectId: String(r._id.project),
-        productId: r._id.productId,
+        // Must stay the real Material _id, same as the legacy branch above —
+        // the Requirement modal dispatches straight off this field.
+        productId: String(r._id.material),
         sku: r._id.productId,
         name: r.m.name,
         unit: r.m.unit,
+        countedUnit: r.m.countedUnit,
+        countedUnitSize: r.m.countedUnitSize,
         category: r.m.category,
         rate: effectiveRate,
         planned: 0,

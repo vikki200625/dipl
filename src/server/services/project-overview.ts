@@ -37,7 +37,7 @@ export async function getProjectOverviewData(id: string, opts?: { fullHistory?: 
       .limit(movementLimit)
       .lean(),
     ProjectSiteLog.find({ project: oid })
-      .populate("material", "productId name unit category")
+      .populate("material", "productId name unit category countedUnit countedUnitSize")
       .populate("createdBy", "name")
       .sort({ date: -1 })
       .limit(movementLimit)
@@ -53,14 +53,23 @@ export async function getProjectOverviewData(id: string, opts?: { fullHistory?: 
   // Merge old stock transactions and new site logs into a unified transactions array
   const TYPE_MAP: Record<string, string> = { dispatch: "site_issue", consumed: "consumed", returned: "site_return" };
   const newTransactions = siteLogs.map((l) => {
-    const mat = l.material as unknown as { productId: string; name: string; unit: string; category: string } | null;
+    const mat = l.material as unknown as {
+      productId: string;
+      name: string;
+      unit: string;
+      category: string;
+      countedUnit?: string;
+      countedUnitSize?: number;
+    } | null;
     return {
       _id: l._id,
       type: TYPE_MAP[l.type] ?? l.type,
       quantity: l.quantity,
       createdAt: l.date,
       notes: l.note,
-      product: mat ? { sku: mat.productId, name: mat.name, unit: mat.unit, purchasePrice: l.rate } : undefined,
+      product: mat
+        ? { sku: mat.productId, name: mat.name, unit: mat.unit, purchasePrice: l.rate, countedUnit: mat.countedUnit, countedUnitSize: mat.countedUnitSize }
+        : undefined,
       createdBy: l.createdBy as unknown as { name: string } | undefined,
     };
   });

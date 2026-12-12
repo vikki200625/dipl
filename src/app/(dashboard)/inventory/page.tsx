@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, FolderKanban, Plus, Search, Send } from "lucide-react";
+import { Activity, ChevronDown, FolderKanban, Plus, Search, Send } from "lucide-react";
 import { ProjectMaterialsModal } from "@/components/inventory/project-materials-modal";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { AddStockModal } from "@/components/inventory/add-stock-modal";
+import { ActivityModal } from "@/components/inventory/activity-modal";
 import { clsx } from "clsx";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -24,6 +25,8 @@ interface StockRow {
   make?: string;
   size?: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   sheet: string;
   quantity: number;
   purchasePrice: number;
@@ -61,6 +64,7 @@ export default function InventoryStockPage() {
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [addStockOpen, setAddStockOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
 
@@ -119,7 +123,7 @@ export default function InventoryStockPage() {
       className: "text-right",
       render: (r) => (
         <span className={clsx("tnum font-medium", r.quantity <= 10 && "text-neg")}>
-          {qtyDual(r.quantity, r.unit, r.name)}
+          {qtyDual(r.quantity, r.unit, r.name, r.countedUnit, r.countedUnitSize)}
         </span>
       ),
     },
@@ -151,6 +155,9 @@ export default function InventoryStockPage() {
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setAddStockOpen(true)} className="btn-primary">
               <Plus className="h-4 w-4" /> Add Material
+            </button>
+            <button type="button" onClick={() => setActivityOpen(true)} className="btn-ghost">
+              <Activity className="h-3.5 w-3.5" /> What&apos;s changed
             </button>
             <div className="relative" ref={actionsRef}>
               <button
@@ -281,6 +288,8 @@ export default function InventoryStockPage() {
           loadSummary();
         }}
       />
+
+      <ActivityModal open={activityOpen} onClose={() => setActivityOpen(false)} />
     </div>
   );
 }

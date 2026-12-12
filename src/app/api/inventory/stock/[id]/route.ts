@@ -245,7 +245,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   });
 }
 
-/** Edits the material behind a stock line (name, make, size, unit, reorder level) and its purchase rate. */
+const EPS = 1e-6;
+
+/**
+ * Edits the material behind a stock line (name, make, size, unit, reorder
+ * level), its purchase rate, and — with the extra "inventory.adjust"
+ * permission — the actual quantity on hand (a physical recount, damage, a
+ * miscount; anything outside the normal dispatch/add-stock flows).
+ */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await connectDB();
@@ -287,8 +294,35 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const p = Number(body.purchasePrice);
     if (!(p >= 0)) return errorResponse("Rate cannot be negative", "VALIDATION_ERROR", 400);
     log.purchasePrice = p;
-    log.totalValue = log.quantity * p;
   }
+
+  // Quantity on hand is a separate, higher-privilege field: a physical recount, damage,
+  // a miscount. sentOut (what has already left the warehouse) can't be pulled back out
+  // of thin air, so a correction can only move the part still sitting here, uncommitted.
+  const previousQuantity = log.quantity;
+  let quantityDelta: number | undefined;
+  let quantityReason: string | undefined;
+  if (body.quantity !== undefined) {
+    if (!user.permissions.includes("inventory.adjust")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+    const quantity = Number(body.quantity);
+    if (!(quantity >= 0)) return errorResponse("Enter the actual quantity on hand", "VALIDATION_ERROR", 400);
+    const delta = quantity - log.quantity;
+    if (Math.abs(delta) >= EPS) {
+      quantityReason = text(body.quantityReason);
+      if (!quantityReason) return errorResponse("Add a reason for the quantity change", "VALIDATION_ERROR", 400);
+      const sentOut = log.quantity - log.quantityToDispatch;
+      if (quantity < sentOut - EPS)
+        return errorResponse(
+          `Can't go below ${sentOut} ${material.unit} — that much has already left inventory for dispatch`,
+          "VALIDATION_ERROR",
+          400
+        );
+      log.quantity = quantity;
+      log.quantityToDispatch = quantity - sentOut;
+      quantityDelta = delta;
+    }
+  }
+  log.totalValue = log.quantity * log.purchasePrice;
 
   try {
     await material.save();
@@ -302,14 +336,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   await createAuditLog({
     userId: user.id,
-    action: "update",
+    action: quantityDelta !== undefined ? "adjust" : "update",
     module: "materials",
     recordId: material._id.toString(),
-    previousValue: { purchasePrice: previousPrice },
-    newValue: { name: material.name, purchasePrice: log.purchasePrice, minStock: material.minStock },
+    previousValue: { purchasePrice: previousPrice, quantity: previousQuantity },
+    newValue: {
+      name: material.name,
+      purchasePrice: log.purchasePrice,
+      minStock: material.minStock,
+      ...(quantityDelta !== undefined ? { material: material.productId, quantity: log.quantity, delta: quantityDelta, reason: quantityReason } : {}),
+    },
   });
 
-  return successResponse({ ok: true });
+  return successResponse({ ok: true, quantity: log.quantity, quantityToDispatch: log.quantityToDispatch });
 }
 
 /** Removes the material behind a stock line from the catalogue (soft delete — it stops showing up, history is kept). */

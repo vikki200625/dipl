@@ -16,6 +16,8 @@ export interface LineDraft {
   quantity: string;
   rate: string;
   gstPercent: string;
+  /** The PO line this invoice line bills, when capturing against a logistics order. */
+  primaryOrderLine?: string;
 }
 
 export const blankLine = (): LineDraft => ({ product: "", quantity: "", rate: "", gstPercent: "18" });

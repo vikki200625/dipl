@@ -17,6 +17,8 @@ export interface CatalogItem {
   sku: string;
   name: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   purchasePrice: number;
   category: string;
   available: number; // current stock, whichever catalogue it came from
@@ -69,6 +71,8 @@ export async function resolveCatalogItems(ids: (string | mongoose.Types.ObjectId
       sku: m.productId,
       name: m.name,
       unit: m.unit,
+      countedUnit: m.countedUnit,
+      countedUnitSize: m.countedUnitSize,
       purchasePrice: log?.purchasePrice ?? 0,
       category: m.category,
       available: log?.quantityToDispatch ?? 0,

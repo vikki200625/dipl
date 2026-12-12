@@ -13,6 +13,7 @@ import { usePermission, useUserRole } from "@/hooks/use-permission";
 interface Category {
   _id: string;
   name: string;
+  code?: string;
   description?: string;
   parent?: string;
   createdAt: string;
@@ -20,6 +21,7 @@ interface Category {
 
 const emptyForm = {
   name: "",
+  code: "",
   description: "",
   parent: "",
 };
@@ -49,6 +51,7 @@ export default function CategoriesPage() {
   function openEdit(c: Category) {
     setForm({
       name: c.name,
+      code: c.code || "",
       description: c.description || "",
       parent: c.parent || "",
     });
@@ -60,6 +63,8 @@ export default function CategoriesPage() {
   async function handleSave() {
     setSaveError("");
     if (!form.name) return setSaveError("Name is required");
+    if (!form.code.trim()) return setSaveError("Code is required (short prefix, e.g. VLV)");
+    if (!/^[A-Za-z][A-Za-z0-9]{1,5}$/.test(form.code.trim())) return setSaveError("Code must be 2-6 letters/digits, start with a letter");
     setSaving(true);
     try {
       const res = editId ? await apiPatch(`/api/categories/${editId}`, form) : await apiPost("/api/categories", form);
@@ -81,6 +86,7 @@ export default function CategoriesPage() {
 
   const columns: Column<Category>[] = [
     { key: "name", label: "Name" },
+    { key: "code", label: "Code", render: (row) => <span className="font-mono text-[12px] uppercase">{row.code || "—"}</span> },
     { key: "description", label: "Description" },
     {
       key: "actions",
@@ -143,6 +149,7 @@ export default function CategoriesPage() {
         {saveError && <p className="mb-3 text-[13px] text-red-600">{saveError}</p>}
         <div className="grid grid-cols-1 gap-4">
           <FormInput label="Name" required value={form.name} onChange={(e) => set("name", e.target.value)} />
+          <FormInput label="Code" required value={form.code} onChange={(e) => set("code", e.target.value.toUpperCase())} placeholder="e.g. VLV, CPVC" />
           <FormInput label="Parent Category" value={form.parent} onChange={(e) => set("parent", e.target.value)} placeholder="Parent category name" />
           <FormTextarea label="Description" value={form.description} onChange={(e) => set("description", e.target.value)} />
         </div>

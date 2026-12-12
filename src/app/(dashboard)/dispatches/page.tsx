@@ -128,9 +128,9 @@ export default function DispatchesPage() {
       q
         ? rows.filter(
             (r) =>
-              r.material?.name.toLowerCase().includes(q) ||
-              r.productId.toLowerCase().includes(q) ||
-              r.project?.name.toLowerCase().includes(q)
+              r.material?.name.toLowerCase().startsWith(q) ||
+              r.productId.toLowerCase().startsWith(q) ||
+              r.project?.name.toLowerCase().startsWith(q)
           )
         : rows,
     [rows, q]

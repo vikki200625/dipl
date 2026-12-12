@@ -478,10 +478,6 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes ceo-sheen {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-}
 @keyframes ceo-shimmer {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }
@@ -495,19 +491,6 @@
   transform: translateY(-3px);
   border-color: rgb(var(--ink) / 0.22);
   box-shadow: var(--elev-card), 0 14px 34px -18px rgb(var(--ink) / 0.4);
-}
-.ceo-hero {
-  background-image: linear-gradient(110deg,
-    rgb(var(--ink) / 0.05) 0%,
-    rgb(var(--brand-500) / 0.14) 30%,
-    rgb(var(--pos) / 0.10) 55%,
-    rgb(var(--ink) / 0.05) 100%);
-  background-size: 220% 100%;
-  animation: ceo-sheen 9s ease-in-out infinite;
-}
-/* The hero carries both the entrance and the ambient sheen — keep both. */
-.ceo-hero.ceo-fade {
-  animation: ceo-fade 0.7s ease forwards, ceo-sheen 9s ease-in-out infinite;
 }
 .ceo-skeleton {
   background: linear-gradient(90deg,
@@ -608,6 +591,30 @@
   background: linear-gradient(90deg, rgb(var(--brand-500)), rgb(var(--pos)));
   animation: ceo-accent 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+/* Cream portfolio hero: quiet, deliberate motion only — a rule that draws
+   across the top, figures that rise in sequence, and a soft hover lift. */
+.ceo-hero-rule {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  transform-origin: left;
+  background: linear-gradient(90deg, rgb(var(--brand-500) / 0.75), rgb(var(--pos) / 0.55) 45%, transparent 100%);
+  animation: ceo-accent 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s both;
+}
+.ceo-metric {
+  transition: background-color 0.3s ease;
+}
+.ceo-metric:hover {
+  background-color: rgb(var(--paper-100) / 0.55);
+}
+.ceo-figure {
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ceo-metric:hover .ceo-figure {
+  transform: translateY(-2px);
+}
 .ceo-row-in { animation: ceo-fade 0.5s ease both; }
 .ceo-bar-track {
   height: 5px;
@@ -627,10 +634,12 @@
   transition: width 1.1s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @media (prefers-reduced-motion: reduce) {
-  .ceo-rise, .ceo-fade, .ceo-skeleton, .ceo-hero { animation: none !important; opacity: 1; }
+  .ceo-rise, .ceo-fade, .ceo-skeleton { animation: none !important; opacity: 1; }
   .ceo-hover, .ceo-icon-lift, .ceo-shine::after, .ceo-bar-fill { transition: none !important; animation: none !important; width: var(--bar-width, 0%); }
   .ceo-hover:hover, .ceo-hover:hover .ceo-icon-lift { transform: none; }
-  .ceo-orb, .ceo-live-ring, .ceo-accent { animation: none !important; }
+  .ceo-orb, .ceo-live-ring, .ceo-accent, .ceo-hero-rule { animation: none !important; }
+  .ceo-metric, .ceo-figure { transition: none !important; }
+  .ceo-metric:hover .ceo-figure { transform: none; }
   .ceo-reveal { opacity: 1; transform: none; transition: none; }
   .ceo-shine::after { display: none; }
 }

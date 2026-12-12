@@ -97,12 +97,6 @@ export default function LandingPage() {
                 >
                   Open control room
                 </Link>
-                <Link
-                  href="/login"
-                  className="btn border border-[#fcfaf6]/25 text-[#fcfaf6] hover:bg-[#fcfaf6]/10 py-2.5 px-5 text-[14px]"
-                >
-                  Demo: admin / admin
-                </Link>
               </div>
             </div>
           </div>

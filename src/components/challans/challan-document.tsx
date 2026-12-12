@@ -12,7 +12,7 @@ import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { usePermission } from "@/hooks/use-permission";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { inr, qtyDual, isGiPipe, GI_PIPE_METERS_PER_PIECE, shortDate } from "@/lib/format";
+import { inr, qtyDual, countedUnitOf, shortDate } from "@/lib/format";
 import { rupeesInWords } from "@/lib/number-words";
 
 interface Line {
@@ -25,7 +25,7 @@ interface Line {
   billingType?: "billable" | "non-billable";
   complimentary?: boolean;
   referenceNo?: string;
-  material?: { name: string; make?: string; size?: string; unit: string };
+  material?: { name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number };
 }
 
 interface Challan {
@@ -148,11 +148,99 @@ function TransportModal({ challan, onClose, onSaved }: { challan: Challan; onClo
   );
 }
 
+function EditPricesModal({ challan, onClose, onSaved }: { challan: Challan; onClose: () => void; onSaved: () => void }) {
+  const lines = challan.lines;
+  const [rates, setRates] = useState<Record<string, string>>(
+    Object.fromEntries(lines.map((l) => [l._id, l.rate ? String(l.rate) : ""]))
+  );
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const changed = lines.filter((l) => {
+    const typed = rates[l._id];
+    return typed !== "" && Number(typed) !== l.rate;
+  });
+  const deliveredChanged = changed.filter((l) => l.deliveryStatus === "delivered");
+  const blocked = deliveredChanged.length > 0 && !acknowledged;
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    for (const l of changed) {
+      const res = await apiPatch(`/api/dispatches/${l._id}`, { rate: Number(rates[l._id]) });
+      if (res.success === false) {
+        setSaving(false);
+        return setError(res.error?.message ?? `Could not save the rate for ${l.material?.name ?? l.productId}.`);
+      }
+    }
+    setSaving(false);
+    onSaved();
+    onClose();
+  }
+
+  return (
+    <Modal open onClose={() => !saving && onClose()} title="Edit prices" maxWidth="max-w-xl">
+      <div className="space-y-4">
+        <div className="space-y-3">
+          {lines.map((l) => (
+            <div key={l._id} className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-medium text-ink-900 truncate">{l.material?.name ?? l.productId}</div>
+                <div className="text-[11.5px] text-ink-400">
+                  {l.productId} · qty {l.quantity}
+                  {l.deliveryStatus === "delivered" && <span className="ml-1.5 chip bg-pos/10 text-pos">Delivered</span>}
+                </div>
+              </div>
+              <div className="w-32 shrink-0">
+                <FormInput
+                  label="Rate (₹)"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={rates[l._id] ?? ""}
+                  onChange={(e) => setRates((r) => ({ ...r, [l._id]: e.target.value }))}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+        {deliveredChanged.length > 0 && (
+          <label className="flex items-start gap-2.5 bg-amber-50 ring-1 ring-amber-200 px-3.5 py-3 text-[12.5px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800">
+            <input
+              type="checkbox"
+              checked={acknowledged}
+              onChange={(e) => setAcknowledged(e.target.checked)}
+              className="mt-0.5 shrink-0"
+            />
+            <span>
+              {deliveredChanged.length === 1
+                ? "This material has already been delivered."
+                : `${deliveredChanged.length} of these materials have already been delivered.`}{" "}
+              Changing the rate updates figures already used in the project&apos;s cost reports and GRN value. I understand and want to save anyway.
+            </span>
+          </label>
+        )}
+        {error && <p className="text-[13px] text-neg">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={saving || changed.length === 0 || blocked}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export function ChallanDocument({ challanId }: { challanId: string }) {
   const router = useRouter();
   const canEdit = usePermission("inventory.issue");
   const [state, setState] = useState<{ id: string; challan?: Challan; error?: string } | null>(null);
   const [editing, setEditing] = useState(false);
+  const [editingPrices, setEditingPrices] = useState(false);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -226,6 +314,11 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
             <ArrowLeft className="h-3.5 w-3.5" /> Back
           </button>
           <div className="flex gap-2">
+            {canEdit && c && (
+              <Button variant="secondary" onClick={() => setEditingPrices(true)}>
+                <Pencil className="h-4 w-4" /> Edit prices
+              </Button>
+            )}
             {canEdit && c && (
               <Button variant="secondary" onClick={() => setEditing(true)}>
                 <Pencil className="h-4 w-4" /> Transport details
@@ -303,7 +396,7 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                                 {r.referenceNo && ` · ${r.referenceNo}`}
                               </div>
                             </td>
-                            <td className="tdn">{qtyDual(r.quantity, r.material?.unit, r.material?.name)}</td>
+                            <td className="tdn">{qtyDual(r.quantity, r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize)}</td>
                             <td className="tdn">{r.free ? "—" : inr(r.taxable)}</td>
                             <td className="tdn font-medium">{r.free ? "—" : inr(r.total)}</td>
                             <td className="td">
@@ -447,7 +540,11 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                     <td className={cell} />
                     <td className={cell}>
                       {r?.quantity}
-                      {r && isGiPipe(r.material?.unit, r.material?.name) && ` (${(r.quantity / GI_PIPE_METERS_PER_PIECE).toFixed(2)} Nos)`}
+                      {r &&
+                        (() => {
+                          const counted = countedUnitOf(r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize);
+                          return counted && ` (${(r.quantity / counted.size).toFixed(2)} ${counted.unit})`;
+                        })()}
                     </td>
                     <td className={cell}>{r?.material?.unit}</td>
                   </tr>
@@ -482,6 +579,7 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
       )}
 
       {editing && c && <TransportModal challan={c} onClose={() => setEditing(false)} onSaved={() => setReload((n) => n + 1)} />}
+      {editingPrices && c && <EditPricesModal challan={c} onClose={() => setEditingPrices(false)} onSaved={() => setReload((n) => n + 1)} />}
     </div>
   );
 }

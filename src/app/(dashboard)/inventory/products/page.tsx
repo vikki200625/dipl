@@ -10,7 +10,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch, apiPost, useFetch } from "@/hooks/use-api";
-import { inr, inrShort, qty, shortDate } from "@/lib/format";
+import { inr, inrShort, qtyDual, shortDate } from "@/lib/format";
 import { PendingDeliveriesBell } from "@/components/inventory/pending-deliveries-bell";
 import { StockQuickView } from "@/components/inventory/stock-quick-view";
 
@@ -24,6 +24,8 @@ interface Material {
   make?: string;
   modelNo?: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   size?: string;
   specs?: Record<string, string | number>;
   sheet: string;
@@ -62,12 +64,13 @@ const TAB_LABELS: Record<string, string> = {
 };
 
 const emptyForm = {
-  productId: "",
   name: "",
   category: "",
   make: "",
   modelNo: "",
   unit: "Nos",
+  countedUnit: "",
+  countedUnitSize: "",
   size: "",
   quantity: "",
   purchasePrice: "",
@@ -122,13 +125,15 @@ export default function MaterialCataloguePage() {
   }
 
   async function handleSave() {
-    if (!form.productId || !form.name || !form.category || !form.unit) return;
+    if (!form.name || !form.category || !form.unit) return;
     setSaving(true);
     setSaveError("");
     const res = await apiPost("/api/materials", {
       ...form,
       quantity: form.quantity ? Number(form.quantity) : 0,
       purchasePrice: form.purchasePrice ? Number(form.purchasePrice) : 0,
+      countedUnit: form.countedUnit || undefined,
+      countedUnitSize: form.countedUnitSize ? Number(form.countedUnitSize) : undefined,
     });
     setSaving(false);
     if (res.success === false) {
@@ -180,7 +185,7 @@ export default function MaterialCataloguePage() {
       label: "Qty",
       className: "text-right",
       render: (r) => (
-        <span className="tnum font-medium">{r.available > 0 ? qty(r.available, r.unit) : <span className="text-ink-400">—</span>}</span>
+        <span className="tnum font-medium">{r.available > 0 ? qtyDual(r.available, r.unit, r.name, r.countedUnit, r.countedUnitSize) : <span className="text-ink-400">—</span>}</span>
       ),
     },
     {
@@ -301,11 +306,10 @@ export default function MaterialCataloguePage() {
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Material" maxWidth="max-w-2xl">
         <div className="grid grid-cols-2 gap-4">
-          <FormInput label="Code" required value={form.productId} onChange={(e) => set("productId", e.target.value)} placeholder="e.g. CBL-010" />
           <FormInput label="Description" required value={form.name} onChange={(e) => set("name", e.target.value)} className="col-span-2" />
           <FormSelect label="Category" required value={form.category} onChange={(e) => set("category", e.target.value)}>
             <option value="">Select category</option>
-            {[...new Set([...(summary?.categories ?? []), ...categories])].map((c) => (
+            {[...new Set([...(summary?.categories ?? []), ...categories].filter((c): c is string => !!c && !!c.trim()))].sort((a, b) => a.localeCompare(b)).map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </FormSelect>
@@ -315,7 +319,27 @@ export default function MaterialCataloguePage() {
           <FormInput label="Size / Spec" value={form.size} onChange={(e) => set("size", e.target.value)} className="col-span-2" />
           <FormInput label="Initial quantity" type="number" min="0" value={form.quantity} onChange={(e) => set("quantity", e.target.value)} />
           <FormInput label="Purchase rate" type="number" min="0" value={form.purchasePrice} onChange={(e) => set("purchasePrice", e.target.value)} />
+          <FormInput
+            label="Counted in (optional)"
+            value={form.countedUnit}
+            onChange={(e) => set("countedUnit", e.target.value)}
+            placeholder="e.g. Nos"
+          />
+          <FormInput
+            label={`${form.unit || "unit"} per ${form.countedUnit || "counted unit"}`}
+            type="number"
+            min="0"
+            step="0.01"
+            value={form.countedUnitSize}
+            onChange={(e) => set("countedUnitSize", e.target.value)}
+            placeholder="e.g. 6"
+          />
         </div>
+        <p className="mt-2 text-[12px] text-ink-400">
+          Code is auto-generated from the category (e.g. VLV-063). If this material is physically counted in a
+          different unit than it&apos;s stocked in (e.g. pipes stocked by the Mtr but counted in Nos), set both
+          fields above so quantities show both everywhere.
+        </p>
         {saveError && <p className="mt-3 text-[13px] text-neg">{saveError}</p>}
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={saving}>Cancel</Button>

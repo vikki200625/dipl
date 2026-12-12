@@ -12,7 +12,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { Chip, StatusBadge } from "@/components/ui/status-badge";
 import { LineEditor, blankLine, lineTotals, type LineDraft, type SkuOption } from "@/components/procurement/line-editor";
-import { useFetch, apiFetch, apiPost } from "@/hooks/use-api";
+import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { inr, inrShort, qty, shortDate } from "@/lib/format";
 
@@ -21,9 +21,10 @@ interface Invoice {
   invoiceNo: string;
   date: string;
   vendor?: { _id: string; vendorName: string };
-  purchaseOrder?: { poNumber: string };
-  warehouse?: { name: string };
-  lines: { product?: { sku: string; name: string; unit: string }; quantity: number; rate: number; gstPercent: number }[];
+  purchaseOrder?: { _id: string; poNumber: string };
+  primaryOrder?: { orderNo: string };
+  warehouse?: { _id: string; name: string };
+  lines: { product?: { _id: string; sku: string; name: string; unit: string }; quantity: number; rate: number; gstPercent: number; primaryOrderLine?: string }[];
   taxable: number;
   gst: number;
   total: number;
@@ -31,6 +32,22 @@ interface Invoice {
   status: string;
   postedAt?: string;
   notes?: string;
+  challanNumber?: string;
+  receivedBy?: string;
+  receivedAt?: string;
+  /** Set once a real delivery has been recorded against the logistics order — the point past which this can no longer be edited. */
+  deliveryReceipt?: string;
+}
+
+interface OpenPoLine {
+  lineId?: string;
+  product?: { _id: string; sku?: string; name?: string; unit?: string } | string;
+  quantity: number;
+  rate: number;
+  receivedQty: number;
+  sku?: string;
+  name?: string;
+  unit?: string;
 }
 
 interface OpenPo {
@@ -38,15 +55,98 @@ interface OpenPo {
   poNumber: string;
   vendor?: { _id: string; vendorName: string } | string;
   status: string;
-  lines: { product?: { _id: string } | string; quantity: number; rate: number; receivedQty: number }[];
+  lines: OpenPoLine[];
+  source?: "purchase" | "primary";
+}
+
+interface PrimaryOrderLine {
+  lineId?: string;
+  material?: { _id: string } | string;
+  productId?: string;
+  name?: string;
+  unit?: string;
+  quantity: number;
+  rate: number;
+  receivedQty?: number;
+}
+
+interface PrimaryOrder {
+  _id: string;
+  orderNo: string;
+  vendor?: { _id: string; vendorName: string } | string;
+  status: string;
+  invoiceCaptured?: boolean;
+  lines?: PrimaryOrderLine[];
 }
 
 const refId = (r: { _id: string } | string | undefined) => (typeof r === "string" ? r : r?._id ?? "");
 
-function CaptureModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+interface Material {
+  _id: string;
+  productId: string;
+  name: string;
+  unit: string;
+  purchasePrice?: number;
+}
+
+function toSku(m: Material): SkuOption {
+  return { _id: m._id, sku: m.productId, name: m.name, unit: m.unit, purchasePrice: m.purchasePrice };
+}
+
+/** Merge SKU options without dropping ones injected from a prefilled PO. */
+function mergeSkus(base: SkuOption[], extra: SkuOption[]): SkuOption[] {
+  const byId = new Map(base.map((p) => [p._id, p]));
+  for (const p of extra) if (p._id && !byId.has(p._id)) byId.set(p._id, p);
+  return [...byId.values()];
+}
+
+/** Map a logistics PrimaryOrder onto the PO shape used by the picker. */
+function primaryToPo(orders: PrimaryOrder[]): OpenPo[] {
+  return orders.map((o) => ({
+    _id: o._id,
+    poNumber: o.orderNo,
+    vendor: o.vendor,
+    status: o.invoiceCaptured ? `${o.status} · invoice` : o.status,
+    // Keep the real lines: picking a logistics PO must fill the invoice lines.
+    lines: (o.lines ?? []).map((l) => ({
+      lineId: l.lineId,
+      product: refId(l.material as { _id: string } | string),
+      quantity: l.quantity,
+      rate: l.rate,
+      receivedQty: l.receivedQty ?? 0,
+      sku: l.productId,
+      name: l.name,
+      unit: l.unit,
+    })),
+    source: "primary",
+  }));
+}
+
+function CaptureModal({
+  open,
+  onClose,
+  onSaved,
+  editing,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+  /** When set, the modal edits this draft bill instead of capturing a new one. */
+  editing?: Invoice | null;
+}) {
   const canPost = usePermission("inventory.receive");
   const today = new Date().toISOString().slice(0, 10);
-  const blank = { invoiceNo: "", vendor: "", purchaseOrder: "", warehouse: "", date: today, notes: "" };
+  const blank = {
+    invoiceNo: "",
+    vendor: "",
+    purchaseOrder: "",
+    warehouse: "",
+    date: today,
+    notes: "",
+    challanNumber: "",
+    receivedBy: "",
+    receivedAt: today,
+  };
   const [form, setForm] = useState(blank);
   const [lines, setLines] = useState<LineDraft[]>([blankLine()]);
   const [vendors, setVendors] = useState<{ _id: string; vendorName: string }[]>([]);
@@ -56,39 +156,279 @@ function CaptureModal({ open, onClose, onSaved }: { open: boolean; onClose: () =
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  // Opening fresh (not to edit a specific bill) must not carry over a previous edit's form.
+  const [openedWith, setOpenedWith] = useState(false);
+  if (open !== openedWith) {
+    setOpenedWith(open);
+    if (open && !editing) {
+      setForm(blank);
+      setLines([blankLine()]);
+      setError("");
+    }
+  }
+
   useEffect(() => {
     if (!open) return;
     apiFetch("/api/vendors?limit=100&sort=vendorName").then((j) => j.success && setVendors(j.data));
     apiFetch("/api/warehouses?limit=100&sort=name").then((j) => j.success && setWarehouses(j.data));
-    apiFetch("/api/products?limit=100&sort=sku").then((j) => j.success && setProducts(j.data));
-    Promise.all([apiFetch("/api/purchase-orders?status=open&limit=100"), apiFetch("/api/purchase-orders?status=partial&limit=100")]).then(
-      ([a, b]) => setPos([...(a.success ? a.data : []), ...(b.success ? b.data : [])])
+    apiFetch("/api/materials?limit=500&sort=name").then(
+      (j) => j.success && setProducts((prev) => mergeSkus(prev, (j.data as Material[]).map(toSku)))
     );
+    Promise.all([
+      apiFetch("/api/purchase-orders?status=open&limit=100"),
+      apiFetch("/api/purchase-orders?status=partial&limit=100"),
+      apiFetch("/api/primary-orders?limit=100"),
+    ]).then(([a, b, c]) => {
+      const loaded = [
+        ...(a.success ? a.data : []),
+        ...(b.success ? b.data : []),
+        ...(c.success ? primaryToPo(c.data as PrimaryOrder[]) : []),
+      ] as OpenPo[];
+      // Merge rather than replace: a prefilled order may have been injected
+      // already, and this list only holds the first page of orders.
+      setPos((prev) => {
+        const byId = new Map(loaded.map((p) => [p._id, p]));
+        for (const p of prev) if (!byId.has(p._id)) byId.set(p._id, p);
+        return [...byId.values()];
+      });
+    });
   }, [open]);
 
-  const vendorPos = pos.filter((p) => refId(p.vendor as { _id: string }) === form.vendor);
+  /* Editing an existing draft: prefill from the invoice itself, not from the URL/PO flow. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  if (open && editing && editing._id !== editingId) {
+    setEditingId(editing._id);
+    setProducts((prev) =>
+      mergeSkus(
+        prev,
+        editing.lines
+          .filter((l) => l.product)
+          .map((l) => ({
+            _id: l.product!._id,
+            sku: l.product!.sku,
+            name: l.product!.name,
+            unit: l.product!.unit,
+          }))
+      )
+    );
+    setForm({
+      invoiceNo: editing.invoiceNo,
+      vendor: editing.vendor?._id ?? "",
+      purchaseOrder: editing.purchaseOrder?._id ?? "",
+      warehouse: editing.warehouse?._id ?? "",
+      date: editing.date.slice(0, 10),
+      notes: editing.notes ?? "",
+      challanNumber: editing.challanNumber ?? "",
+      receivedBy: editing.receivedBy ?? "",
+      receivedAt: (editing.receivedAt ?? editing.date).slice(0, 10),
+    });
+    setLines(
+      editing.lines.map((l) => ({
+        product: l.product?._id ?? "",
+        quantity: String(l.quantity),
+        rate: String(l.rate),
+        gstPercent: String(l.gstPercent),
+        primaryOrderLine: l.primaryOrderLine,
+      }))
+    );
+  }
+  if (!open && editingId !== null) setEditingId(null);
 
-  function pickPo(id: string) {
-    setForm({ ...form, purchaseOrder: id });
+  /* Auto-fill when redirected from Logistics: ?prefill=1&vendor=&primaryOrder=&orderNo= */
+  useEffect(() => {
+    if (!open || editing) return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("prefill") !== "1") return;
+
+    const vendorParam = sp.get("vendor") ?? "";
+    const primaryOrderId = sp.get("primaryOrder") ?? "";
+    const orderNoParam = sp.get("orderNo") ?? "";
+
+    // The URL's `lines` payload is only a fallback (it can be long or truncated).
+    // The order itself is the authoritative source, so fetch it by id.
+    let fallbackLines: LineDraft[] = [];
+    let fallbackSkus: SkuOption[] = [];
+    try {
+      const raw = JSON.parse(sp.get("lines") ?? "[]") as {
+        material: string;
+        productId?: string;
+        name?: string;
+        unit?: string;
+        quantity: number;
+        rate: number;
+      }[];
+      fallbackLines = raw.map((l) => ({
+        product: l.material,
+        quantity: String(l.quantity ?? ""),
+        rate: l.rate ? String(l.rate) : "",
+        gstPercent: "18",
+      }));
+      fallbackSkus = raw
+        .filter((l) => l.material)
+        .map((l) => ({
+          _id: l.material,
+          sku: l.productId ?? "",
+          name: l.name ?? "Material",
+          unit: l.unit ?? "Nos",
+          purchasePrice: l.rate ? Number(l.rate) : undefined,
+        }));
+    } catch {
+      /* ignore malformed prefill */
+    }
+
+    let live = true;
+
+    (async () => {
+      let order: PrimaryOrder | undefined;
+      if (primaryOrderId) {
+        const j = await apiFetch(`/api/primary-orders/${primaryOrderId}`);
+        if (!live) return;
+        if (j.success) order = j.data as PrimaryOrder;
+      }
+
+      const orderLines = order?.lines ?? [];
+      const lines: LineDraft[] = orderLines.length
+        ? orderLines
+            // Pre-fill what is still unbilled: PO line balance when known, else ordered.
+            .map((l) => ({ ...l, quantity: Math.max(0, l.quantity - ((l as { receivedQty?: number }).receivedQty ?? 0)) }))
+            .map((l) => ({
+              product: refId(l.material),
+              quantity: String(l.quantity ?? ""),
+              rate: l.rate ? String(l.rate) : "",
+              gstPercent: "18",
+              primaryOrderLine: (l as { lineId?: string }).lineId || undefined,
+            }))
+        : fallbackLines;
+      const skus: SkuOption[] = orderLines.length
+        ? orderLines
+            .filter((l) => refId(l.material))
+            .map((l) => ({
+              _id: refId(l.material),
+              sku: l.productId ?? "",
+              name: l.name ?? "Material",
+              unit: l.unit ?? "Nos",
+              purchasePrice: l.rate ? Number(l.rate) : undefined,
+            }))
+        : fallbackSkus;
+
+      const vendor = refId(order?.vendor) || vendorParam;
+      const orderNo = order?.orderNo || orderNoParam;
+
+      // Make the order selectable in "Against purchase order" even when it's not
+      // in the first 100 orders the picker loaded, and add its materials to the
+      // SKU list even when they fall outside the first 500 catalogue rows.
+      if (order) setPos((prev) => [...prev.filter((p) => p._id !== order!._id), ...primaryToPo([order!])]);
+
+      setProducts((prev) => mergeSkus(prev, skus));
+      setForm((f) => ({
+        ...f,
+        vendor,
+        purchaseOrder: primaryOrderId,
+        // Invoice number is the supplier's own number — never auto-fill it from the PO.
+        invoiceNo: "",
+        notes: orderNo ? `Invoice for purchase order ${orderNo}` : f.notes,
+      }));
+      setLines(lines.length ? lines : [blankLine()]);
+
+      // Drop the prefill flag so closing and reopening the form starts clean
+      // instead of silently refilling the same order again.
+      window.history.replaceState({}, "", window.location.pathname);
+    })();
+
+    return () => {
+      live = false;
+    };
+  }, [open, editing]);
+
+  // Match by supplier id, normalising how the vendor reference was stored/populated.
+  const vendorPos = pos.filter((p) => refId(p.vendor as { _id: string } | string) === form.vendor);
+
+  async function pickPo(id: string) {
     const po = pos.find((p) => p._id === id);
-    if (!po) return;
-    const outstanding = po.lines
-      .filter((l) => l.quantity - l.receivedQty > 0)
-      .map((l) => ({ product: refId(l.product), quantity: String(l.quantity - l.receivedQty), rate: String(l.rate), gstPercent: "18" }));
-    if (outstanding.length) setLines(outstanding);
+    if (!po) {
+      setForm((f) => ({ ...f, purchaseOrder: id }));
+      return;
+    }
+
+    // Picking a PO also selects its supplier and fills the outstanding lines.
+    setForm((f) => ({ ...f, purchaseOrder: id, vendor: refId(po.vendor) || f.vendor }));
+
+    // What's still to bill per PO line: ordered minus invoice lines already captured
+    // against it (an order can carry several invoices, one per delivery).
+    const billedByLine = new Map<string, number>();
+    if (po.source === "primary") {
+      const full = await apiFetch(`/api/primary-orders/${id}`);
+      if (full.success) {
+        const invoices = (full.data as { invoices?: { lines?: { primaryOrderLine?: string; quantity?: number }[] }[] }).invoices ?? [];
+        for (const inv of invoices)
+          for (const il of inv.lines ?? [])
+            if (il.primaryOrderLine)
+              billedByLine.set(il.primaryOrderLine, (billedByLine.get(il.primaryOrderLine) ?? 0) + (Number(il.quantity) || 0));
+      }
+    }
+    const remainingToBill = po.lines
+      .map((l) => ({ ...l, _remaining: Math.max(0, l.quantity - (billedByLine.get(l.lineId ?? "") ?? 0)) }))
+      .filter((l) => l._remaining > 1e-6);
+    const outstanding =
+      po.source === "primary"
+        ? remainingToBill
+        : po.lines.filter((l) => l.quantity - l.receivedQty > 0).map((l) => ({ ...l, _remaining: undefined }));
+    const qtyFor = (l: OpenPoLine & { _remaining?: number }) => {
+      if (l._remaining !== undefined) return l._remaining;
+      const remainingToReceive = l.quantity - l.receivedQty;
+      return remainingToReceive > 0 ? remainingToReceive : l.quantity;
+    };
+
+    // The SKU picker only loads the first page of materials, so add any PO line
+    // whose material isn't loaded yet — otherwise the select renders blank.
+    if (outstanding.length) {
+      setProducts((prev) => {
+        const byId = new Map(prev.map((p) => [p._id, p]));
+        for (const l of outstanding) {
+          const pid = refId(l.product);
+          if (!pid || byId.has(pid)) continue;
+          const ref = typeof l.product === "object" ? l.product : undefined;
+          byId.set(pid, {
+            _id: pid,
+            sku: l.sku || ref?.sku || "",
+            name: l.name || ref?.name || "Material",
+            unit: l.unit || ref?.unit || "Nos",
+            purchasePrice: l.rate,
+          });
+        }
+        return [...byId.values()];
+      });
+      setLines(
+        outstanding.map((l) => ({
+          product: refId(l.product),
+          quantity: String(qtyFor(l as OpenPoLine & { _remaining?: number })),
+          rate: String(l.rate),
+          gstPercent: "18",
+          primaryOrderLine: l.lineId || undefined,
+        }))
+      );
+    }
   }
 
   async function save(post: boolean) {
     setSaving(true);
     setError("");
-    const res = await apiPost("/api/invoices", {
+    const body = {
       ...form,
       purchaseOrder: form.purchaseOrder || undefined,
+      receivedAt: form.receivedAt || undefined,
       post,
       lines: lines
         .filter((l) => l.product)
-        .map((l) => ({ product: l.product, quantity: Number(l.quantity), rate: Number(l.rate), gstPercent: Number(l.gstPercent) })),
-    });
+        .map((l) => ({
+          product: l.product,
+          quantity: Number(l.quantity),
+          rate: Number(l.rate),
+          gstPercent: Number(l.gstPercent),
+          primaryOrderLine: l.primaryOrderLine || undefined,
+        })),
+    };
+    const res = editing ? await apiPatch(`/api/invoices/${editing._id}`, body) : await apiPost("/api/invoices", body);
     setSaving(false);
     if (res.success === false) return setError(res.error?.message ?? "Could not save the bill.");
     setForm(blank);
@@ -97,15 +437,24 @@ function CaptureModal({ open, onClose, onSaved }: { open: boolean; onClose: () =
   }
 
   const t = lineTotals(lines, true);
+  // A logistics-linked bill follows its order — vendor, PO and warehouse aren't edited here.
+  const isLogistics = !!editing?.primaryOrder;
 
   return (
-    <Modal open={open} onClose={onClose} title="Capture a supplier bill" maxWidth="max-w-4xl">
+    <Modal open={open} onClose={onClose} title={editing ? `Edit bill ${editing.invoiceNo}` : "Capture a supplier bill"} maxWidth="max-w-4xl">
+      {isLogistics && (
+        <p className="mb-4 text-[12.5px] text-ink-500">
+          Captured against logistics order <span className="font-mono text-ink-700">{editing?.primaryOrder?.orderNo}</span> —
+          supplier, PO and warehouse follow the order and aren&apos;t edited here.
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <FormSelect
           label="Supplier"
           required
           value={form.vendor}
           onChange={(e) => setForm({ ...form, vendor: e.target.value, purchaseOrder: "" })}
+          disabled={isLogistics}
         >
           <option value="">Select supplier</option>
           {vendors.map((v) => (
@@ -116,11 +465,14 @@ function CaptureModal({ open, onClose, onSaved }: { open: boolean; onClose: () =
         </FormSelect>
         <FormInput label="Invoice number" required value={form.invoiceNo} onChange={(e) => setForm({ ...form, invoiceNo: e.target.value })} />
         <FormInput label="Invoice date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+        <FormInput label="Challan number" value={form.challanNumber} onChange={(e) => setForm({ ...form, challanNumber: e.target.value })} placeholder="Delivery note / challan no." />
+        <FormInput label="Who received the order" required value={form.receivedBy} onChange={(e) => setForm({ ...form, receivedBy: e.target.value })} placeholder="Person who received the goods" />
+        <FormInput label="What date got it" required type="date" value={form.receivedAt} onChange={(e) => setForm({ ...form, receivedAt: e.target.value })} />
         <FormSelect
           label="Against purchase order"
           value={form.purchaseOrder}
           onChange={(e) => pickPo(e.target.value)}
-          disabled={!form.vendor}
+          disabled={!form.vendor || isLogistics}
           className="sm:col-span-2"
         >
           <option value="">{form.vendor ? (vendorPos.length ? "No PO / direct purchase" : "No open POs for this supplier") : "Pick a supplier first"}</option>
@@ -130,7 +482,7 @@ function CaptureModal({ open, onClose, onSaved }: { open: boolean; onClose: () =
             </option>
           ))}
         </FormSelect>
-        <FormSelect label="Received into" required value={form.warehouse} onChange={(e) => setForm({ ...form, warehouse: e.target.value })}>
+        <FormSelect label="Received into" required={!isLogistics} disabled={isLogistics} value={form.warehouse} onChange={(e) => setForm({ ...form, warehouse: e.target.value })}>
           <option value="">Select warehouse</option>
           {warehouses.map((w) => (
             <option key={w._id} value={w._id}>
@@ -153,9 +505,9 @@ function CaptureModal({ open, onClose, onSaved }: { open: boolean; onClose: () =
           Cancel
         </Button>
         <Button variant="secondary" onClick={() => save(false)} disabled={saving}>
-          Save as draft
+          {saving ? "Saving…" : editing ? "Save changes" : "Save as draft"}
         </Button>
-        {canPost && (
+        {canPost && !isLogistics && (
           <Button onClick={() => save(true)} disabled={saving}>
             {saving ? "Posting…" : "Confirm & post to stock"}
           </Button>
@@ -165,8 +517,19 @@ function CaptureModal({ open, onClose, onSaved }: { open: boolean; onClose: () =
   );
 }
 
-function ReviewModal({ invoice, onClose, onPosted }: { invoice: Invoice | null; onClose: () => void; onPosted: () => void }) {
+function ReviewModal({
+  invoice,
+  onClose,
+  onPosted,
+  onEdit,
+}: {
+  invoice: Invoice | null;
+  onClose: () => void;
+  onPosted: () => void;
+  onEdit: (invoice: Invoice) => void;
+}) {
   const canPost = usePermission("inventory.receive");
+  const canEdit = usePermission("goods_receipt.create");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -188,7 +551,9 @@ function ReviewModal({ invoice, onClose, onPosted }: { invoice: Invoice | null; 
             <StatusBadge status={invoice.status} />
             <span className="font-medium text-ink-900">{invoice.vendor?.vendorName}</span>
             <span>{shortDate(invoice.date)}</span>
-            {invoice.purchaseOrder && <span className="font-mono text-[12px]">PO {invoice.purchaseOrder.poNumber}</span>}
+            {(invoice.purchaseOrder || invoice.primaryOrder) && (
+              <span className="font-mono text-[12px]">PO {invoice.purchaseOrder?.poNumber ?? invoice.primaryOrder?.orderNo}</span>
+            )}
             <span>into {invoice.warehouse?.name}</span>
           </div>
           <div className="border border-paper-200 overflow-x-auto">
@@ -244,11 +609,18 @@ function ReviewModal({ invoice, onClose, onPosted }: { invoice: Invoice | null; 
             ) : (
               <span className="text-[12.5px] text-ink-500 self-center">Not in stock yet — confirm to post.</span>
             )}
-            {invoice.status === "draft" && canPost && (
-              <Button onClick={post} disabled={busy}>
-                {busy ? "Posting…" : "Confirm & post to stock"}
-              </Button>
-            )}
+            <div className="flex gap-2">
+              {canEdit && (invoice.status === "draft" || invoice.primaryOrder) && (
+                <Button variant="secondary" onClick={() => onEdit(invoice)}>
+                  Edit
+                </Button>
+              )}
+              {invoice.status === "draft" && canPost && (
+                <Button onClick={post} disabled={busy}>
+                  {busy ? "Posting…" : "Confirm & post to stock"}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -260,6 +632,7 @@ export default function InvoiceCapturePage() {
   const canCreate = usePermission("goods_receipt.create");
   const [status, setStatus] = useState("");
   const [capturing, setCapturing] = useState(false);
+  const [editing, setEditing] = useState<Invoice | null>(null);
   const [review, setReview] = useState<Invoice | null>(null);
   const [summary, setSummary] = useState<{ purchased: number; purchasedGross: number; postedInvoices: number; draftInvoices: number; vendors: unknown[] } | null>(null);
 
@@ -272,6 +645,14 @@ export default function InvoiceCapturePage() {
   useEffect(() => {
     loadSummary();
   }, [loadSummary]);
+
+  // Arriving from Logistics with prefilled details → open capture straight away.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get("prefill") === "1") {
+      queueMicrotask(() => setCapturing(true));
+    }
+  }, []);
 
   const reload = () => {
     refetch();
@@ -290,7 +671,7 @@ export default function InvoiceCapturePage() {
     },
     { key: "vendor", label: "Supplier", render: (r) => <span className="font-medium text-ink-900">{r.vendor?.vendorName}</span> },
     { key: "date", label: "Date", render: (r) => <span className="tnum whitespace-nowrap">{shortDate(r.date)}</span> },
-    { key: "po", label: "PO", render: (r) => <span className="font-mono text-[11.5px] text-ink-500">{r.purchaseOrder?.poNumber ?? "—"}</span> },
+    { key: "po", label: "PO", render: (r) => <span className="font-mono text-[11.5px] text-ink-500">{r.purchaseOrder?.poNumber ?? r.primaryOrder?.orderNo ?? "—"}</span> },
     { key: "warehouse", label: "Into", render: (r) => r.warehouse?.name ?? "—" },
     {
       key: "captureMethod",
@@ -374,10 +755,15 @@ export default function InvoiceCapturePage() {
       </section>
 
       <CaptureModal
-        open={capturing}
-        onClose={() => setCapturing(false)}
+        open={capturing || !!editing}
+        editing={editing}
+        onClose={() => {
+          setCapturing(false);
+          setEditing(null);
+        }}
         onSaved={() => {
           setCapturing(false);
+          setEditing(null);
           reload();
         }}
       />
@@ -387,6 +773,10 @@ export default function InvoiceCapturePage() {
         onPosted={() => {
           setReview(null);
           reload();
+        }}
+        onEdit={(inv) => {
+          setReview(null);
+          setEditing(inv);
         }}
       />
     </div>

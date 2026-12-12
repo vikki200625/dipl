@@ -303,7 +303,7 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
       createdAt: string;
       type: string;
       quantity: number;
-      product?: { sku: string; name: string; unit: string; purchasePrice?: number };
+      product?: { sku: string; name: string; unit: string; purchasePrice?: number; countedUnit?: string; countedUnitSize?: number };
     };
     const byDay = new Map<string, Move[]>();
     for (const t of transactions as unknown as Move[]) {
@@ -331,7 +331,7 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
           type: t.type.replace(/_/g, " "),
           sku: t.product?.sku ?? "",
           name: t.product?.name ?? "",
-          quantity: qtyDual(t.quantity, t.product?.unit, t.product?.name),
+          quantity: qtyDual(t.quantity, t.product?.unit, t.product?.name, t.product?.countedUnit, t.product?.countedUnitSize),
           value: t.quantity * (t.product?.purchasePrice ?? 0),
         });
         row.getCell("value").numFmt = RUPEE_FMT;

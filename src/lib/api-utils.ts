@@ -78,3 +78,12 @@ export function parsePaginationParams(searchParams: URLSearchParams) {
 export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+/**
+ * Case-insensitive prefix matcher for search inputs.
+ * Anchoring at ^ means typing a single letter returns every record that starts
+ * with it, instead of forcing the user to type the whole value to get a hit.
+ */
+export function prefixRegex(value: string) {
+  return { $regex: `^${escapeRegex(value.trim())}`, $options: "i" };
+}

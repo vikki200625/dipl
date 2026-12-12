@@ -28,7 +28,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, inrShort, qty, shortDate } from "@/lib/format";
+import { inr, inrShort, qty, qtyDual, shortDate } from "@/lib/format";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 import { ProjectFormModal, type ProjectInput } from "../project-form";
 import { RequirementModal, type RequirementMaterial } from "@/components/projects/requirement-modal";
@@ -68,7 +68,7 @@ interface Overview {
     quantity: number;
     createdAt: string;
     notes?: string;
-    product?: { sku: string; name: string; unit: string; purchasePrice?: number };
+    product?: { sku: string; name: string; unit: string; purchasePrice?: number; countedUnit?: string; countedUnitSize?: number };
     createdBy?: { name: string };
   }[];
   sites: { _id: string; siteId: string; name: string; city?: string; status: string }[];
@@ -746,17 +746,17 @@ export default function ProjectDetailPage() {
                     <MaterialStat label="Rate" value={inr(m.rate)} muted />
                     <MaterialStat
                       label="Expected"
-                      value={m.planned ? qty(m.planned, m.unit) : "—"}
+                      value={m.planned ? qtyDual(m.planned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}
                       meter={m.planned ? { pct: (m.allocated / m.planned) * 100, tone: m.allocated > m.planned ? "neg" : "brand" } : undefined}
                     />
                     <MaterialStat
                       label="Allocated"
-                      value={m.allocated ? qty(m.allocated, m.unit) : "—"}
+                      value={m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}
                       tone={m.planned > 0 && m.allocated > m.planned ? "neg" : undefined}
                     />
-                    <MaterialStat label="Consumed" value={qty(m.consumed, m.unit)} />
-                    <MaterialStat label="Returned" value={m.returned ? qty(m.returned, m.unit) : "—"} muted />
-                    <MaterialStat label="At site" value={m.balance ? qty(m.balance, m.unit) : "—"} strong />
+                    <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
+                    <MaterialStat label="Returned" value={m.returned ? qtyDual(m.returned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} muted />
+                    <MaterialStat label="At site" value={m.balance ? qtyDual(m.balance, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} strong />
                     <MaterialStat label="Value" value={m.balanceValue ? inr(m.balanceValue) : "—"} strong className="col-span-2" />
                     <MaterialStat
                       label="Arrived"
@@ -784,9 +784,9 @@ export default function ProjectDetailPage() {
         )}
 
         <div className="card overflow-hidden hidden sm:block">
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[70vh]">
             <table className="w-full">
-              <thead>
+              <thead className="sticky top-0 z-10">
                 <tr>
                   <th className="th">Material</th>
                   <th className="th text-right">Rate</th>
@@ -841,7 +841,7 @@ export default function ProjectDetailPage() {
                         <td className="tdn">
                           {m.planned ? (
                             <>
-                              {qty(m.planned, m.unit)}
+                              {qtyDual(m.planned, m.unit, m.name, m.countedUnit, m.countedUnitSize)}
                               <div className="mt-1 ml-auto w-20">
                                 <Meter pct={(m.allocated / m.planned) * 100} tone={m.allocated > m.planned ? "neg" : "brand"} />
                               </div>
@@ -851,11 +851,11 @@ export default function ProjectDetailPage() {
                           )}
                         </td>
                         <td className={clsx("tdn", m.planned > 0 && m.allocated > m.planned && "text-neg font-semibold")}>
-                          {m.allocated ? qty(m.allocated, m.unit) : <span className="text-ink-400">—</span>}
+                          {m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : <span className="text-ink-400">—</span>}
                         </td>
-                        <td className="tdn">{qty(m.consumed, m.unit)}</td>
-                        <td className="tdn text-ink-500">{m.returned ? qty(m.returned, m.unit) : "—"}</td>
-                        <td className="tdn font-medium">{m.balance ? qty(m.balance, m.unit) : "—"}</td>
+                        <td className="tdn">{qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
+                        <td className="tdn text-ink-500">{m.returned ? qtyDual(m.returned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
+                        <td className="tdn font-medium">{m.balance ? qtyDual(m.balance, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
                         <td className="tdn font-semibold">{m.balanceValue ? inr(m.balanceValue) : "—"}</td>
                         <td className="tdn text-ink-500">
                           {m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
@@ -913,8 +913,8 @@ export default function ProjectDetailPage() {
                     {m.references.length > 0 && ` · ${m.references.join(", ")}`}
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
-                    <MaterialStat label="Allocated" value={m.allocated ? qty(m.allocated, m.unit) : "—"} />
-                    <MaterialStat label="Consumed" value={qty(m.consumed, m.unit)} />
+                    <MaterialStat label="Allocated" value={m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} />
+                    <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
                     <MaterialStat label="Cost rate" value={inr(m.rate)} muted />
                     <MaterialStat label="Cost value" value={inr(m.allocated * m.rate)} strong />
                     <MaterialStat
@@ -928,9 +928,9 @@ export default function ProjectDetailPage() {
               ))}
             </div>
             <div className="card overflow-hidden hidden sm:block">
-              <div className="overflow-x-auto">
+              <div className="overflow-auto max-h-[70vh]">
                 <table className="w-full">
-                  <thead>
+                  <thead className="sticky top-0 z-10">
                     <tr>
                       <th className="th">Material</th>
                       <th className="th text-right">Allocated</th>
@@ -952,8 +952,8 @@ export default function ProjectDetailPage() {
                             {m.category && ` · ${m.category}`}
                           </div>
                         </td>
-                        <td className="tdn">{m.allocated ? qty(m.allocated, m.unit) : "—"}</td>
-                        <td className="tdn">{qty(m.consumed, m.unit)}</td>
+                        <td className="tdn">{m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
+                        <td className="tdn">{qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
                         <td className="tdn text-ink-500">{inr(m.rate)}</td>
                         <td className="tdn font-medium">{inr(m.allocated * m.rate)}</td>
                         <td className="td text-[11px] text-ink-500">
@@ -1105,7 +1105,7 @@ export default function ProjectDetailPage() {
                           <div className="font-mono text-[11.5px] text-ink-700">{t.product?.sku}</div>
                           <div className="text-[11.5px] text-ink-500 truncate max-w-[220px]">{t.product?.name}</div>
                         </td>
-                        <td className="tdn">{qty(t.quantity, t.product?.unit)}</td>
+                        <td className="tdn">{qtyDual(t.quantity, t.product?.unit, t.product?.name, t.product?.countedUnit, t.product?.countedUnitSize)}</td>
                         <td className="tdn">{inr(t.quantity * (t.product?.purchasePrice ?? 0))}</td>
                       </tr>
                     );

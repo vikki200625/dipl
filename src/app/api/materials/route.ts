@@ -2,8 +2,9 @@ import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
-import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams, escapeRegex } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams, prefixRegex } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { allocateMaterialCode } from "@/server/services/material-code";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -40,14 +41,14 @@ export async function GET(req: NextRequest) {
   if (params.get("sheet")) filter.sheet = params.get("sheet");
   if (params.get("category")) filter.category = params.get("category");
 
-  if (search) {
-    const escaped = escapeRegex(search);
+  if (search.trim()) {
+    const re = prefixRegex(search);
     filter.$or = [
-      { name: { $regex: escaped, $options: "i" } },
-      { make: { $regex: escaped, $options: "i" } },
-      { modelNo: { $regex: escaped, $options: "i" } },
-      { size: { $regex: escaped, $options: "i" } },
-      { productId: { $regex: escaped, $options: "i" } },
+      { name: re },
+      { make: re },
+      { modelNo: re },
+      { size: re },
+      { productId: re },
     ];
   }
 
@@ -92,6 +93,21 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { quantity, purchasePrice, ...fields } = body;
 
+    // SKU is auto-generated from the category's code (CODE-NNN) unless an explicit
+    // productId is supplied (e.g. bulk imports / migrations).
+    if (!fields.productId || !String(fields.productId).trim()) {
+      if (!fields.category || !String(fields.category).trim()) {
+        return errorResponse("Category is required to auto-generate a code", "VALIDATION_ERROR", 400);
+      }
+      try {
+        fields.productId = await allocateMaterialCode(String(fields.category));
+      } catch (e) {
+        return errorResponse(e instanceof Error ? e.message : "Could not generate code", "VALIDATION_ERROR", 400);
+      }
+    } else {
+      fields.productId = String(fields.productId).trim();
+    }
+
     // A manually added material has no workbook sheet of its own — file it under its
     // category so it still shows up under that filter tab.
     if (!fields.sheet) fields.sheet = fields.category;
@@ -101,20 +117,34 @@ export async function POST(req: NextRequest) {
     if (!Number.isFinite(qtyNum) || qtyNum < 0) return errorResponse("Quantity cannot be negative", "VALIDATION_ERROR", 400);
     if (!Number.isFinite(priceNum) || priceNum < 0) return errorResponse("Purchase price cannot be negative", "VALIDATION_ERROR", 400);
 
+    // "Counted in" is optional, but half-set is meaningless — either both are given, or neither.
+    if (fields.countedUnit && !fields.countedUnitSize)
+      return errorResponse("Enter how many units make up one counted unit", "VALIDATION_ERROR", 400);
+    if (fields.countedUnitSize !== undefined && fields.countedUnitSize !== "") {
+      const size = Number(fields.countedUnitSize);
+      if (!fields.countedUnit) return errorResponse("Enter what this material is counted in", "VALIDATION_ERROR", 400);
+      if (!Number.isFinite(size) || size <= 0) return errorResponse("Units per counted unit must be a positive number", "VALIDATION_ERROR", 400);
+      fields.countedUnitSize = size;
+    } else {
+      delete fields.countedUnitSize;
+      delete fields.countedUnit;
+    }
+
     const material = await Material.create(fields);
 
-    if (qtyNum > 0 || priceNum > 0) {
-      await InventoryLog.create({
-        material: material._id,
-        productId: material.productId,
-        sheet: material.sheet,
-        quantity: qtyNum,
-        quantityToDispatch: qtyNum,
-        purchasePrice: priceNum,
-        totalValue: qtyNum * priceNum,
-        addedAt: new Date(),
-      });
-    }
+    // Every material gets a stock line, even at zero quantity/price — it's what the
+    // catalogue's edit/delete and stock quick-view are keyed by, so without one the
+    // material would be stuck: visible in the list, but unclickable forever.
+    await InventoryLog.create({
+      material: material._id,
+      productId: material.productId,
+      sheet: material.sheet,
+      quantity: qtyNum,
+      quantityToDispatch: qtyNum,
+      purchasePrice: priceNum,
+      totalValue: qtyNum * priceNum,
+      addedAt: new Date(),
+    });
 
     await createAuditLog({
       userId: user.id,

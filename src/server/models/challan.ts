@@ -12,6 +12,8 @@ export interface IChallan extends Document {
   challanNo: string;
   project: mongoose.Types.ObjectId;
   dispatchDate: string; // yyyy-mm-dd (UTC), same day-bucketing as the Dispatched page
+  /** Which journey this challan covers: a vendor-supplied delivery, or straight out of our inventory. */
+  source: "vendor" | "inventory";
   transportMode: (typeof TRANSPORT_MODES)[number];
   vehicleNumber?: string;
   ewayBillNo?: string;
@@ -33,6 +35,7 @@ const ChallanSchema = new Schema<IChallan>(
     challanNo: { type: String, required: true, unique: true, trim: true },
     project: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     dispatchDate: { type: String, required: true },
+    source: { type: String, enum: ["vendor", "inventory"], required: true, default: "inventory" },
     transportMode: { type: String, enum: TRANSPORT_MODES, default: "Road" },
     vehicleNumber: { type: String, trim: true },
     ewayBillNo: { type: String, trim: true },
@@ -47,7 +50,7 @@ const ChallanSchema = new Schema<IChallan>(
   { timestamps: true }
 );
 
-ChallanSchema.index({ project: 1, dispatchDate: 1 }, { unique: true });
+ChallanSchema.index({ project: 1, dispatchDate: 1, source: 1 }, { unique: true });
 ChallanSchema.index({ createdAt: -1 });
 ChallanSchema.index({ shareToken: 1 });
 

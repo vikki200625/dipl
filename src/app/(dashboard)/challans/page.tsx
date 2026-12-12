@@ -21,6 +21,7 @@ interface MadeChallan {
   _id: string;
   challanNo: string;
   dispatchDate: string;
+  source?: "vendor" | "inventory";
   project: ProjectRef | null;
   vehicleNumber?: string;
   transportMode: string;
@@ -31,9 +32,12 @@ interface Pending {
   project: ProjectRef | null;
   projectId: string;
   date: string;
+  source: "vendor" | "inventory";
   lines: number;
   value: number;
 }
+
+const sourceLabel = (s?: "vendor" | "inventory") => (s === "vendor" ? "Vendor delivery" : "From inventory");
 
 export default function ChallansPage() {
   const router = useRouter();
@@ -51,10 +55,10 @@ export default function ChallansPage() {
   }, [load]);
 
   async function generate(p: Pending) {
-    const key = `${p.projectId}|${p.date}`;
+    const key = `${p.projectId}|${p.date}|${p.source}`;
     setBusy(key);
     setError("");
-    const res = await apiPost("/api/challans", { project: p.projectId, date: p.date });
+    const res = await apiPost("/api/challans", { project: p.projectId, date: p.date, source: p.source });
     setBusy("");
     if (res.success === false) return setError(res.error?.message ?? "Could not generate the challan.");
     router.push(`/challans/${res.data._id}`);
@@ -118,6 +122,7 @@ export default function ChallansPage() {
                   <tr>
                     <th className="th">Dispatch date</th>
                     <th className="th">Project</th>
+                    <th className="th">Journey</th>
                     <th className="th text-right">Items</th>
                     <th className="th text-right">Value</th>
                     <th className="th w-44" />
@@ -125,17 +130,18 @@ export default function ChallansPage() {
                 </thead>
                 <tbody>
                   {data.pending.map((p) => (
-                    <tr key={`${p.projectId}|${p.date}`}>
+                    <tr key={`${p.projectId}|${p.date}|${p.source}`}>
                       <td className="td whitespace-nowrap">{shortDate(p.date)}</td>
                       <td className="td">
                         <span className="font-mono text-[12px] text-ink-500">{p.project?.projectId}</span> {p.project?.name}
                       </td>
+                      <td className="td text-ink-500">{sourceLabel(p.source)}</td>
                       <td className="tdn">{p.lines}</td>
                       <td className="tdn">{inr(p.value)}</td>
                       <td className="td text-right">
                         {canGenerate && (
-                          <Button size="sm" variant="secondary" onClick={() => generate(p)} disabled={busy === `${p.projectId}|${p.date}`}>
-                            <FilePlus className="h-3.5 w-3.5" /> {busy === `${p.projectId}|${p.date}` ? "Generating…" : "Generate challan"}
+                          <Button size="sm" variant="secondary" onClick={() => generate(p)} disabled={busy === `${p.projectId}|${p.date}|${p.source}`}>
+                            <FilePlus className="h-3.5 w-3.5" /> {busy === `${p.projectId}|${p.date}|${p.source}` ? "Generating…" : "Generate challan"}
                           </Button>
                         )}
                       </td>
@@ -170,6 +176,7 @@ export default function ChallansPage() {
                     <th className="th">Challan</th>
                     <th className="th">Dispatch date</th>
                     <th className="th">Project</th>
+                    <th className="th">Journey</th>
                     <th className="th">Transport</th>
                     <th className="th text-right">Items</th>
                     <th className="th text-right">Value</th>
@@ -182,6 +189,7 @@ export default function ChallansPage() {
                       <td className="td font-mono text-[12px]">{c.challanNo}</td>
                       <td className="td whitespace-nowrap">{shortDate(c.dispatchDate)}</td>
                       <td className="td">{c.project?.name ?? "—"}</td>
+                      <td className="td text-ink-500">{sourceLabel(c.source)}</td>
                       <td className="td text-ink-500">
                         {c.transportMode}
                         {c.vehicleNumber ? ` · ${c.vehicleNumber}` : ""}

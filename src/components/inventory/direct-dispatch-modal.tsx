@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormSelect } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, qty } from "@/lib/format";
+import { inr, qtyDual } from "@/lib/format";
 
 interface ProjectOption {
   _id: string;
@@ -22,6 +22,8 @@ interface BoqMaterial {
   unit: string;
   rate: number;
   available: number;
+  countedUnit?: string;
+  countedUnitSize?: number;
 }
 
 /**
@@ -77,7 +79,19 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
       if (!live) return;
       setLoadingBoq(false);
       if (!j.success) return;
-      type Row = { product: { _id: string; sku: string; name: string; unit: string; purchasePrice: number; available: number; source: string } };
+      type Row = {
+        product: {
+          _id: string;
+          sku: string;
+          name: string;
+          unit: string;
+          purchasePrice: number;
+          available: number;
+          source: string;
+          countedUnit?: string;
+          countedUnitSize?: number;
+        };
+      };
       setBoq(
         (j.data as Row[])
           .filter((r) => r.product.source === "material")
@@ -88,6 +102,8 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
             unit: r.product.unit,
             rate: r.product.purchasePrice,
             available: r.product.available,
+            countedUnit: r.product.countedUnit,
+            countedUnitSize: r.product.countedUnitSize,
           }))
       );
     });
@@ -97,7 +113,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
   }, [projectId]);
 
   const q = search.trim().toLowerCase();
-  const results = q ? boq.filter((m) => m.name.toLowerCase().includes(q) || m.sku.toLowerCase().includes(q)) : boq;
+  const results = q ? boq.filter((m) => m.name.toLowerCase().startsWith(q) || m.sku.toLowerCase().startsWith(q)) : boq;
 
   async function dispatch() {
     if (!projectId) return setError("Choose a project.");
@@ -141,7 +157,9 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
               <div className="field flex items-center justify-between !py-1.5">
                 <div className="min-w-0">
                   <span className="text-[13px] text-ink-900">{picked.name}</span>
-                  <span className="ml-2 text-[11px] text-ink-400 tnum">{qty(picked.available, picked.unit)} available</span>
+                  <span className="ml-2 text-[11px] text-ink-400 tnum">
+                    {qtyDual(picked.available, picked.unit, picked.name, picked.countedUnit, picked.countedUnitSize)} available
+                  </span>
                 </div>
                 <button type="button" onClick={() => setPicked(null)} className="text-ink-400 hover:text-neg shrink-0" aria-label="Change material">
                   <X className="h-3.5 w-3.5" />
@@ -188,7 +206,9 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
                             <div className="text-[11.5px] text-ink-400 font-mono">{m.sku}</div>
                           </div>
                           <div className="text-right shrink-0 text-[12px]">
-                            <div className={clsx("tnum", m.available > 0 ? "text-ink-700" : "text-neg")}>{qty(m.available, m.unit)} avail.</div>
+                            <div className={clsx("tnum", m.available > 0 ? "text-ink-700" : "text-neg")}>
+                              {qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} avail.
+                            </div>
                             <div className="tnum text-ink-500">{m.rate ? inr(m.rate) : "no rate"}</div>
                           </div>
                         </button>

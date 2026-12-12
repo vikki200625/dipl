@@ -47,10 +47,17 @@ export interface IProjectSiteLog extends Document {
   vendor?: mongoose.Types.ObjectId;
   /** Origin reference — PO number, challan or invoice — so the cost can be traced. */
   referenceNo?: string;
+  /** The PO delivery (receipt) that produced this dispatch, when it came from a split delivery. */
+  deliveryReceipt?: mongoose.Types.ObjectId;
   reserved?: boolean;      // a "requested" entry whose quantity was already taken off quantityToDispatch when it was raised
+  /** True for an entry split off a short delivery: the part of a dispatch not yet confirmed arrived. */
+  shortfall?: boolean;
   expectedDate?: Date;     // for "requested" entries — when the project needs this material by
   deliveredAt?: Date;
   deliveredBy?: mongoose.Types.ObjectId;
+  /** Who took delivery at site for a direct dispatch — name and phone, not a user account. */
+  receiverName?: string;
+  receiverPhone?: string;
   note?: string;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
@@ -87,13 +94,17 @@ const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
     deliveryStatus: { type: String, enum: ["requested", "in_transit", "delivered"], default: "delivered" },
     complimentary: { type: Boolean, default: false },
     billingType: { type: String, enum: ["billable", "non-billable"], default: "billable" },
-    source: { type: String, enum: ["vendor", "inventory"] },
+    source: { type: String, enum: ["vendor", "inventory"], default: "inventory" },
     vendor: { type: Schema.Types.ObjectId, ref: "Vendor" },
     referenceNo: { type: String, trim: true },
+    deliveryReceipt: { type: Schema.Types.ObjectId, ref: "DeliveryReceipt" },
     reserved: { type: Boolean, default: false },
+    shortfall: { type: Boolean, default: false },
     expectedDate: { type: Date },
     deliveredAt: { type: Date },
     deliveredBy: { type: Schema.Types.ObjectId, ref: "User" },
+    receiverName: { type: String, trim: true },
+    receiverPhone: { type: String, trim: true },
     note: { type: String, trim: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },

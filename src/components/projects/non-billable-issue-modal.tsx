@@ -6,7 +6,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormTextarea } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, qty } from "@/lib/format";
+import { inr, qtyDual } from "@/lib/format";
 
 interface StockMaterial {
   _id: string;
@@ -16,6 +16,8 @@ interface StockMaterial {
   category?: string;
   available: number;
   purchasePrice: number;
+  countedUnit?: string;
+  countedUnitSize?: number;
 }
 
 /** Issue our own stock to a project at DIPL's cost — never charged to the customer. */
@@ -60,9 +62,9 @@ export function NonBillableIssueModal({
 
   const hits = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (q.length < 2) return [];
+    if (!q) return [];
     return catalog
-      .filter((m) => m.name.toLowerCase().includes(q) || m.productId.toLowerCase().includes(q))
+      .filter((m) => m.name.toLowerCase().startsWith(q) || m.productId.toLowerCase().startsWith(q))
       .slice(0, 30);
   }, [catalog, search]);
 
@@ -77,7 +79,9 @@ export function NonBillableIssueModal({
     if (!selected) return setError("Choose a material from the catalogue.");
     if (!(Number(quantity) > 0)) return setError("Quantity must be above zero.");
     if (Number(quantity) > selected.available)
-      return setError(`Only ${qty(selected.available, selected.unit)} is available to issue.`);
+      return setError(
+        `Only ${qtyDual(selected.available, selected.unit, selected.name, selected.countedUnit, selected.countedUnitSize)} is available to issue.`
+      );
     if (!(Number(rate) >= 0)) return setError("Cost rate cannot be negative.");
     setSaving(true);
     setError("");
@@ -136,7 +140,7 @@ export function NonBillableIssueModal({
                   <div className="min-w-0">
                     <div className="truncate text-[13px] font-medium text-ink-900">{m.name}</div>
                     <div className="font-mono text-[11.5px] text-ink-400">
-                      {m.productId} · {qty(m.available, m.unit)} available
+                      {m.productId} · {qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} available
                     </div>
                   </div>
                   <span className="shrink-0 text-[12px] text-ink-500">{inr(m.purchasePrice)}</span>
@@ -144,7 +148,7 @@ export function NonBillableIssueModal({
               ))}
             </div>
           )}
-          {!selected && search.trim().length >= 2 && hits.length === 0 && (
+          {!selected && search.trim().length > 0 && hits.length === 0 && (
             <p className="mt-2 text-[12px] text-ink-400">No catalogue items match “{search.trim()}”.</p>
           )}
         </div>
@@ -153,7 +157,9 @@ export function NonBillableIssueModal({
           <div className="border border-paper-200 p-3">
             <div className="text-[13.5px] font-medium text-ink-900">{selected.name}</div>
             <div className="font-mono text-[11.5px] text-ink-400">
-              {selected.productId} · {qty(selected.available, selected.unit)} available · cost {inr(selected.purchasePrice)}
+              {selected.productId} ·{" "}
+              {qtyDual(selected.available, selected.unit, selected.name, selected.countedUnit, selected.countedUnitSize)} available · cost{" "}
+              {inr(selected.purchasePrice)}
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <FormInput

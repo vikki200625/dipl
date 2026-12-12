@@ -7,6 +7,7 @@ import { clsx } from "clsx";
 import { Search } from "lucide-react";
 import { navigation } from "@/config/navigation";
 import type { Permission } from "@/config/permissions";
+import { requestGuardedNavigation } from "@/lib/unsaved-guard";
 
 interface SearchResult {
   type: "project" | "site" | "customer" | "product" | "employee";
@@ -74,10 +75,10 @@ export function GlobalSearch() {
           const required = Array.isArray(item.permission) ? item.permission : [item.permission];
           if (!required.some((p) => permissions.includes(p))) continue;
         }
-        if (item.label.toLowerCase().includes(q)) matches.push({ type: "page", href: item.href, label: item.label });
+        if (item.label.toLowerCase().startsWith(q)) matches.push({ type: "page", href: item.href, label: item.label });
       }
     }
-    return matches.slice(0, 5);
+    return matches;
   }, [query, permissions]);
 
   const entries: Entry[] = [...navResults, ...dataResults];
@@ -86,9 +87,9 @@ export function GlobalSearch() {
     setQuery(value);
     setHighlighted(0);
     clearTimeout(timerRef.current);
-    if (value.length < 2) {
+    if (!value.trim()) {
       setDataResults([]);
-      setOpen(value.trim().length > 0);
+      setOpen(false);
       return;
     }
     setOpen(true);
@@ -106,11 +107,9 @@ export function GlobalSearch() {
   function go(entry: Entry) {
     setOpen(false);
     setQuery("");
-    if (entry.type === "page") {
-      router.push(entry.href);
-    } else {
-      router.push(typeRoutes[entry.type] || "/app");
-    }
+    const href = entry.type === "page" ? entry.href : typeRoutes[entry.type] || "/app";
+    // A page with unsaved work (e.g. Add PO) can intercept and offer a draft prompt.
+    if (!requestGuardedNavigation(href)) router.push(href);
   }
 
   function keyOf(entry: Entry) {

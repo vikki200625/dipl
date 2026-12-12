@@ -15,6 +15,10 @@ export interface IMaterial extends Document {
   make?: string;             // brand / material type (MS, GI, C&R, Kirloskar …)
   modelNo?: string;           // model number (HCF-101, DB 80-26 …)
   unit: string;              // Nos, Pc, Kg, Pcs, Ltr, Mtr …
+  /** How this is physically counted at site, when that differs from `unit` (e.g. pipes stocked by the Mtr but counted in Nos). */
+  countedUnit?: string;
+  /** How many `unit` make up one `countedUnit` — e.g. 6 (Mtr per Nos). Required for `countedUnit` to mean anything. */
+  countedUnitSize?: number;
   size?: string;             // primary human-readable size string
   specs: Record<string, string | number>;  // flexible key-value (sizeMM, sizeInch, zone, hp, flow, pressure …)
   sheet: string;             // source sheet name in the workbook
@@ -34,6 +38,8 @@ const MaterialSchema = new Schema<IMaterial>(
     make: { type: String, trim: true, default: "" },
     modelNo: { type: String, trim: true, default: "" },
     unit: { type: String, required: true, trim: true, default: "Nos" },
+    countedUnit: { type: String, trim: true },
+    countedUnitSize: { type: Number, min: 0 },
     size: { type: String, trim: true, default: "" },
     specs: { type: Schema.Types.Mixed, default: {} },
     sheet: { type: String, trim: true },

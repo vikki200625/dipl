@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormSelect, FormInput } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { qty } from "@/lib/format";
+import { countedUnitOf, qtyDual } from "@/lib/format";
 
 interface MaterialOption {
   _id: string;
@@ -16,6 +16,8 @@ interface MaterialOption {
   size?: string;
   unit: string;
   available: number;
+  countedUnit?: string;
+  countedUnitSize?: number;
 }
 
 interface ProjectOption {
@@ -31,7 +33,14 @@ interface Line {
   size?: string;
   unit: string;
   available: number;
+  countedUnit?: string;
+  countedUnitSize?: number;
   quantity: string;
+  // Convenience only — typing a piece count fills a suggested quantity below,
+  // which stays fully editable: a pipe cut on site never converts back to an
+  // exact multiple of the counted size (e.g. 6 pieces might really be 55 Mtr,
+  // not 60, if one was already partly used).
+  pieces: string;
 }
 
 type Reason = "" | "project_return" | "other";
@@ -99,7 +108,21 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
     setLines((prev) =>
       prev.some((l) => l.materialId === m._id)
         ? prev
-        : [...prev, { materialId: m._id, productId: m.productId, name: m.name, size: m.size, unit: m.unit, available: m.available, quantity: "1" }]
+        : [
+            ...prev,
+            {
+              materialId: m._id,
+              productId: m.productId,
+              name: m.name,
+              size: m.size,
+              unit: m.unit,
+              available: m.available,
+              countedUnit: m.countedUnit,
+              countedUnitSize: m.countedUnitSize,
+              quantity: "1",
+              pieces: "",
+            },
+          ]
     );
     setSearch("");
     setResults([]);
@@ -108,6 +131,18 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
 
   function updateLine(i: number, quantity: string) {
     setLines((prev) => prev.map((l, j) => (j === i ? { ...l, quantity } : l)));
+  }
+
+  function updatePieces(i: number, pieces: string) {
+    setLines((prev) =>
+      prev.map((l, j) => {
+        if (j !== i) return l;
+        const counted = countedUnitOf(l.unit, l.name, l.countedUnit, l.countedUnitSize);
+        const n = Number(pieces);
+        const quantity = counted && n > 0 ? String(Math.round(n * counted.size * 100) / 100) : l.quantity;
+        return { ...l, pieces, quantity };
+      })
+    );
   }
 
   function removeLine(i: number) {
@@ -214,7 +249,7 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
                         </div>
                       </div>
                       <div className="shrink-0 whitespace-nowrap text-[12px] tnum text-ink-500">
-                        {qty(m.available, m.unit)} on hand
+                        {qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} on hand
                       </div>
                     </button>
                   ))}
@@ -237,77 +272,126 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
           <div className="border border-paper-200 overflow-hidden">
             {/* Mobile: stacked cards */}
             <div className="divide-y divide-paper-200 sm:hidden">
-              {lines.map((l, i) => (
-                <div key={l.materialId} className="p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[13.5px] font-medium text-ink-900">{l.name}</div>
-                      <div className="text-[11.5px] text-ink-400 font-mono">
-                        {l.productId}
-                        {l.size && <span className="font-sans"> · {l.size}</span>}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-ink-400 tnum">{qty(l.available, l.unit)} on hand</div>
-                    </div>
-                    <button type="button" onClick={() => removeLine(i)} className="-mr-1 shrink-0 p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <label className="mt-2.5 block">
-                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">Quantity to add</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={l.quantity}
-                      onChange={(e) => updateLine(i, e.target.value)}
-                      className={clsx("field !py-2 !text-[13px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
-                    />
-                  </label>
-                </div>
-              ))}
-            </div>
-
-            {/* Tablet / desktop: table */}
-            <div className="hidden overflow-x-auto sm:block">
-              <table className="w-full min-w-[480px]">
-                <thead>
-                  <tr>
-                    <th className="th">Material</th>
-                    <th className="th w-28 text-right">On hand</th>
-                    <th className="th w-28 text-right">Qty to add</th>
-                    <th className="th w-10" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((l, i) => (
-                    <tr key={l.materialId}>
-                      <td className="px-3 py-2.5">
-                        <div className="text-[13px] font-medium text-ink-900">{l.name}</div>
+              {lines.map((l, i) => {
+                const counted = countedUnitOf(l.unit, l.name, l.countedUnit, l.countedUnitSize);
+                return (
+                  <div key={l.materialId} className="p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-medium text-ink-900">{l.name}</div>
                         <div className="text-[11.5px] text-ink-400 font-mono">
                           {l.productId}
                           {l.size && <span className="font-sans"> · {l.size}</span>}
                         </div>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tnum text-[12.5px] text-ink-500 whitespace-nowrap">
-                        {qty(l.available, l.unit)}
-                      </td>
-                      <td className="px-3 py-2.5">
+                        <div className="mt-0.5 text-[11px] text-ink-400 tnum">
+                          {qtyDual(l.available, l.unit, l.name, l.countedUnit, l.countedUnitSize)} on hand
+                        </div>
+                      </div>
+                      <button type="button" onClick={() => removeLine(i)} className="-mr-1 shrink-0 p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className={clsx("mt-2.5 grid gap-2", counted ? "grid-cols-2" : "grid-cols-1")}>
+                      {counted && (
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">{counted.unit} returned</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={l.pieces}
+                            onChange={(e) => updatePieces(i, e.target.value)}
+                            placeholder={counted.unit}
+                            className="field !py-2 !text-[13px] text-right"
+                          />
+                        </label>
+                      )}
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">
+                          {counted ? `${l.unit} (exact)` : "Quantity to add"}
+                        </span>
                         <input
                           type="number"
                           min={0}
                           value={l.quantity}
                           onChange={(e) => updateLine(i, e.target.value)}
-                          className={clsx("field !py-1.5 !text-[12.5px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
+                          className={clsx("field !py-2 !text-[13px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
                         />
-                      </td>
-                      <td className="px-2 py-2.5 text-center">
-                        <button type="button" onClick={() => removeLine(i)} className="p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                      </label>
+                    </div>
+                    {counted && (
+                      <p className="mt-1.5 text-[10.5px] text-ink-400">
+                        {counted.unit} fills in a suggested {l.unit} figure — correct it if a piece was partly used on site.
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Tablet / desktop: table */}
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full min-w-[560px]">
+                <thead>
+                  <tr>
+                    <th className="th">Material</th>
+                    <th className="th w-28 text-right">On hand</th>
+                    <th className="th w-24 text-right">Pieces</th>
+                    <th className="th w-28 text-right">Qty to add</th>
+                    <th className="th w-10" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((l, i) => {
+                    const counted = countedUnitOf(l.unit, l.name, l.countedUnit, l.countedUnitSize);
+                    return (
+                      <tr key={l.materialId}>
+                        <td className="px-3 py-2.5">
+                          <div className="text-[13px] font-medium text-ink-900">{l.name}</div>
+                          <div className="text-[11.5px] text-ink-400 font-mono">
+                            {l.productId}
+                            {l.size && <span className="font-sans"> · {l.size}</span>}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-right tnum text-[12.5px] text-ink-500 whitespace-nowrap">
+                          {qtyDual(l.available, l.unit, l.name, l.countedUnit, l.countedUnitSize)}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {counted && (
+                            <input
+                              type="number"
+                              min={0}
+                              value={l.pieces}
+                              onChange={(e) => updatePieces(i, e.target.value)}
+                              placeholder={counted.unit}
+                              className="field !py-1.5 !text-[12.5px] text-right"
+                            />
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="number"
+                            min={0}
+                            value={l.quantity}
+                            onChange={(e) => updateLine(i, e.target.value)}
+                            placeholder={l.unit}
+                            className={clsx("field !py-1.5 !text-[12.5px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
+                          />
+                        </td>
+                        <td className="px-2 py-2.5 text-center">
+                          <button type="button" onClick={() => removeLine(i)} className="p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
+              {lines.some((l) => countedUnitOf(l.unit, l.name, l.countedUnit, l.countedUnitSize)) && (
+                <p className="px-3 py-2 text-[11px] text-ink-400 border-t border-paper-200">
+                  Pieces fills in a suggested quantity — correct it if a piece was partly used on site.
+                </p>
+              )}
             </div>
           </div>
         )}

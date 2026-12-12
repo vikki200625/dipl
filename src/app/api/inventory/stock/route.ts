@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import type { PipelineStage } from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { InventoryLog } from "@/server/models/inventory-log";
-import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams, escapeRegex } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams, prefixRegex } from "@/lib/api-utils";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -34,8 +34,8 @@ export async function GET(req: NextRequest) {
   }
 
   // Text search across productId, name, make, size
-  if (search) {
-    const re = { $regex: escapeRegex(search), $options: "i" };
+  if (search.trim()) {
+    const re = prefixRegex(search);
     pipeline.push({
       $match: {
         $or: [
@@ -57,6 +57,8 @@ export async function GET(req: NextRequest) {
       make: "$mat.make",
       size: "$mat.size",
       unit: "$mat.unit",
+      countedUnit: "$mat.countedUnit",
+      countedUnitSize: "$mat.countedUnitSize",
       sheet: "$mat.sheet",
       quantity: 1,
       purchasePrice: 1,

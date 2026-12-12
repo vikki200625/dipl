@@ -18,13 +18,17 @@ import {
   CheckCircle2,
   PackageSearch,
   AlertTriangle,
+  FileStack,
+  Hash,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { VendorModal } from "@/components/procurement/vendor-modal";
-import { apiFetch, apiPost } from "@/hooks/use-api";
+import { Modal } from "@/components/ui/modal";
+import { apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
 import { inr, qtyDual } from "@/lib/format";
+import { setNavigationGuard } from "@/lib/unsaved-guard";
 
 /* ── types ── */
 interface Vendor {
@@ -36,6 +40,7 @@ interface Vendor {
   address?: string;
   city?: string;
   state?: string;
+  gst?: string;
 }
 
 interface MaterialOption {
@@ -46,6 +51,8 @@ interface MaterialOption {
   make?: string;
   size?: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   quantity: number;
   purchasePrice: number;
 }
@@ -64,6 +71,64 @@ interface OrderLine {
   quantity: string;
   rate: string;
 }
+
+/* ── unsaved-order draft (survives leaving the page) ── */
+interface PoForm {
+  vendorId: string;
+  lines: OrderLine[];
+  orderDate: string;
+  expectedDate: string;
+  destination: "inventory" | "project";
+  contactPerson: string;
+  contactNumber: string;
+  projectId: string;
+  billingType: "billable" | "non-billable";
+  notes: string;
+  freight: string;
+  gstPercent: string;
+  paymentTerms: string;
+}
+
+const DRAFT_KEY = "dipl-po-draft";
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function normalizeForm(d: Partial<PoForm>): PoForm {
+  return {
+    vendorId: d.vendorId || "",
+    lines: Array.isArray(d.lines) ? d.lines : [],
+    orderDate: d.orderDate || todayISO(),
+    expectedDate: d.expectedDate || "",
+    destination: d.destination === "project" ? "project" : "inventory",
+    contactPerson: d.contactPerson || "",
+    contactNumber: d.contactNumber || "",
+    projectId: d.projectId || "",
+    billingType: d.billingType === "non-billable" ? "non-billable" : "billable",
+    notes: d.notes || "",
+    freight: d.freight || "",
+    gstPercent: d.gstPercent || "18",
+    paymentTerms: d.paymentTerms || "",
+  };
+}
+
+const snapshotOf = (f: PoForm) =>
+  JSON.stringify([
+    f.vendorId,
+    f.lines,
+    f.orderDate,
+    f.expectedDate,
+    f.destination,
+    f.contactPerson,
+    f.contactNumber,
+    f.projectId,
+    f.billingType,
+    f.notes,
+    f.freight,
+    f.gstPercent,
+    f.paymentTerms,
+  ]);
 
 /* ── small helper: numbered step label for each section ── */
 function StepHeader({
@@ -137,6 +202,7 @@ function parseRestockParam(raw: string | null): OrderLine[] {
 function NewPrimaryOrderForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const editId = searchParams.get("edit");
 
   /* vendor */
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -158,15 +224,18 @@ function NewPrimaryOrderForm() {
   const searchBoxRef = useRef<HTMLDivElement>(null);
 
   /* order lines — pre-filled when arriving from the low-stock alert via ?restock= */
-  const [restockCount] = useState(() => parseRestockParam(searchParams.get("restock")).length);
-  const [lines, setLines] = useState<OrderLine[]>(() => parseRestockParam(searchParams.get("restock")));
+  const [restockCount] = useState(() => (editId ? 0 : parseRestockParam(searchParams.get("restock")).length));
+  const [lines, setLines] = useState<OrderLine[]>(() => (editId ? [] : parseRestockParam(searchParams.get("restock"))));
   const [justAdded, setJustAdded] = useState<string | null>(null);
 
   /* destination — defaults can arrive pre-set from the low-stock alert via ?destination=&project= */
+  const [orderDate, setOrderDate] = useState(todayISO());
   const [expectedDate, setExpectedDate] = useState("");
   const [destination, setDestination] = useState<"inventory" | "project">(
     () => (searchParams.get("destination") === "project" ? "project" : "inventory")
   );
+  const [contactPerson, setContactPerson] = useState("");
+  const [contactNumber, setContactNumber] = useState("");
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState(() => searchParams.get("project") ?? "");
   const [billingType, setBillingType] = useState<"billable" | "non-billable">("billable");
@@ -178,12 +247,194 @@ function NewPrimaryOrderForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [touched, setTouched] = useState(false);
+  const [editLoading, setEditLoading] = useState(!!editId);
+
+  /* ── unsaved-work guard + resumable draft ── */
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [guardOpen, setGuardOpen] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+
+  const form: PoForm = {
+    vendorId, lines, orderDate, expectedDate, destination, contactPerson, contactNumber, projectId,
+    billingType, notes, freight, gstPercent, paymentTerms,
+  };
+  const formSnapshot = snapshotOf(form);
+  const [baseline, setBaseline] = useState(formSnapshot);
+  const draftDirty = formSnapshot !== baseline;
+  const dirtyRef = useRef(draftDirty);
+  useEffect(() => { dirtyRef.current = draftDirty; }, [draftDirty]);
+
+  function applyForm(f: PoForm) {
+    setVendorId(f.vendorId);
+    setLines(f.lines);
+    setOrderDate(f.orderDate);
+    setExpectedDate(f.expectedDate);
+    setDestination(f.destination);
+    setContactPerson(f.contactPerson);
+    setContactNumber(f.contactNumber);
+    setProjectId(f.projectId);
+    setBillingType(f.billingType);
+    setNotes(f.notes);
+    setFreight(f.freight);
+    setGstPercent(f.gstPercent);
+    setPaymentTerms(f.paymentTerms);
+  }
+
+  function saveDraft() {
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...form, savedAt: new Date().toISOString() }));
+    } catch {
+      /* storage unavailable — navigation still proceeds */
+    }
+    setBaseline(formSnapshot);
+  }
+
+  function discardDraft() {
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      /* ignore */
+    }
+    const empty = normalizeForm({});
+    applyForm(empty);
+    setBaseline(snapshotOf(empty));
+    setDraftRestored(false);
+  }
+
+  /* Restore a previously drafted order when the page opens (new orders only). */
+  useEffect(() => {
+    if (editId) return;
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(DRAFT_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    let saved: Partial<PoForm>;
+    try {
+      saved = JSON.parse(raw) as Partial<PoForm>;
+    } catch {
+      return;
+    }
+    const restored = normalizeForm(saved);
+    queueMicrotask(() => {
+      applyForm(restored);
+      setBaseline(snapshotOf(restored));
+      setDraftRestored(true);
+    });
+  }, [editId]);
+
+  /* Intercept in-app links and offer a draft prompt while the form is dirty. */
+  useEffect(() => {
+    if (editId) {
+      setNavigationGuard(null);
+      return;
+    }
+    setNavigationGuard((href) => {
+      if (!dirtyRef.current) {
+        router.push(href);
+        return;
+      }
+      setPendingHref(href);
+      setGuardOpen(true);
+    });
+    return () => setNavigationGuard(null);
+  }, [router, editId]);
+
+  useEffect(() => {
+    if (editId) return;
+    function onClick(e: MouseEvent) {
+      if (!dirtyRef.current || e.defaultPrevented || e.button !== 0) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const target = e.target as Element | null;
+      const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+      let url: URL;
+      try {
+        url = new URL(anchor.href, window.location.href);
+      } catch {
+        return;
+      }
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPendingHref(url.pathname + url.search + url.hash);
+      setGuardOpen(true);
+    }
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (!dirtyRef.current) return;
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [editId]);
+
+  function finishGuard(keepDraft: boolean) {
+    const href = pendingHref;
+    if (keepDraft) saveDraft();
+    else discardDraft();
+    setGuardOpen(false);
+    setPendingHref(null);
+    if (href) router.push(href);
+  }
 
   /* ── load vendors + projects once ── */
   useEffect(() => {
     apiFetch("/api/vendors?limit=200&sort=vendorName").then((j) => j.success && setVendors(j.data));
     apiFetch("/api/projects?limit=200&sort=name").then((j) => j.success && setProjects(j.data));
   }, []);
+
+  /* ── edit mode: load the existing order into the form ── */
+  useEffect(() => {
+    if (!editId) return;
+    let live = true;
+    apiFetch(`/api/primary-orders/${editId}`).then((j) => {
+      if (!live) return;
+      if (!j.success) {
+        setError(j.error?.message ?? "Could not load the order");
+        setEditLoading(false);
+        return;
+      }
+      const o = j.data;
+      const filled: PoForm = {
+        vendorId: typeof o.vendor === "string" ? o.vendor : o.vendor?._id ?? "",
+        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; unit: string; quantity: number; rate: number }) => ({
+          material: typeof l.material === "string" ? l.material : l.material?._id,
+          productId: l.productId,
+          name: l.name,
+          unit: l.unit,
+          quantity: String(l.quantity),
+          rate: String(l.rate),
+        })),
+        orderDate: String(o.orderDate ?? o.createdAt ?? "").slice(0, 10),
+        expectedDate: String(o.expectedDate ?? "").slice(0, 10),
+        destination: o.destination === "project" ? "project" : "inventory",
+        contactPerson: o.contactPerson ?? "",
+        contactNumber: o.contactNumber ?? "",
+        projectId: typeof o.project === "string" ? o.project : o.project?._id ?? "",
+        billingType: o.billingType === "non-billable" ? "non-billable" : "billable",
+        notes: o.notes ?? "",
+        freight: o.freight != null ? String(o.freight) : "",
+        gstPercent: o.gstPercent != null ? String(o.gstPercent) : "18",
+        paymentTerms: o.paymentTerms ?? "",
+      };
+      applyForm(filled);
+      setBaseline(snapshotOf(filled));
+      setEditLoading(false);
+    }).catch(() => {
+      if (!live) return;
+      setError("Network error");
+      setEditLoading(false);
+    });
+    return () => { live = false; };
+  }, [editId]);
 
   /* ── browse: load full material list when toggled on ── */
   useEffect(() => {
@@ -238,9 +489,9 @@ function NewPrimaryOrderForm() {
     return vendors
       .filter(
         (v) =>
-          v.vendorName.toLowerCase().includes(q) ||
-          v.contactPerson?.toLowerCase().includes(q) ||
-          v.city?.toLowerCase().includes(q)
+          v.vendorName.toLowerCase().startsWith(q) ||
+          v.contactPerson?.toLowerCase().startsWith(q) ||
+          v.city?.toLowerCase().startsWith(q)
       )
       .slice(0, 10);
   }, [vendors, vendorSearch]);
@@ -326,7 +577,7 @@ function NewPrimaryOrderForm() {
     if (!browseFilter.trim()) return browseList;
     const q = browseFilter.trim().toLowerCase();
     return browseList.filter(
-      (m) => m.name.toLowerCase().includes(q) || m.category.toLowerCase().includes(q) || m.productId.toLowerCase().includes(q)
+      (m) => m.name.toLowerCase().startsWith(q) || m.category.toLowerCase().startsWith(q) || m.productId.toLowerCase().startsWith(q)
     );
   }, [browseList, browseFilter]);
 
@@ -337,6 +588,7 @@ function NewPrimaryOrderForm() {
   async function handleSubmit() {
     setTouched(true);
     setError("");
+    if (!orderDate) return setError("Please pick a PO date.");
     if (!vendorId) return setError("Please select a vendor.");
     if (lines.length === 0) return setError("Add at least one material.");
     if (badQtyRate) return setError("Every line needs a quantity above zero and a rate.");
@@ -344,24 +596,40 @@ function NewPrimaryOrderForm() {
     if (destination === "project" && !projectId) return setError("Please select a project for direct delivery.");
 
     setSaving(true);
-    const res = await apiPost("/api/primary-orders", {
+    const payload = {
       vendor: vendorId,
       lines: lines.map((l) => ({ material: l.material, quantity: l.quantity, rate: l.rate })),
+      orderDate,
       expectedDate,
       destination,
+      contactPerson,
+      contactNumber,
       project: destination === "project" ? projectId : undefined,
       billingType: destination === "project" ? billingType : "billable",
       notes,
       freight,
       gstPercent,
       paymentTerms,
-    });
+    };
+    const res = editId
+      ? await apiPatch(`/api/primary-orders/${editId}`, payload)
+      : await apiPost("/api/primary-orders", payload);
     setSaving(false);
 
     if (res.success === false) {
       setError(res.error?.message ?? "Could not place the order.");
       return;
     }
+    // Order placed — clear any saved draft so it isn't offered again.
+    if (!editId) {
+      try {
+        localStorage.removeItem(DRAFT_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
+    setBaseline(formSnapshot);
+    setDraftRestored(false);
     // Show the order that was just placed.
     router.push(res.data?._id ? `/procurement/${res.data._id}` : "/procurement");
   }
@@ -369,17 +637,42 @@ function NewPrimaryOrderForm() {
   return (
     <div className="space-y-8 max-w-4xl pb-28">
       <PageHeader
-        kicker="Procurement · new order"
-        title="Place a purchase order"
-        description="Pick a vendor, add materials from the catalogue, then choose where the order should land."
+        kicker={editId ? "Procurement · edit order" : "Procurement · new order"}
+        title={editId ? "Edit purchase order" : "Place a purchase order"}
+        description={editId ? "Change the vendor, materials, dates or destination, then save." : "Pick a vendor, add materials from the catalogue, then choose where the order should land."}
         actions={
-          <Link href="/procurement">
-            <Button variant="secondary">
-              <ArrowLeft className="h-4 w-4" /> Back
-            </Button>
-          </Link>
+          <>
+            <Link href="/procurement#purchase-orders">
+              <Button variant="secondary">
+                <FileStack className="h-4 w-4" /> See all POs
+              </Button>
+            </Link>
+            <Link href="/procurement">
+              <Button variant="secondary">
+                <ArrowLeft className="h-4 w-4" /> Back
+              </Button>
+            </Link>
+          </>
         }
       />
+
+      {draftRestored && (
+        <div className="flex items-center justify-between gap-3 border border-ink-200 bg-paper-100 px-4 py-3 text-[13px] text-ink-700">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="h-4 w-4 text-pos shrink-0 mt-0.5" />
+            <span>
+              <span className="font-medium text-ink-900">Draft restored.</span> Your previous order details are back exactly as you left them.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={discardDraft}
+            className="shrink-0 text-[12px] font-medium text-ink-600 hover:text-neg"
+          >
+            Discard draft
+          </button>
+        </div>
+      )}
 
       {restockCount > 0 && (
         <div className="flex items-start gap-2.5 border border-warn/30 bg-warn/10 px-4 py-3 text-[13px] text-ink-700">
@@ -491,6 +784,11 @@ function NewPrimaryOrderForm() {
                 {[vendor.address, vendor.city, vendor.state].filter(Boolean).join(", ")}
               </div>
             )}
+            {vendor.gst && (
+              <div className="flex items-center gap-2 text-ink-700">
+                <Hash className="h-3.5 w-3.5 text-ink-400 shrink-0" /> GSTIN {vendor.gst}
+              </div>
+            )}
           </div>
         ) : (
           <p className="text-[12.5px] text-ink-400">Vendor details — contact, phone, address — will appear here once selected.</p>
@@ -583,7 +881,7 @@ function NewPrimaryOrderForm() {
                       </div>
                     </div>
                     <div className="text-right shrink-0 text-[12px]">
-                      <div className="tnum text-ink-700">{qtyDual(m.quantity, m.unit, m.name)} in stock</div>
+                      <div className="tnum text-ink-700">{qtyDual(m.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock</div>
                       <div className="tnum text-ink-500">{m.purchasePrice ? inr(m.purchasePrice) : "no rate"}</div>
                     </div>
                   </button>
@@ -733,6 +1031,15 @@ function NewPrimaryOrderForm() {
       <section className="card-pad space-y-4">
         <StepHeader step={3} title="Delivery" description="When it's expected, and where it should land." done={!!expectedDate} />
         <FormInput
+          label="PO date"
+          required
+          type="date"
+          value={orderDate}
+          onChange={(e) => setOrderDate(e.target.value)}
+          error={touched && !orderDate ? "Pick a PO date" : undefined}
+          className="max-w-xs"
+        />
+        <FormInput
           label="Expected delivery date"
           required
           type="date"
@@ -775,6 +1082,22 @@ function NewPrimaryOrderForm() {
               ? "Stock arrives into the warehouse and can be allocated to any project later."
               : "Stock is booked straight against one project's site."}
           </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 max-w-md">
+          <FormInput
+            label="Contact person"
+            value={contactPerson}
+            onChange={(e) => setContactPerson(e.target.value)}
+            placeholder="Who will receive this order?"
+          />
+          <FormInput
+            label="Mobile number"
+            type="tel"
+            value={contactNumber}
+            onChange={(e) => setContactNumber(e.target.value)}
+            placeholder="Receiving contact's mobile"
+          />
         </div>
 
         {destination === "project" && (
@@ -839,12 +1162,31 @@ function NewPrimaryOrderForm() {
             <Link href="/procurement">
               <Button variant="secondary">Cancel</Button>
             </Link>
-            <Button onClick={handleSubmit} disabled={saving}>
-              {saving ? "Placing order…" : "Place order"}
+            <Button onClick={handleSubmit} disabled={saving || editLoading}>
+              {saving ? (editId ? "Saving…" : "Placing order…") : editLoading ? "Loading…" : editId ? "Save changes" : "Place order"}
             </Button>
           </div>
         </div>
       </div>
+
+      {/* ── Leave-with-unsaved-work prompt: draft it, or discard ── */}
+      <Modal
+        open={guardOpen}
+        onClose={() => { setGuardOpen(false); setPendingHref(null); }}
+        title="Leave this order?"
+        maxWidth="max-w-md"
+      >
+        <p className="text-[13.5px] leading-relaxed text-ink-600">
+          You have unsaved changes on this purchase order. Save it as a draft to come back to it exactly as it is, or discard the changes.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+          <Button variant="ghost" onClick={() => { setGuardOpen(false); setPendingHref(null); }}>
+            Stay on page
+          </Button>
+          <Button variant="danger" onClick={() => finishGuard(false)}>Discard</Button>
+          <Button onClick={() => finishGuard(true)}>Draft the PO</Button>
+        </div>
+      </Modal>
     </div>
   );
 }

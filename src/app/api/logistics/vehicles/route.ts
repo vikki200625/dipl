@@ -10,6 +10,8 @@ interface VehicleItem {
   name: string;
   quantity: number;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   rate: number;
   value: number;
 }
@@ -46,7 +48,7 @@ type LogDoc = {
   rate: number;
   value: number;
   date: Date;
-  material: { name: string; unit: string } | null;
+  material: { name: string; unit: string; countedUnit?: string; countedUnitSize?: number } | null;
 };
 
 const dayOf = (d: Date) => new Date(d).toISOString().slice(0, 10);
@@ -80,7 +82,7 @@ export async function GET() {
       $lt: new Date(new Date(`${days[days.length - 1]}T00:00:00.000Z`).getTime() + 86_400_000),
     },
   })
-    .populate("material", "name unit")
+    .populate("material", "name unit countedUnit countedUnitSize")
     .sort({ date: 1 })
     .lean<LogDoc[]>();
 
@@ -97,6 +99,8 @@ export async function GET() {
       name: l.material?.name ?? l.productId,
       quantity: l.quantity,
       unit: l.material?.unit ?? "",
+      countedUnit: l.material?.countedUnit,
+      countedUnitSize: l.material?.countedUnitSize,
       rate: l.rate,
       value: l.value ?? 0,
     }));

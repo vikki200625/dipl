@@ -29,9 +29,9 @@ export function ActiveChallansModal({ onClose }: { onClose: () => void }) {
   const shown = (list ?? []).filter(
     (c) =>
       !q ||
-      c.challanNo.toLowerCase().includes(q) ||
-      c.project.name.toLowerCase().includes(q) ||
-      c.lines.some((l) => (l.material?.name ?? l.productId).toLowerCase().includes(q))
+      c.challanNo.toLowerCase().startsWith(q) ||
+      c.project.name.toLowerCase().startsWith(q) ||
+      c.lines.some((l) => (l.material?.name ?? l.productId).toLowerCase().startsWith(q))
   );
   const hasPending = (list ?? []).some((c) => c.pending);
 

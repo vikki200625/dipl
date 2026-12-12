@@ -28,6 +28,8 @@ export async function GET() {
         make: 1,
         size: 1,
         unit: 1,
+        countedUnit: 1,
+        countedUnitSize: 1,
         minStock: 1,
         quantity: { $ifNull: ["$log.quantityToDispatch", 0] },
         rate: { $ifNull: ["$log.purchasePrice", 0] },

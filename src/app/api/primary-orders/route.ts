@@ -10,6 +10,7 @@ import {
   successResponse,
   paginatedResponse,
   parsePaginationParams,
+  prefixRegex,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import { nextOrderNo } from "@/server/services/order-no";
@@ -25,11 +26,24 @@ export async function GET(req: NextRequest) {
 
   const filter: Record<string, unknown> = { isDeleted: { $ne: true } };
   if (params.get("destination")) filter.destination = params.get("destination");
-  if (params.get("status")) filter.status = params.get("status");
+  // "issued" is the PO list's default: anything actually sent to a vendor, never drafts.
+  // "open" is what still has an outstanding balance (placed or partially received).
+  const status = params.get("status");
+  if (status === "issued") filter.status = { $in: ["placed", "partial", "delivered"] };
+  else if (status === "open") filter.status = { $in: ["placed", "partial"] };
+  else if (status) filter.status = status;
   if (params.get("project") && mongoose.isValidObjectId(params.get("project"))) filter.project = params.get("project");
 
+  const search = params.get("search")?.trim();
+  if (search) filter.orderNo = prefixRegex(search);
+
+  const sortParam = params.get("sort");
   const sortBy: Record<string, 1 | -1> =
-    params.get("sort") === "expectedDate" ? { expectedDate: 1 } : { createdAt: -1 };
+    sortParam === "expectedDate"
+      ? { expectedDate: 1 }
+      : sortParam === "orderDate"
+        ? { orderDate: -1, createdAt: -1 }
+        : { createdAt: -1 };
 
   const [rows, total, arrivals] = await Promise.all([
     PrimaryOrder.find(filter)
@@ -72,6 +86,10 @@ export async function POST(req: NextRequest) {
   const expectedDate = new Date(body.expectedDate);
   if (Number.isNaN(expectedDate.getTime())) return errorResponse("Invalid expected delivery date", "VALIDATION_ERROR", 400);
 
+  // PO date can be backdated; defaults to today and is separate from when it was recorded.
+  const orderDate = body.orderDate ? new Date(body.orderDate) : new Date();
+  if (Number.isNaN(orderDate.getTime())) return errorResponse("Invalid PO date", "VALIDATION_ERROR", 400);
+
   const destination = body.destination;
   if (!(PRIMARY_ORDER_DESTINATIONS as readonly string[]).includes(destination))
     return errorResponse("Choose a destination", "VALIDATION_ERROR", 400);
@@ -96,11 +114,14 @@ export async function POST(req: NextRequest) {
     const quantity = Number(l.quantity);
     const rate = Number(l.rate);
     return {
+      lineId: new mongoose.Types.ObjectId().toString(),
       material: l.material,
       productId: mat?.productId ?? "",
       name: mat?.name ?? "",
+      make: mat?.make ?? "",
       unit: mat?.unit ?? "Nos",
       quantity,
+      receivedQty: 0,
       rate,
       amount: quantity * rate,
     };
@@ -136,8 +157,11 @@ export async function POST(req: NextRequest) {
         Math.max(0, body.gstPercent === "" || body.gstPercent == null || !Number.isFinite(Number(body.gstPercent)) ? 18 : Number(body.gstPercent))
       ),
       paymentTerms: typeof body.paymentTerms === "string" ? body.paymentTerms.trim() || undefined : undefined,
+      orderDate,
       expectedDate,
       destination,
+      contactPerson: typeof body.contactPerson === "string" ? body.contactPerson.trim() || undefined : undefined,
+      contactNumber: typeof body.contactNumber === "string" ? body.contactNumber.trim() || undefined : undefined,
       project: isDirectToProject ? body.project : undefined,
       billingType,
       notes: body.notes,

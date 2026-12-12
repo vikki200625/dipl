@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
 
   const rows = await ProjectSiteLog.find(filter)
     .populate("project", "projectId name")
-    .populate("material", "name category make size unit")
+    .populate("material", "name category make size unit countedUnit countedUnitSize")
     .sort({ date: -1 })
     .lean();
 

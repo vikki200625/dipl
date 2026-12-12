@@ -6,7 +6,7 @@ import {
   paginatedResponse,
   getAuthenticatedUser,
   parsePaginationParams,
-  escapeRegex,
+  prefixRegex,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import type { Permission } from "@/config/permissions";
@@ -55,10 +55,9 @@ export async function handleList(req: NextRequest, options: ListOptions) {
 
   const filter: Record<string, unknown> = {};
 
-  if (search && options.searchFields?.length) {
-    const escaped = escapeRegex(search);
+  if (search.trim() && options.searchFields?.length) {
     filter.$or = options.searchFields.map((f) => ({
-      [f]: { $regex: escaped, $options: "i" },
+      [f]: prefixRegex(search),
     }));
   }
 

@@ -6,7 +6,7 @@ import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-
 interface Group {
   _id: { project: unknown; material: unknown };
   project: { _id: unknown; projectId: string; name: string };
-  material: { _id: unknown; productId: string; name: string; unit: string; size?: string };
+  material: { _id: unknown; productId: string; name: string; unit: string; size?: string; countedUnit?: string; countedUnitSize?: number };
   requested: number;
   inTransit: number;
   delivered: number;
@@ -73,6 +73,8 @@ export async function GET() {
       name: g.material.name,
       size: g.material.size,
       unit: g.material.unit,
+      countedUnit: g.material.countedUnit,
+      countedUnitSize: g.material.countedUnitSize,
       requested: g.requested,
       inTransit: g.inTransit,
       delivered: g.delivered,

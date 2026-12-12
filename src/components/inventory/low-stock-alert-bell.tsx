@@ -22,6 +22,8 @@ interface LowStockItem {
   make?: string;
   size?: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   minStock: number;
   quantity: number;
   rate: number;
@@ -49,7 +51,8 @@ function LowStockRow({ i }: { i: LowStockItem }) {
           {i.size && <span className="text-ink-400"> · {i.size}</span>}
         </div>
         <div className="text-[11.5px] text-ink-400">
-          {i.productId} · {qtyDual(i.quantity, i.unit, i.name)} on hand · min {qtyDual(i.minStock, i.unit, i.name)}
+          {i.productId} · {qtyDual(i.quantity, i.unit, i.name, i.countedUnit, i.countedUnitSize)} on hand · min{" "}
+          {qtyDual(i.minStock, i.unit, i.name, i.countedUnit, i.countedUnitSize)}
         </div>
       </div>
       <span className="shrink-0 text-[12px] font-semibold tabular-nums text-neg whitespace-nowrap">

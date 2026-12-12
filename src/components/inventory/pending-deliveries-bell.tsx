@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bell, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, qtyDual, shortDate } from "@/lib/format";
 
 interface PendingDispatch {
   _id: string;
@@ -14,7 +14,7 @@ interface PendingDispatch {
   value: number;
   date: string;
   project?: { _id: string; projectId: string; name: string };
-  material?: { name: string; size?: string; make?: string; unit: string };
+  material?: { name: string; size?: string; make?: string; unit: string; countedUnit?: string; countedUnitSize?: number };
 }
 
 /**
@@ -26,6 +26,9 @@ export function PendingDeliveriesBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<PendingDispatch[]>([]);
   const [delivering, setDelivering] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [receivedNow, setReceivedNow] = useState("");
+  const [error, setError] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
 
   function load() {
@@ -46,11 +49,14 @@ export function PendingDeliveriesBell() {
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
-  async function deliver(id: string) {
+  async function deliver(id: string, quantity: number) {
     setDelivering(id);
-    const res = await apiPatch(`/api/dispatches/${id}/deliver`, {});
+    setError("");
+    const res = await apiPatch(`/api/dispatches/${id}/deliver`, { quantity });
     setDelivering(null);
-    if (res.success !== false) load();
+    if (res.success === false) return setError(res.error?.message ?? "Could not confirm the delivery.");
+    setEditing(null);
+    load();
   }
 
   const count = items.length;
@@ -82,19 +88,57 @@ export function PendingDeliveriesBell() {
             <div className="px-4 py-8 text-center text-[12.5px] text-ink-400">Nothing dispatched is awaiting delivery.</div>
           ) : (
             items.map((d) => (
-              <div key={d._id} className="px-4 py-2.5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium text-ink-900 truncate">
-                    {d.material?.name ?? d.productId}
-                    {d.material?.size && <span className="text-ink-400"> · {d.material.size}</span>}
+              <div key={d._id} className="px-4 py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-ink-900 truncate">
+                      {d.material?.name ?? d.productId}
+                      {d.material?.size && <span className="text-ink-400"> · {d.material.size}</span>}
+                    </div>
+                    <div className="text-[11.5px] text-ink-400">
+                      {d.project?.name ?? "—"} ·{" "}
+                      {qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} ·{" "}
+                      {inr(d.value)} · {shortDate(d.date)}
+                    </div>
                   </div>
-                  <div className="text-[11.5px] text-ink-400">
-                    {d.project?.name ?? "—"} · {qty(d.quantity, d.material?.unit ?? "")} · {inr(d.value)} · {shortDate(d.date)}
-                  </div>
+                  {editing !== d._id && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setEditing(d._id);
+                        setReceivedNow(String(d.quantity));
+                        setError("");
+                      }}
+                    >
+                      <Truck className="h-3.5 w-3.5" /> Deliver
+                    </Button>
+                  )}
                 </div>
-                <Button size="sm" variant="secondary" onClick={() => deliver(d._id)} disabled={delivering === d._id}>
-                  <Truck className="h-3.5 w-3.5" /> {delivering === d._id ? "…" : "Deliver"}
-                </Button>
+                {editing === d._id && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={d.quantity}
+                      step="1"
+                      value={receivedNow}
+                      onChange={(e) => setReceivedNow(e.target.value)}
+                      className="field !py-1 !text-[13px] w-24"
+                      aria-label={`Quantity received — ${d.material?.name ?? d.productId}`}
+                    />
+                    <span className="text-[11.5px] text-ink-400">
+                      of {qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} sent
+                    </span>
+                    <Button size="sm" onClick={() => deliver(d._id, Number(receivedNow))} disabled={delivering === d._id}>
+                      {delivering === d._id ? "…" : "Confirm"}
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => setEditing(null)} disabled={delivering === d._id}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+                {editing === d._id && error && <p className="mt-1 text-[11.5px] text-neg">{error}</p>}
               </div>
             ))
           )}

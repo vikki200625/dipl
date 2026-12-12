@@ -3,19 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import Link from "next/link";
-import { Bell, CheckCircle2, FileText, Truck } from "lucide-react";
+import { Bell, FileText, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
+import { ReceiveDeliveryModal, type ReceiveOrder } from "@/components/procurement/receive-delivery-modal";
 import { Meter } from "@/components/ui/status-badge";
-import { apiFetch, apiPatch } from "@/hooks/use-api";
-import { inr, qty, shortDate } from "@/lib/format";
+import { apiFetch } from "@/hooks/use-api";
+import { inr, shortDate } from "@/lib/format";
 
 interface OrderLine {
+  lineId?: string;
   material: string;
   productId: string;
   name: string;
   unit: string;
   quantity: number;
+  receivedQty?: number;
   rate: number;
   amount: number;
 }
@@ -65,15 +67,13 @@ function deliveryProgress(order: IncomingOrder) {
 export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }) {
   const [open, setOpen] = useState(false);
   const [orders, setOrders] = useState<IncomingOrder[]>([]);
-  const [confirmOrder, setConfirmOrder] = useState<IncomingOrder | null>(null);
-  const [delivering, setDelivering] = useState(false);
-  const [deliverError, setDeliverError] = useState("");
+  const [receiveOrder, setReceiveOrder] = useState<IncomingOrder | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
 
   function load() {
     // Both destinations: an order "direct to project" still needs someone to confirm the
     // vendor shipped it before it can show up as "in transit" on that project's own page.
-    apiFetch("/api/primary-orders?status=placed&sort=expectedDate&limit=50").then((j) => {
+    apiFetch("/api/primary-orders?status=open&sort=expectedDate&limit=50").then((j) => {
       if (j.success) setOrders(j.data);
     });
   }
@@ -89,21 +89,6 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
-
-  async function confirmDelivery() {
-    if (!confirmOrder) return;
-    setDelivering(true);
-    setDeliverError("");
-    const res = await apiPatch(`/api/primary-orders/${confirmOrder._id}/deliver`, {});
-    setDelivering(false);
-    if (res.success === false) {
-      setDeliverError(res.error?.message ?? "Could not confirm delivery.");
-      return;
-    }
-    setConfirmOrder(null);
-    load();
-    onDelivered?.();
-  }
 
   const count = orders.length;
 
@@ -175,7 +160,7 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
                         <Link href={`/procurement/${o._id}`} className="btn-ghost !px-2.5 !py-1 !text-[12px] justify-center">
                           <FileText className="h-3.5 w-3.5" /> View PO
                         </Link>
-                        <Button size="sm" variant="secondary" onClick={() => setConfirmOrder(o)}>
+                        <Button size="sm" variant="secondary" onClick={() => setReceiveOrder(o)}>
                           <Truck className="h-3.5 w-3.5" /> Delivered
                         </Button>
                       </div>
@@ -189,77 +174,15 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
       </div>
 
       {/* ── Confirm delivery modal ── */}
-      <Modal
-        open={!!confirmOrder}
-        onClose={() => !delivering && setConfirmOrder(null)}
-        title="Confirm delivery"
-        maxWidth="max-w-xl"
-      >
-        {confirmOrder && (
-          <div className="space-y-4">
-            <p className="text-[13px] text-ink-500">
-              Review order <span className="font-medium text-ink-900">{confirmOrder.orderNo}</span> from{" "}
-              <span className="font-medium text-ink-900">{confirmOrder.vendor?.vendorName}</span>{" "}
-              {confirmOrder.destination === "project" ? (
-                <>
-                  before sending it to{" "}
-                  <span className="font-medium text-ink-900">{confirmOrder.project?.name}</span>. Once approved, it
-                  shows up under <span className="font-medium text-ink-900">Material arrived</span> on that
-                  project&apos;s page until someone there confirms it reached site.
-                </>
-              ) : (
-                "before adding it to inventory."
-              )}
-            </p>
-
-            <div className="border border-paper-200 overflow-x-auto">
-              <table className="w-full min-w-[420px]">
-                <thead>
-                  <tr>
-                    <th className="th">Material</th>
-                    <th className="th w-20 text-right">Qty</th>
-                    <th className="th w-24 text-right">Rate</th>
-                    <th className="th w-24 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {confirmOrder.lines.map((l) => (
-                    <tr key={l.material}>
-                      <td className="px-2 py-1.5 text-[13px] text-ink-900">{l.name}</td>
-                      <td className="px-2 py-1.5 text-right tnum text-[13px]">{qty(l.quantity, l.unit)}</td>
-                      <td className="px-2 py-1.5 text-right tnum text-[13px]">{inr(l.rate)}</td>
-                      <td className="px-2 py-1.5 text-right tnum text-[13px] font-medium">{inr(l.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="flex justify-end px-3 py-2 border-t border-paper-200 text-[13px]">
-                <span className="font-semibold text-ink-900 tnum">Total {inr(confirmOrder.totalAmount)}</span>
-              </div>
-            </div>
-
-            <p className="text-[12px] text-ink-400">Expected {shortDate(confirmOrder.expectedDate)}</p>
-
-            {deliverError && <p className="text-[13px] text-neg">{deliverError}</p>}
-
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setConfirmOrder(null)} disabled={delivering}>
-                Cancel
-              </Button>
-              <Button onClick={confirmDelivery} disabled={delivering}>
-                <CheckCircle2 className="h-4 w-4" />
-                {confirmOrder.destination === "project"
-                  ? delivering
-                    ? "Sending to project…"
-                    : "Approve & send to project"
-                  : delivering
-                    ? "Adding to inventory…"
-                    : "Approve & add to inventory"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <ReceiveDeliveryModal
+        order={receiveOrder as ReceiveOrder | null}
+        open={!!receiveOrder}
+        onClose={() => setReceiveOrder(null)}
+        onDone={() => {
+          load();
+          onDelivered?.();
+        }}
+      />
     </>
   );
 }

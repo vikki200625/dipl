@@ -69,7 +69,7 @@ function ProductPicker({
 
   const q = search.trim().toLowerCase();
   const shown = products.filter(
-    (p) => (!category || p.category === category) && (!q || p.sku.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
+    (p) => (!category || p.category === category) && (!q || p.sku.toLowerCase().startsWith(q) || p.name.toLowerCase().startsWith(q))
   );
   const selectedIds = Object.keys(picked);
   const estimate = selectedIds.reduce((s, id) => s + (Number(picked[id]) || 0) * (products.find((p) => p._id === id)?.purchasePrice ?? 0), 0);

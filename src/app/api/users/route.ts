@@ -7,7 +7,7 @@ import {
   successResponse,
   paginatedResponse,
   parsePaginationParams,
-  escapeRegex,
+  prefixRegex,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import bcrypt from "bcryptjs";
@@ -36,12 +36,9 @@ export async function GET(req: NextRequest) {
   const { page, limit, skip, search } = parsePaginationParams(params);
 
   const filter: Record<string, unknown> = { isDeleted: { $ne: true } };
-  if (search) {
-    const escaped = escapeRegex(search);
-    filter.$or = [
-      { name: { $regex: escaped, $options: "i" } },
-      { email: { $regex: escaped, $options: "i" } },
-    ];
+  if (search.trim()) {
+    const re = prefixRegex(search);
+    filter.$or = [{ name: re }, { email: re }];
   }
 
   const [data, total] = await Promise.all([

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { Challan } from "@/server/models/challan";
+import { sourceFilter } from "@/server/services/challan";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import "@/server/models/material";
 import "@/server/models/project";
@@ -18,6 +19,7 @@ interface Line {
   value: number;
   date: Date;
   deliveryStatus: "in_transit" | "delivered" | "requested";
+  source?: "vendor" | "inventory";
   material: { name: string; make?: string; size?: string; unit: string } | null;
 }
 
@@ -32,25 +34,27 @@ const dayOf = (d: Date) => new Date(d).toISOString().slice(0, 10);
 async function getPendingRequirements(): Promise<Movement[]> {
   const lines = await ProjectSiteLog.find({ type: "dispatch", deliveryStatus: "requested", project: { $ne: null } })
     .populate("project", "projectId name location")
-    .populate("material", "name make size unit")
+    .populate("material", "name make size unit countedUnit countedUnitSize")
     .sort({ date: 1 })
     .lean<(Line & { project: { _id: mongoose.Types.ObjectId; projectId: string; name: string; location?: string } | null })[]>();
 
   const byKey = new Map<string, typeof lines>();
   for (const l of lines) {
     if (!l.project) continue;
-    const key = `${String(l.project._id)}|${dayOf(l.date)}`;
+    const key = `${String(l.project._id)}|${dayOf(l.date)}|${l.source ?? "inventory"}`;
     byKey.set(key, [...(byKey.get(key) ?? []), l]);
   }
 
   return [...byKey.values()].map((group) => {
     const p = group[0].project!;
     const day = dayOf(group[0].date);
+    const source = group[0].source ?? "inventory";
     return {
-      _id: `req-${String(p._id)}-${day}`,
+      _id: `req-${String(p._id)}-${day}-${source}`,
       challanNo: "",
       pending: true,
       dispatchDate: day,
+      source,
       transportMode: "",
       vehicleNumber: undefined,
       createdAt: group.reduce((min, l) => (l.date < min ? l.date : min), group[0].date),
@@ -74,6 +78,7 @@ type Movement = {
   challanNo: string;
   pending: boolean;
   dispatchDate: string;
+  source: "vendor" | "inventory";
   transportMode: string;
   vehicleNumber?: string;
   createdAt: Date;
@@ -93,14 +98,16 @@ type Movement = {
 export async function getActiveChallans(): Promise<Movement[]> {
   const pending = await getPendingRequirements();
 
-  // Days with something still in transit, per project.
-  const transit = await ProjectSiteLog.aggregate<{ _id: { project: mongoose.Types.ObjectId; day: string } }>([
+  // Days with something still in transit, per project and journey.
+  const transit = await ProjectSiteLog.aggregate<{ _id: { project: mongoose.Types.ObjectId; day: string; source: "vendor" | "inventory" } }>([
     { $match: { type: "dispatch", deliveryStatus: "in_transit", project: { $ne: null } } },
-    { $group: { _id: { project: "$project", day: { $dateToString: { format: "%Y-%m-%d", date: "$date" } } } } },
+    { $group: { _id: { project: "$project", day: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, source: { $ifNull: ["$source", "inventory"] } } } },
   ]);
   if (transit.length === 0) return pending;
 
-  const challans = await Challan.find({ $or: transit.map((t) => ({ project: t._id.project, dispatchDate: t._id.day })) })
+  const challans = await Challan.find({
+    $or: transit.map((t) => ({ project: t._id.project, dispatchDate: t._id.day, source: sourceFilter(t._id.source) })),
+  })
     .populate("project", "projectId name location")
     .sort({ dispatchDate: -1, createdAt: -1 })
     .lean<
@@ -108,6 +115,7 @@ export async function getActiveChallans(): Promise<Movement[]> {
         _id: mongoose.Types.ObjectId;
         challanNo: string;
         dispatchDate: string;
+        source?: "vendor" | "inventory";
         transportMode: string;
         vehicleNumber?: string;
         createdAt: Date;
@@ -124,25 +132,27 @@ export async function getActiveChallans(): Promise<Movement[]> {
     project: { $in: [...new Set(challans.map((c) => String(c.project?._id)))] },
     date: { $gte: new Date(`${days[0]}T00:00:00.000Z`), $lt: new Date(new Date(`${days[days.length - 1]}T00:00:00.000Z`).getTime() + 86_400_000) },
   })
-    .populate("material", "name make size unit")
+    .populate("material", "name make size unit countedUnit countedUnitSize")
     .sort({ date: 1 })
     .lean<Line[]>();
 
   const byKey = new Map<string, Line[]>();
   for (const l of lines) {
-    const key = `${String(l.project)}|${dayOf(l.date)}`;
+    const key = `${String(l.project)}|${dayOf(l.date)}|${l.source ?? "inventory"}`;
     byKey.set(key, [...(byKey.get(key) ?? []), l]);
   }
 
   const challanEntries: Movement[] = challans
     .filter((c) => c.project)
     .map((c) => {
-      const own = byKey.get(`${String(c.project!._id)}|${c.dispatchDate}`) ?? [];
+      const source = c.source ?? "inventory";
+      const own = byKey.get(`${String(c.project!._id)}|${c.dispatchDate}|${source}`) ?? [];
       return {
         _id: String(c._id),
         challanNo: c.challanNo,
         pending: false,
         dispatchDate: c.dispatchDate,
+        source,
         transportMode: c.transportMode,
         vehicleNumber: c.vehicleNumber,
         createdAt: c.createdAt,

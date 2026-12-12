@@ -22,7 +22,7 @@ export async function markDispatchInTransit(id: string, userId: string): Promise
   // real stock lots, with only one of them winning the later status write.
   const claimed = await ProjectSiteLog.findOneAndUpdate(
     { _id: entry._id, deliveryStatus: "requested" },
-    { $set: { deliveryStatus: "in_transit" } },
+    { $set: { deliveryStatus: "in_transit", source: entry.source ?? "inventory" } },
     { new: true }
   );
   if (!claimed)

@@ -100,7 +100,7 @@ export function ViewPoModal({ orderId, onClose }: { orderId: string | null; onCl
                         <div className="font-medium text-ink-900">{l.name}</div>
                         <div className="font-mono text-[11.5px] text-ink-400">{l.productId}</div>
                       </td>
-                      <td className="tdn">{qtyDual(l.quantity, l.unit, l.name)}</td>
+                      <td className="tdn">{qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
                       <td className="tdn">{inr(l.rate)}</td>
                       <td className="tdn font-medium">{inr(l.amount)}</td>
                     </tr>

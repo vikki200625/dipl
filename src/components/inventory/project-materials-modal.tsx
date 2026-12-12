@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
 import { usePermission } from "@/hooks/use-permission";
 import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
-import { qty } from "@/lib/format";
+import { qtyDual } from "@/lib/format";
 
 interface Material {
   materialId: string;
@@ -16,6 +16,8 @@ interface Material {
   name: string;
   size?: string;
   unit: string;
+  countedUnit?: string;
+  countedUnitSize?: number;
   requested: number;
   inTransit: number;
   delivered: number;
@@ -46,7 +48,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
 
   const q = search.trim().toLowerCase();
   const shown = (groups ?? []).filter(
-    (g) => !q || g.project.name.toLowerCase().includes(q) || g.project.projectId.toLowerCase().includes(q)
+    (g) => !q || g.project.name.toLowerCase().startsWith(q) || g.project.projectId.toLowerCase().startsWith(q)
   );
 
   const load = useCallback(() => {
@@ -71,7 +73,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
       if (m.requests.length > 0) continue;
       const n = Number(qtys[`${g.project._id}|${m.materialId}`]);
       if (!(n > 0)) return setError(`${m.name}: enter a quantity to send.`);
-      if (n > m.available) return setError(`${m.name}: only ${qty(m.available, m.unit)} in stock.`);
+      if (n > m.available) return setError(`${m.name}: only ${qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock.`);
     }
 
     setBusy(g.project._id);
@@ -197,15 +199,15 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
                             {m.requested > 0 ? (
                               <span className="inline-flex items-center gap-1">
                                 {short && <AlertTriangle className="h-3.5 w-3.5 text-warn" aria-label="More than in stock" />}
-                                {qty(m.requested, m.unit)}
+                                {qtyDual(m.requested, m.unit, m.name, m.countedUnit, m.countedUnitSize)}
                               </span>
                             ) : (
                               "—"
                             )}
                           </td>
-                          <td className="tdn">{m.inTransit > 0 ? qty(m.inTransit, m.unit) : "—"}</td>
-                          <td className="tdn">{m.delivered > 0 ? qty(m.delivered, m.unit) : "—"}</td>
-                          <td className="tdn text-ink-500">{qty(m.available, m.unit)}</td>
+                          <td className="tdn">{m.inTransit > 0 ? qtyDual(m.inTransit, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
+                          <td className="tdn">{m.delivered > 0 ? qtyDual(m.delivered, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
+                          <td className="tdn text-ink-500">{qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
                           {canDispatch && (
                             <td className="px-2 py-1.5 text-right">
                               {m.requested > 0 ? (

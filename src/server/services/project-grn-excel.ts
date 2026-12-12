@@ -2,8 +2,11 @@ import ExcelJS from "exceljs";
 import mongoose from "mongoose";
 import { Challan } from "@/server/models/challan";
 import { Grn } from "@/server/models/grn";
+import { DeliveryReceipt } from "@/server/models/delivery-receipt";
+import { PrimaryOrder } from "@/server/models/primary-order";
 import { Project } from "@/server/models/project";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { ordinal } from "@/lib/format";
 import "@/server/models/material";
 import "@/server/models/customer";
@@ -58,6 +61,8 @@ interface ReceivedLine {
   note?: string;
   billingType?: "billable" | "non-billable";
   referenceNo?: string;
+  /** The PO delivery (receipt) that produced this dispatch — ties the right invoice challan to the right day. */
+  deliveryReceipt?: string | mongoose.Types.ObjectId | null;
 }
 
 export const dayOf = (d: Date) => new Date(d).toISOString().slice(0, 10);
@@ -87,12 +92,84 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
   const [lines, challans] = await Promise.all([
     ProjectSiteLog.find({ project: projectId, type: "dispatch", deliveryStatus: "delivered" })
       .populate("material", "name size make unit category")
-      .select("material productId quantity date note billingType referenceNo complimentary")
+      .select("material productId quantity date note billingType referenceNo complimentary deliveryReceipt")
       .sort({ date: 1 })
       .lean<ReceivedLine[]>(),
     Challan.find({ project: projectId }).select("challanNo dispatchDate").lean<{ challanNo: string; dispatchDate: string }[]>(),
   ]);
   const challanByDay = new Map(challans.map((c) => [c.dispatchDate, c.challanNo]));
+
+  // The supplier's own challan number is captured on the invoice against the PO.
+  // With per-lot receipts, each delivery's challan belongs to that delivery day
+  // only. `deliveryReceipt` on a dispatch picks the exact invoice; older dispatches
+  // with no receipt link fall back to any invoice on the PO for that day.
+  const referenceNos = [...new Set(lines.map((l) => l.referenceNo).filter((r): r is string => !!r))];
+  const orders = referenceNos.length
+    ? await PrimaryOrder.find({ orderNo: { $in: referenceNos } })
+        .select("_id orderNo")
+        .lean<{ _id: unknown; orderNo: string }[]>()
+    : [];
+  const orderNoById = new Map(orders.map((o) => [String(o._id), o.orderNo]));
+
+  // Per-receipt challan: receipt id → every distinct supplier challan number for
+  // it (the receipt's own, plus every invoice it was billed on — a lot can be
+  // billed across more than one invoice, each with its own challan).
+  const receiptChallanById = new Map<string, string>();
+  if (orders.length) {
+    const receipts = await DeliveryReceipt.find({ primaryOrder: { $in: orders.map((o) => o._id) } })
+      .select("_id invoices challanNumber")
+      .lean<{ _id: unknown; invoices?: unknown[]; challanNumber?: string }[]>();
+    const allInvoiceIds = receipts.flatMap((r) => r.invoices ?? []);
+    const invoiceChallans = allInvoiceIds.length
+      ? await VendorInvoice.find({ _id: { $in: allInvoiceIds } })
+          .select("_id challanNumber")
+          .lean<{ _id: unknown; challanNumber?: string }[]>()
+      : [];
+    const invoiceChallanById = new Map(invoiceChallans.map((i) => [String(i._id), i.challanNumber ?? ""]));
+    for (const r of receipts) {
+      const fromInvoices = (r.invoices ?? []).map((i) => invoiceChallanById.get(String(i))).filter((c): c is string => !!c);
+      const challans = [...new Set([r.challanNumber, ...fromInvoices].filter((c): c is string => !!c))];
+      if (challans.length) receiptChallanById.set(String(r._id), challans.join(" / "));
+    }
+  }
+
+  // Legacy fallback: invoices on a PO with no per-lot receipt, matched by day via order no.
+  const invoices = orders.length
+    ? await VendorInvoice.find({
+        primaryOrder: { $in: orders.map((o) => o._id) },
+        challanNumber: { $nin: [null, ""] },
+      })
+        .select("challanNumber primaryOrder")
+        .lean<{ challanNumber?: string; primaryOrder: unknown }[]>()
+    : [];
+  const challansByOrderNo = new Map<string, string[]>();
+  for (const inv of invoices) {
+    const orderNo = orderNoById.get(String(inv.primaryOrder));
+    if (!orderNo || !inv.challanNumber) continue;
+    const list = challansByOrderNo.get(orderNo) ?? [];
+    if (!list.includes(inv.challanNumber)) list.push(inv.challanNumber);
+    challansByOrderNo.set(orderNo, list);
+  }
+
+  const supplierChallansByDay = new Map<string, string[]>();
+  for (const l of lines) {
+    const day = dayOf(l.date);
+    const dayList = supplierChallansByDay.get(day) ?? [];
+    if (l.deliveryReceipt) {
+      // This lot knows exactly which delivery/invoice it came on.
+      const c = receiptChallanById.get(String(l.deliveryReceipt));
+      if (c && !dayList.includes(c)) dayList.push(c);
+      supplierChallansByDay.set(day, dayList);
+      continue;
+    }
+    // Older dispatches without a receipt link: attach any challan on the PO (previous behaviour).
+    if (!l.referenceNo) continue;
+    const list = challansByOrderNo.get(l.referenceNo);
+    if (!list?.length) continue;
+    for (const c of list) if (!dayList.includes(c)) dayList.push(c);
+    supplierChallansByDay.set(day, dayList);
+  }
+
   const inThis = opts.days ? new Set(opts.days) : null;
   const inCumulative = opts.cumulativeDays ? new Set(opts.cumulativeDays) : inThis;
 
@@ -111,7 +188,13 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
     if (!inCumulative || inCumulative.has(day)) cumulative.set(materialId, (cumulative.get(materialId) ?? 0) + l.quantity);
     if (inThis && !inThis.has(day)) continue;
 
-    const col = columns.get(day) ?? { day, challanNo: challanByDay.get(day) ?? null, total: 0 };
+    const generatedChallan = challanByDay.get(day) ?? null;
+    const supplierChallan = (supplierChallansByDay.get(day) ?? []).join(" / ") || null;
+    const col = columns.get(day) ?? {
+      day,
+      challanNo: [generatedChallan, supplierChallan].filter(Boolean).join(" / ") || null,
+      total: 0,
+    };
     col.total += l.quantity;
     columns.set(day, col);
 

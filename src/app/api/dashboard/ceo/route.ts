@@ -3,6 +3,8 @@ import { Project } from "@/server/models/project";
 import { PrimaryOrder } from "@/server/models/primary-order";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { InventoryLog } from "@/server/models/inventory-log";
+import { AuditLog } from "@/server/models/audit-log";
+import { Material } from "@/server/models/material";
 import { computeEconomics } from "@/server/services/project-economics";
 import { listDeleted } from "@/server/services/recycle";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
@@ -20,6 +22,8 @@ export async function GET() {
   todayEnd.setHours(23, 59, 59, 999);
 
   const todayFilter = { $gte: todayStart, $lte: todayEnd };
+  const windowStart = new Date(todayStart);
+  windowStart.setDate(windowStart.getDate() - 29);
 
   const [
     dispatchesToday,
@@ -36,6 +40,11 @@ export async function GET() {
     totalPOValue,
     totalPOs,
     totalPOsValue,
+    newMaterialsToday,
+    stockReturnsToday,
+    newMaterials30d,
+    stockReturns30d,
+    materialLogs,
   ] = await Promise.all([
     ProjectSiteLog.countDocuments({ type: "dispatch", date: todayFilter }),
     ProjectSiteLog.find({ type: "dispatch", date: todayFilter })
@@ -96,8 +105,35 @@ export async function GET() {
       { $group: { _id: null, total: { $sum: "$totalAmount" } } },
     ]).then((r) => r[0]?.total ?? 0),
 
-    PrimaryOrder.countDocuments({}),
-    PrimaryOrder.aggregate([{ $group: { _id: null, total: { $sum: "$totalAmount" } } }]).then((r) => r[0]?.total ?? 0),
+    // Issued orders only — drafts and soft-deleted POs are not part of the lifetime figure.
+    PrimaryOrder.countDocuments({ isDeleted: { $ne: true }, status: { $in: ["placed", "partial", "delivered"] } }),
+    PrimaryOrder.aggregate([
+      { $match: { isDeleted: { $ne: true }, status: { $in: ["placed", "partial", "delivered"] } } },
+      {
+        $group: {
+          _id: null,
+          total: {
+            $sum: {
+              $multiply: [
+                { $add: ["$totalAmount", { $ifNull: ["$freight", 0] }] },
+                { $add: [1, { $divide: [{ $ifNull: ["$gstPercent", 18] }, 100] }] },
+              ],
+            },
+          },
+        },
+      },
+    ]).then((r) => r[0]?.total ?? 0),
+
+    // Material additions: new catalogue entries and stock added back to existing ones.
+    AuditLog.countDocuments({ module: "materials", action: "create", createdAt: todayFilter }),
+    AuditLog.countDocuments({ module: "materials", action: "adjust", createdAt: todayFilter }),
+    AuditLog.countDocuments({ module: "materials", action: "create", createdAt: { $gte: windowStart, $lte: todayEnd } }),
+    AuditLog.countDocuments({ module: "materials", action: "adjust", createdAt: { $gte: windowStart, $lte: todayEnd } }),
+    AuditLog.find({ module: "materials", action: { $in: ["create", "adjust"] } })
+      .populate("user", "name")
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean(),
   ]);
 
   // ── Portfolio analytics ──
@@ -112,8 +148,6 @@ export async function GET() {
   const labour = sum("labour");
   const other = sum("other");
 
-  const windowStart = new Date(todayStart);
-  windowStart.setDate(windowStart.getDate() - 29);
   const dayKey = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -169,6 +203,39 @@ export async function GET() {
       variance: e.boq.materialVariance,
     }));
 
+  // Resolve the material behind each audit entry so the trail shows a readable
+  // description, not just an ObjectId (new entries also carry their own values).
+  const materialIds = materialLogs
+    .map((l) => l.recordId)
+    .filter((id): id is NonNullable<typeof id> => Boolean(id));
+  const materialDocs = await Material.find({ _id: { $in: materialIds } })
+    .select("name productId size make unit")
+    .lean();
+  const materialById = new Map(materialDocs.map((m) => [String(m._id), m]));
+  const asText = (v: unknown) => (v == null ? "" : String(v));
+  const materialTrail = materialLogs.map((l) => {
+    const v = (l.newValue ?? {}) as Record<string, unknown>;
+    const mat = l.recordId ? materialById.get(String(l.recordId)) : undefined;
+    const name = asText(mat?.name ?? v.name);
+    const size = asText(mat?.size ?? v.size);
+    const quantity = Number(v.quantity);
+    const actor = l.user as { name?: string } | null | undefined;
+    return {
+      id: String(l._id),
+      code: asText(v.material ?? v.productId ?? mat?.productId) || "—",
+      description: [name, size].filter(Boolean).join(" · ") || "—",
+      action: l.action,
+      quantity: l.action === "adjust" && Number.isFinite(quantity) ? quantity : null,
+      by: actor?.name || "—",
+      reason:
+        l.action === "adjust"
+          ? v.reason === "project_return" ? "Project return" : "Other"
+          : "New material",
+      detail: asText(v.note) || asText(v.project) || "—",
+      date: new Date(l.createdAt).toISOString(),
+    };
+  });
+
   return successResponse({
     deletions,
     deletionCount: deletions.length,
@@ -187,6 +254,13 @@ export async function GET() {
       poValueToday: totalPOValue,
       totalPOs,
       totalPOsValue,
+    },
+    inventory: {
+      addedToday: newMaterialsToday + stockReturnsToday,
+      newMaterialsToday,
+      returnsToday: stockReturnsToday,
+      added30Days: newMaterials30d + stockReturns30d,
+      trail: materialTrail,
     },
     analytics: {
       financial: {

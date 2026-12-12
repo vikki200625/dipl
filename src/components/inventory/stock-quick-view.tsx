@@ -9,7 +9,7 @@ import { Chip } from "@/components/ui/status-badge";
 import { FormInput } from "@/components/ui/form-field";
 import { apiFetch, apiPatch, apiDelete } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, qtyDual, shortDate } from "@/lib/format";
 
 interface ProjectRef {
   _id: string;
@@ -24,6 +24,8 @@ interface Detail {
     modelNo?: string;
     size?: string;
     unit: string;
+    countedUnit?: string;
+    countedUnitSize?: number;
     minStock: number;
   };
   stock: { quantity: number; quantityToDispatch: number; purchasePrice: number; totalValue: number };
@@ -61,12 +63,13 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: "", make: "", modelNo: "", size: "", unit: "", minStock: "", purchasePrice: "" });
+  const [form, setForm] = useState({ name: "", make: "", modelNo: "", size: "", unit: "", minStock: "", purchasePrice: "", quantity: "", quantityReason: "" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const canAdjust = usePermission("inventory.adjust");
 
   const load = useCallback(() => {
     apiFetch(`/api/inventory/stock/${stockId}`).then((j) => {
@@ -89,18 +92,30 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
       unit: detail.material.unit,
       minStock: String(detail.material.minStock ?? 0),
       purchasePrice: String(detail.stock.purchasePrice),
+      quantity: String(detail.stock.quantity),
+      quantityReason: "",
     });
     setSaveError("");
     setEditing(true);
   }
 
+  const quantityChanged = !!detail && Number(form.quantity) !== detail.stock.quantity;
+
   async function save() {
+    if (quantityChanged && !form.quantityReason.trim())
+      return setSaveError("Add a reason for the quantity change.");
     setSaving(true);
     setSaveError("");
     const res = await apiPatch(`/api/inventory/stock/${stockId}`, {
-      ...form,
+      name: form.name,
+      make: form.make,
+      modelNo: form.modelNo,
+      size: form.size,
+      unit: form.unit,
       minStock: Number(form.minStock || 0),
       purchasePrice: Number(form.purchasePrice || 0),
+      quantity: Number(form.quantity || 0),
+      quantityReason: form.quantityReason.trim() || undefined,
     });
     setSaving(false);
     if (res.success === false) {
@@ -144,8 +159,8 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat label="On hand" value={qty(detail.stock.quantity, m.unit)} />
-            <Stat label="Available" value={qty(detail.stock.quantityToDispatch, m.unit)} />
+            <Stat label="On hand" value={qtyDual(detail.stock.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
+            <Stat label="Available" value={qtyDual(detail.stock.quantityToDispatch, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
             <Stat label="Rate" value={inr(detail.stock.purchasePrice)} />
             <Stat label="Value" value={inr(detail.stock.totalValue)} />
           </div>
@@ -173,9 +188,9 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
                           <div className="font-medium text-ink-900">{p.project.name}</div>
                           <div className="font-mono text-[11.5px] text-ink-400">{p.project.projectId}</div>
                         </td>
-                        <td className="tdn">{qty(p.dispatched, m.unit)}</td>
-                        <td className="tdn">{p.inTransit ? qty(p.inTransit, m.unit) : "—"}</td>
-                        <td className="tdn">{p.consumed ? qty(p.consumed, m.unit) : "—"}</td>
+                        <td className="tdn">{qtyDual(p.dispatched, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
+                        <td className="tdn">{p.inTransit ? qtyDual(p.inTransit, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
+                        <td className="tdn">{p.consumed ? qtyDual(p.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
                         <td className="tdn">{shortDate(p.lastAt)}</td>
                       </tr>
                     ))}
@@ -215,7 +230,7 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
                             </span>
                           )}
                         </td>
-                        <td className="tdn">{qty(r.quantity, m.unit)}</td>
+                        <td className="tdn">{qtyDual(r.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
                         <td className="tdn">{inr(r.rate)}</td>
                         <td className="tdn">{inr(r.rate * r.quantity)}</td>
                       </tr>
@@ -273,7 +288,27 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
             <FormInput label="Unit" required value={form.unit} onChange={set("unit")} />
             <FormInput label="Rate (₹)" type="number" min={0} value={form.purchasePrice} onChange={set("purchasePrice")} />
             <FormInput label="Reorder level" type="number" min={0} value={form.minStock} onChange={set("minStock")} />
+            {canAdjust && (
+              <FormInput label={`Quantity on hand (${form.unit})`} type="number" min={0} value={form.quantity} onChange={set("quantity")} />
+            )}
           </div>
+          {canAdjust && quantityChanged && (
+            <div className="mt-3">
+              <p className="text-[12px] text-ink-500">
+                {Number(form.quantity) - (detail?.stock.quantity ?? 0) >= 0 ? "+" : ""}
+                {(Number(form.quantity) - (detail?.stock.quantity ?? 0)).toLocaleString("en-IN")} {form.unit} from the current{" "}
+                {(detail?.stock.quantity ?? 0).toLocaleString("en-IN")} {form.unit}
+              </p>
+              <FormInput
+                label="Reason for the quantity change"
+                required
+                value={form.quantityReason}
+                onChange={set("quantityReason")}
+                placeholder="e.g. Physical stock count on 12 Dec found a shortfall"
+                className="mt-2"
+              />
+            </div>
+          )}
           {saveError && <p className="mt-3 text-[13px] text-neg">{saveError}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditing(false)}>

@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
 
   const rows = await MaterialShortage.find(filter)
     .populate("project", "projectId name")
+    .populate("material", "countedUnit countedUnitSize")
     .sort({ createdAt: -1 })
     .limit(200)
     .lean();

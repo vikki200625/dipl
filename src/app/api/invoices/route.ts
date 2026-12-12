@@ -3,7 +3,9 @@ import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { PurchaseOrder } from "@/server/models/purchase-order";
+import { PrimaryOrder } from "@/server/models/primary-order";
 import { Product } from "@/server/models/product";
+import { Material } from "@/server/models/material";
 import {
   getAuthenticatedUser,
   errorResponse,
@@ -29,14 +31,21 @@ export async function GET(req: NextRequest) {
     VendorInvoice.find(filter)
       .populate("vendor", "vendorName")
       .populate("purchaseOrder", "poNumber")
+      .populate("primaryOrder", "orderNo")
       .populate("warehouse", "name")
-      .populate("lines.product", "sku name unit")
+      // Logistics-linked lines populate from Material (productId, no sku), standalone lines from Product (sku).
+      .populate("lines.product", "sku name unit productId")
       .sort({ date: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
     VendorInvoice.countDocuments(filter),
   ]);
+  for (const inv of data as unknown as { lines?: { product?: { sku?: string; productId?: string } }[] }[]) {
+    for (const l of inv.lines ?? []) {
+      if (l.product && !l.product.sku && l.product.productId) l.product.sku = l.product.productId;
+    }
+  }
   return paginatedResponse(data, total, page, limit);
 }
 
@@ -49,42 +58,93 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const invoiceNo = String(body.invoiceNo ?? "").trim();
   if (!invoiceNo) return errorResponse("Invoice number is required", "VALIDATION_ERROR", 400);
+  if (!String(body.receivedBy ?? "").trim()) return errorResponse("Who received the order is required", "VALIDATION_ERROR", 400);
+  if (!body.receivedAt || Number.isNaN(new Date(String(body.receivedAt)).getTime()))
+    return errorResponse("What date got it is required", "VALIDATION_ERROR", 400);
   if (!mongoose.isValidObjectId(body.vendor)) return errorResponse("Choose a supplier", "VALIDATION_ERROR", 400);
-  if (!mongoose.isValidObjectId(body.warehouse)) return errorResponse("Choose the receiving warehouse", "VALIDATION_ERROR", 400);
+  // "Against purchase order" may reference a PurchaseOrder OR a logistics PrimaryOrder.
+  let purchaseOrderId: string | undefined;
+  let primaryOrderId: string | undefined;
   if (body.purchaseOrder) {
     if (!mongoose.isValidObjectId(body.purchaseOrder)) return errorResponse("Invalid purchase order", "VALIDATION_ERROR", 400);
     const po = await PurchaseOrder.findById(body.purchaseOrder).select("vendor status").lean<{ vendor: unknown; status: string }>();
-    if (!po || String(po.vendor) !== String(body.vendor))
-      return errorResponse("That purchase order belongs to a different supplier", "VALIDATION_ERROR", 400);
-    if (po.status === "cancelled") return errorResponse("That purchase order is cancelled", "VALIDATION_ERROR", 400);
+    if (po) {
+      if (String(po.vendor) !== String(body.vendor))
+        return errorResponse("That purchase order belongs to a different supplier", "VALIDATION_ERROR", 400);
+      if (po.status === "cancelled") return errorResponse("That purchase order is cancelled", "VALIDATION_ERROR", 400);
+      purchaseOrderId = body.purchaseOrder;
+    } else {
+      const primary = await PrimaryOrder.findById(body.purchaseOrder).select("vendor status").lean<{ vendor: unknown; status: string }>();
+      if (!primary || String(primary.vendor) !== String(body.vendor))
+        return errorResponse("That purchase order belongs to a different supplier", "VALIDATION_ERROR", 400);
+      if (primary.status === "cancelled") return errorResponse("That purchase order is cancelled", "VALIDATION_ERROR", 400);
+      primaryOrderId = body.purchaseOrder;
+    }
   }
 
+  // Receiving warehouse is required for stock-posting; logistics-linked invoices are record-only.
+  if (!mongoose.isValidObjectId(body.warehouse) && !primaryOrderId)
+    return errorResponse("Choose the receiving warehouse", "VALIDATION_ERROR", 400);
+
   const lines = (Array.isArray(body.lines) ? body.lines : []).map(
-    (l: { product?: string; quantity?: unknown; rate?: unknown; gstPercent?: unknown }) => ({
+    (l: { product?: string; quantity?: unknown; rate?: unknown; gstPercent?: unknown; primaryOrderLine?: unknown }) => ({
       product: l.product,
+      // Logistics-linked invoices are keyed to the real Material catalogue; standalone ones to Product.
+      itemModel: primaryOrderId ? "Material" : "Product",
       quantity: Number(l.quantity),
       rate: Number(l.rate),
       gstPercent: l.gstPercent === undefined || l.gstPercent === "" ? 18 : Number(l.gstPercent),
+      // The PO line this invoice line bills, when the invoice came from a logistics order.
+      primaryOrderLine: typeof l.primaryOrderLine === "string" && l.primaryOrderLine ? l.primaryOrderLine : undefined,
     })
   );
-  if (
-    lines.length === 0 ||
-    lines.some(
-      (l: { product?: string; quantity: number; rate: number; gstPercent: number }) =>
-        !mongoose.isValidObjectId(l.product) ||
-        !Number.isFinite(l.quantity) ||
-        !(l.quantity > 0) ||
-        !Number.isFinite(l.rate) ||
-        !(l.rate >= 0) ||
-        !Number.isFinite(l.gstPercent) ||
-        !(l.gstPercent >= 0 && l.gstPercent <= 28)
-    )
-  )
+  // For stock-posting invoices every line needs a valid SKU; logistics-linked invoices may omit lines.
+  const badLine = (l: { product?: string; quantity: number; rate: number; gstPercent: number }) =>
+    !mongoose.isValidObjectId(l.product) ||
+    !Number.isFinite(l.quantity) ||
+    !(l.quantity > 0) ||
+    !Number.isFinite(l.rate) ||
+    !(l.rate >= 0) ||
+    !Number.isFinite(l.gstPercent) ||
+    !(l.gstPercent >= 0 && l.gstPercent <= 28);
+  if (lines.length === 0) {
+    if (!primaryOrderId)
+      return errorResponse("Every line needs a SKU, a finite quantity above zero, a finite rate and GST between 0 and 28%", "VALIDATION_ERROR", 400);
+  } else if (lines.some(badLine)) {
     return errorResponse("Every line needs a SKU, a finite quantity above zero, a finite rate and GST between 0 and 28%", "VALIDATION_ERROR", 400);
+  }
 
-  const productCount = await Product.countDocuments({ _id: { $in: lines.map((l: { product: string }) => l.product) } });
-  if (productCount !== new Set(lines.map((l: { product: string }) => l.product)).size)
-    return errorResponse("One or more products no longer exist", "VALIDATION_ERROR", 400);
+  if (lines.length) {
+    // Logistics-linked invoices are keyed to the real Material catalogue; standalone ones to Product.
+    const itemModel = primaryOrderId ? Material : Product;
+    const itemCount = await itemModel.countDocuments({ _id: { $in: lines.map((l: { product: string }) => l.product) } });
+    if (itemCount !== new Set(lines.map((l: { product: string }) => l.product)).size)
+      return errorResponse("One or more items no longer exist", "VALIDATION_ERROR", 400);
+  }
+
+  // Tie each invoice line back to a PO line. An explicit primaryOrderLine wins;
+  // otherwise match by material, skipping PO lines another invoice line claims.
+  if (primaryOrderId && lines.length) {
+    const po = await PrimaryOrder.findById(primaryOrderId).select("lines").lean<{ lines?: { lineId?: string; material?: unknown }[] }>();
+    const poLines = po?.lines ?? [];
+    const used = new Set<string>();
+    for (const l of lines) {
+      const claimed = l.primaryOrderLine;
+      if (claimed && poLines.some((pl) => pl.lineId === claimed)) {
+        used.add(claimed);
+        continue;
+      }
+      const match = poLines.find((pl) => String(pl.material) === String(l.product) && pl.lineId && !used.has(pl.lineId));
+      if (match?.lineId) {
+        l.primaryOrderLine = match.lineId;
+        used.add(match.lineId);
+      } else {
+        l.primaryOrderLine = undefined;
+      }
+    }
+  } else if (lines.length) {
+    for (const l of lines) l.primaryOrderLine = undefined;
+  }
 
   const totals = invoiceTotals(lines);
   let invoice;
@@ -92,13 +152,21 @@ export async function POST(req: NextRequest) {
     invoice = await VendorInvoice.create({
       invoiceNo,
       vendor: body.vendor,
-      purchaseOrder: body.purchaseOrder || undefined,
-      warehouse: body.warehouse,
+      purchaseOrder: purchaseOrderId,
+      primaryOrder: primaryOrderId,
+      warehouse: body.warehouse || undefined,
+      challanNumber: typeof body.challanNumber === "string" ? body.challanNumber.trim() || undefined : undefined,
+      receivedBy: typeof body.receivedBy === "string" ? body.receivedBy.trim() || undefined : undefined,
+      receivedAt: body.receivedAt ? new Date(String(body.receivedAt)) : undefined,
       date: body.date ? new Date(body.date) : new Date(),
       lines,
       ...totals,
       captureMethod: "manual",
-      status: "draft",
+      // Logistics-linked invoices are complete records (no separate stock posting); standalone ones await confirmation.
+      status: primaryOrderId ? "posted" : "draft",
+      postedAt: primaryOrderId ? new Date() : undefined,
+      postedBy: primaryOrderId ? user.id : undefined,
+      poReceivedQtyApplied: Boolean(primaryOrderId),
       notes: body.notes,
       createdBy: user.id,
     });
@@ -116,7 +184,17 @@ export async function POST(req: NextRequest) {
     newValue: { invoiceNo, total: totals.total },
   });
 
-  if (body.post === true) {
+  // Flag the logistics order so delivery knows its invoice is captured.
+  if (primaryOrderId) {
+    await PrimaryOrder.updateOne(
+      { _id: primaryOrderId },
+      { $set: { invoiceCaptured: true, invoiceId: invoice._id, invoiceNo } }
+    );
+  }
+
+  // Invoices captured against a logistics order are recorded only — stock is moved
+  // when the order itself is marked delivered, so don't post it here too.
+  if (body.post === true && !primaryOrderId) {
     if (!user.permissions.includes("inventory.receive"))
       return successResponse({ ...invoice.toObject(), note: "Saved as draft — you cannot post receipts" }, 201);
     try {

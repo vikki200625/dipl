@@ -1,7 +1,7 @@
 import PDFDocument from "pdfkit";
 import path from "path";
 import type { ProjectOverviewData } from "./project-overview";
-import { isGiPipe, GI_PIPE_METERS_PER_PIECE } from "@/lib/format";
+import { countedUnitOf } from "@/lib/format";
 
 // PDFKit's built-in fonts (Helvetica etc.) only cover WinAnsi — no ₹ glyph — so the PDF
 // uses "Rs." instead of the ₹ symbol used on screen, to avoid missing-glyph boxes.
@@ -18,11 +18,12 @@ const qty = (n: number, unit?: string) => {
   const v = Math.abs(n % 1) < 0.005 ? Math.round(n).toLocaleString("en-IN") : n.toFixed(2);
   return unit ? `${v} ${unit}` : v;
 };
-// GI pipe is stocked by the Mtr but dispatched by the Nos (piece) — show both wherever its
-// quantity appears, same rule as the live app (see lib/format.ts).
-const qtyDual = (n: number, unit?: string, name?: string) => {
+// Shows both units for a material that's counted differently from how it's stocked
+// (e.g. pipes stocked by the Mtr but counted in Nos) — same rule used by the live app.
+const qtyDual = (n: number, unit?: string, name?: string, countedUnit?: string, countedUnitSize?: number) => {
   const base = qty(n, unit);
-  return isGiPipe(unit, name) ? `${base} (${qty(n / GI_PIPE_METERS_PER_PIECE, "Nos")})` : base;
+  const counted = countedUnitOf(unit, name, countedUnit, countedUnitSize);
+  return counted ? `${base} (${qty(n / counted.size, counted.unit)})` : base;
 };
 const shortDate = (d: string | Date) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" });
 
@@ -394,8 +395,8 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
         width: 90,
         align: "right",
         render: (r) => {
-          const prod = r.product as { unit?: string; name?: string } | undefined;
-          return qtyDual(r.quantity as number, prod?.unit, prod?.name);
+          const prod = r.product as { unit?: string; name?: string; countedUnit?: string; countedUnitSize?: number } | undefined;
+          return qtyDual(r.quantity as number, prod?.unit, prod?.name, prod?.countedUnit, prod?.countedUnitSize);
         },
       },
       {

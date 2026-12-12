@@ -15,6 +15,7 @@ export interface ActiveChallan {
   /** true when this is a raised-but-not-dispatched requirement (no challan yet). */
   pending?: boolean;
   dispatchDate: string;
+  source?: "vendor" | "inventory";
   transportMode: string;
   vehicleNumber?: string;
   createdAt: string;
@@ -27,7 +28,7 @@ export interface ActiveChallan {
     productId: string;
     quantity: number;
     deliveryStatus: "in_transit" | "delivered" | "requested";
-    material: { name: string; make?: string; size?: string; unit: string } | null;
+    material: { name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number } | null;
   }[];
 }
 
@@ -58,6 +59,7 @@ export function ChallanMaterialsModal({ challan: c, onClose }: { challan: Active
               </Chip>
             )}
             <span>{shortDate(c.dispatchDate)}</span>
+            <Chip tone="slate">{c.source === "vendor" ? "Vendor delivery" : "From inventory"}</Chip>
             {!c.pending && (
               <span className="inline-flex items-center gap-1">
                 <Truck className="h-3.5 w-3.5" />
@@ -110,7 +112,7 @@ export function ChallanMaterialsModal({ challan: c, onClose }: { challan: Active
                         {l.material?.make && ` · ${l.material.make}`}
                       </div>
                     </td>
-                    <td className="tdn">{qtyDual(l.quantity, l.material?.unit, l.material?.name)}</td>
+                    <td className="tdn">{qtyDual(l.quantity, l.material?.unit, l.material?.name, l.material?.countedUnit, l.material?.countedUnitSize)}</td>
                     <td className="td">
                       {l.deliveryStatus === "requested" ? (
                         <Chip tone="amber">Requested</Chip>

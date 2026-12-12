@@ -24,7 +24,7 @@ interface VendorInfo {
 interface OrderRow {
   _id: string;
   orderNo: string;
-  status: "draft" | "placed" | "delivered";
+  status: "draft" | "placed" | "partial" | "delivered";
   value: number;
   lineCount: number;
   destination: string;
@@ -70,7 +70,7 @@ function Field({ label, children }: { label: string; children?: React.ReactNode 
   );
 }
 
-const STATUS_LABEL = { draft: "Draft", placed: "Pending delivery", delivered: "Delivered" } as const;
+const STATUS_LABEL = { draft: "Draft", placed: "Pending delivery", partial: "Partly received", delivered: "Delivered" } as const;
 
 export function VendorDetailModal({ vendorId, onClose }: { vendorId: string | null; onClose: () => void }) {
   const [data, setData] = useState<Summary | null>(null);

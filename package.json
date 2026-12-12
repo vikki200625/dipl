@@ -7,16 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "seed": "tsx src/scripts/seed.ts",
     "sync:roles": "tsx --env-file=.env.local src/scripts/sync-roles.ts",
     "rebuild:materials": "tsx src/scripts/rebuild-project-materials.ts",
     "import:materials": "tsx --env-file=.env.local src/scripts/import-materials.ts",
-    "seed:inventory-logs": "tsx --env-file=.env.local src/scripts/seed-inventory-logs.ts",
-    "seed:site-logs": "tsx --env-file=.env.local src/scripts/seed-project-site-logs.ts",
-    "seed:demo-orders": "tsx --env-file=.env.local src/scripts/seed-demo-primary-orders.ts",
     "migrate:qty-to-dispatch": "tsx --env-file=.env.local src/scripts/add-quantity-to-dispatch.ts",
-    "seed:min-stock": "tsx --env-file=.env.local src/scripts/seed-min-stock.ts",
-    "seed:link-low-stock-demo": "tsx --env-file=.env.local src/scripts/link-low-stock-demo.ts"
+    "migrate:invoice-item-model": "tsx --env-file=.env.local src/scripts/backfill-invoice-item-model.ts",
+    "seed:min-stock": "tsx --env-file=.env.local src/scripts/seed-min-stock.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

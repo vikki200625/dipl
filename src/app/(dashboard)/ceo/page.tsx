@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
+import Link from "next/link";
 import {
   ArrowUpRight,
   Activity,
@@ -8,6 +9,7 @@ import {
   Clock,
   FileStack,
   FolderKanban,
+  PackagePlus,
   Send,
   ShoppingCart,
   Truck,
@@ -29,6 +31,7 @@ import {
   YAxis,
 } from "recharts";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
+import { Button } from "@/components/ui/button";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { ActiveChallansCard } from "@/components/challans/active-challans-card";
 import { OverdueDeliveriesCard } from "@/components/procurement/overdue-deliveries-card";
@@ -103,11 +106,32 @@ interface DeletedRow {
   daysLeft: number;
 }
 
+interface MaterialTrailRow {
+  id: string;
+  code: string;
+  description: string;
+  action: "create" | "adjust";
+  quantity: number | null;
+  by: string;
+  reason: string;
+  detail: string;
+  date: string;
+}
+
+interface InventoryTrail {
+  addedToday: number;
+  newMaterialsToday: number;
+  returnsToday: number;
+  added30Days: number;
+  trail: MaterialTrailRow[];
+}
+
 interface CeoData {
   today: TodayData;
   analytics?: Analytics;
   deletions?: DeletedRow[];
   deletionCount?: number;
+  inventory?: InventoryTrail;
 }
 
 const CHART_COLORS = ["#1f4e79", "#1f7a4d", "#b45309", "#9a9286"];
@@ -130,46 +154,56 @@ function Hero({ f }: { f: Financial }) {
   const contract = useCountUp(f.contractValue / 1e7, 1200);
   const earned = useCountUp(f.earned / 1e7, 1200);
   const margin = useCountUp((f.margin ?? 0) * 100, 1200);
+  const marginUp = (f.margin ?? 0) >= 0;
+
+  const label = "label";
+  const value = "mt-3 font-serif text-[34px] leading-none tracking-tight tnum sm:text-[40px]";
+  const unit = "ml-1 align-baseline font-sans text-[14px] font-medium tracking-normal text-ink-400";
+  const note = "mt-2.5 text-[12px] leading-snug text-ink-500";
 
   return (
-    <div className="card ceo-hero ceo-fade relative overflow-hidden">
-      <div className="ceo-orb -left-16 -top-20 h-56 w-56" style={{ background: "#1f4e79", animationDelay: "0ms" }} />
-      <div className="ceo-orb -bottom-24 right-10 h-64 w-64" style={{ background: "#1f7a4d", animationDelay: "2.5s" }} />
-      <div className="relative z-10">
-        <div className="mb-3 flex items-center justify-between gap-3 px-6 pt-5 md:px-8">
-          <span className="label">Live portfolio</span>
-          <span className="ceo-live text-[10.5px] font-semibold uppercase tracking-wide text-pos">
-            <span className="ceo-live-dot">
-              <span className="ceo-live-ring" />
-            </span>
-            Updating
+    <div className="card ceo-shine relative overflow-hidden">
+      <div className="ceo-hero-rule" />
+      <div className="ceo-rise flex items-center justify-between gap-3 px-6 pt-5 md:px-8">
+        <span className="label">Live portfolio</span>
+        <span className="inline-flex items-center gap-2 rounded-full border border-paper-200 bg-paper-100 px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-ink-500">
+          <span className="ceo-live-dot">
+            <span className="ceo-live-ring" />
           </span>
-        </div>
-        <div className="grid gap-6 p-6 pt-3 md:grid-cols-3 md:p-8 md:pt-3">
-        <div>
-          <div className="label">Portfolio contract value</div>
-          <div className="mt-2 font-serif text-[34px] leading-none text-ink-900 tnum sm:text-[42px]">
-            ₹{contract.toFixed(2)} <span className="text-[16px] text-ink-500">Cr</span>
+          Live
+        </span>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 divide-y divide-paper-200 md:grid-cols-3 md:divide-x md:divide-y-0">
+        <div className="ceo-rise ceo-metric px-6 pb-6 pt-4 md:px-8 md:py-6" style={{ animationDelay: "70ms" }}>
+          <div className={label}>Portfolio value</div>
+          <div className={`ceo-figure ${value} text-ink-900`}>
+            ₹{contract.toFixed(2)}
+            <span className={unit}>Cr</span>
           </div>
-          <p className="mt-2 text-[12px] text-ink-500">{f.activeProjects} active · {f.onHold} on hold / delayed</p>
+          <p className={note}>
+            {f.activeProjects} active · {f.onHold} on hold / delayed
+          </p>
         </div>
-        <div>
-          <div className="label">Revenue earned to date</div>
-          <div className="mt-2 font-serif text-[34px] leading-none text-pos tnum sm:text-[42px]">
-            ₹{earned.toFixed(2)} <span className="text-[16px] text-ink-500">Cr</span>
+
+        <div className="ceo-rise ceo-metric px-6 pb-6 pt-4 md:px-8 md:py-6" style={{ animationDelay: "150ms" }}>
+          <div className={label}>Earned to date</div>
+          <div className={`ceo-figure ${value} text-pos`}>
+            ₹{earned.toFixed(2)}
+            <span className={unit}>Cr</span>
           </div>
-          <p className="mt-2 text-[12px] text-ink-500">Recognised at today&apos;s completion</p>
+          <p className={note}>Recognised at today&apos;s completion</p>
         </div>
-        <div>
-          <div className="label">Live margin</div>
-          <div className="mt-2 font-serif text-[34px] leading-none text-ink-900 tnum sm:text-[42px]">
-            {margin.toFixed(1)}<span className="text-[16px] text-ink-500">%</span>
+
+        <div className="ceo-rise ceo-metric px-6 pb-6 pt-4 md:px-8 md:py-6" style={{ animationDelay: "230ms" }}>
+          <div className={label}>Live margin</div>
+          <div className={`ceo-figure ${value} ${marginUp ? "text-ink-900" : "text-neg"}`}>
+            {margin.toFixed(1)}
+            <span className={unit}>%</span>
           </div>
-          <p className="mt-2 text-[12px] text-ink-500">Contribution ÷ earned revenue</p>
-        </div>
+          <p className={note}>Contribution ÷ earned revenue</p>
         </div>
       </div>
-      <div className="h-1 w-full bg-gradient-to-r from-brand-500 via-pos to-warn opacity-70" />
     </div>
   );
 }
@@ -349,6 +383,8 @@ export default function CeoDashboardPage() {
   const costSplit = data.analytics?.costSplit ?? [];
   const topProjects = data.analytics?.topProjects ?? [];
   const deletions = data.deletions ?? [];
+  const inventory = data.inventory;
+  const materialTrail = inventory?.trail ?? [];
 
   return (
     <div className="space-y-8">
@@ -356,6 +392,13 @@ export default function CeoDashboardPage() {
         title="CEO Dashboard"
         kicker="Executive Overview"
         description={`Today — ${new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}`}
+        actions={
+          <Link href="/procurement#purchase-orders">
+            <Button variant="secondary">
+              <FileStack className="h-4 w-4" /> See all POs
+            </Button>
+          </Link>
+        }
       />
 
       <Hero f={f} />
@@ -408,8 +451,67 @@ export default function CeoDashboardPage() {
           <KpiCard title="Today's PO value" value={t.poValueToday > 0 ? inrShort(t.poValueToday) : "—"} icon={Activity} subtitle="Total purchase orders placed today" />
           <KpiCard title="Total POs" value={t.totalPOs} icon={FileStack} animate index={6} subtitle={t.totalPOsValue > 0 ? `${inrShort(t.totalPOsValue)} lifetime` : "No orders placed yet"} />
           <KpiCard title="Deleted (30d)" value={data.deletionCount ?? deletions.length} icon={Trash2} animate index={7} subtitle="Projects and POs in recycle" tone={(data.deletionCount ?? 0) > 0 ? "warn" : "default"} />
+          <KpiCard
+            title="Materials added today"
+            value={inventory?.addedToday ?? 0}
+            icon={PackagePlus}
+            animate
+            index={8}
+            subtitle={`${inventory?.newMaterialsToday ?? 0} new · ${inventory?.returnsToday ?? 0} returns`}
+            tone={(inventory?.addedToday ?? 0) > 0 ? "pos" : "default"}
+          />
         </div>
       </section>
+      </Reveal>
+
+      <Reveal delay={210}>
+        <section>
+          <SectionHeader
+            title="Inventory addition trail"
+            description={`${inventory?.addedToday ?? 0} added today · ${inventory?.added30Days ?? 0} in the last 30 days — what was added, when, by whom and why.`}
+          />
+          <div className="card overflow-hidden ceo-rise" style={{ animationDelay: "260ms" }}>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[980px]">
+                <thead>
+                  <tr>
+                    <th className="th">Date</th>
+                    <th className="th">Added by</th>
+                    <th className="th">Code</th>
+                    <th className="th">Description</th>
+                    <th className="th">Activity</th>
+                    <th className="th text-right">Qty</th>
+                    <th className="th">Reason</th>
+                    <th className="th">Note / source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {materialTrail.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-10 text-center text-[13px] text-ink-400">
+                        No material additions recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                  {materialTrail.map((m) => (
+                    <tr key={m.id} className="hover:bg-paper-100/60 transition-colors">
+                      <td className="td whitespace-nowrap text-[12px] text-ink-500">{formatStamp(m.date)}</td>
+                      <td className="td">{m.by}</td>
+                      <td className="td font-mono text-[11px] text-ink-400">{m.code}</td>
+                      <td className="td">
+                        <div className="font-medium text-ink-900">{m.description}</div>
+                      </td>
+                      <td className="td text-ink-500">{m.action === "create" ? "New material" : "Stock added"}</td>
+                      <td className="tdn">{m.quantity ?? "—"}</td>
+                      <td className="td">{m.reason}</td>
+                      <td className="td text-ink-500">{m.detail}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </Reveal>
 
       {topProjects.length > 0 && (
@@ -522,6 +624,15 @@ export default function CeoDashboardPage() {
       </p>
     </div>
   );
+}
+
+function formatStamp(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-IN", {
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit",
+  });
 }
 
 function clsxTone(v: number | null) {

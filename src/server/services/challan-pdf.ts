@@ -1,15 +1,18 @@
 import PDFDocument from "pdfkit";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { isGiPipe, GI_PIPE_METERS_PER_PIECE } from "@/lib/format";
+import { countedUnitOf } from "@/lib/format";
 
 const qty = (n: number, unit?: string) => {
   const v = Math.abs(n % 1) < 0.005 ? Math.round(n).toLocaleString("en-IN") : n.toFixed(2);
   return unit ? `${v} ${unit}` : v;
 };
-// GI pipe is stocked by the Mtr but dispatched by the Nos (piece) — show both, same rule
-// used everywhere else this quantity appears (see lib/format.ts).
-const qtyDual = (n: number, unit?: string, name?: string) =>
-  isGiPipe(unit, name) ? `${qty(n, unit)} (${qty(n / GI_PIPE_METERS_PER_PIECE, "Nos")})` : qty(n, unit);
+// Shows both units for a material that's counted differently from how it's stocked
+// (e.g. pipes stocked by the Mtr but counted in Nos) — same rule used everywhere
+// else this quantity appears (see lib/format.ts).
+const qtyDual = (n: number, unit?: string, name?: string, countedUnit?: string, countedUnitSize?: number) => {
+  const counted = countedUnitOf(unit, name, countedUnit, countedUnitSize);
+  return counted ? `${qty(n, unit)} (${qty(n / counted.size, counted.unit)})` : qty(n, unit);
+};
 const paperDate = (d: string | Date) =>
   new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, " / ");
 
@@ -23,7 +26,7 @@ interface Line {
   quantity: number;
   rate: number;
   deliveryStatus: "in_transit" | "delivered";
-  material?: { name: string; make?: string; size?: string; unit: string };
+  material?: { name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number };
 }
 
 interface ChallanDetail {
@@ -142,7 +145,7 @@ export function renderChallanPdf(c: ChallanDetail): Promise<Buffer> {
       }
       x = PAGE_MARGIN;
       const desc = `${r.material?.name ?? r.productId}${r.material?.size ? ` ${r.material.size}` : ""} (${r.productId})`;
-      const vals = [String(i + 1), desc, qtyDual(r.quantity, r.material?.unit, r.material?.name)];
+      const vals = [String(i + 1), desc, qtyDual(r.quantity, r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize)];
       for (let c = 0; c < cols.length; c++) {
         cell(doc, x, y, cols[c].w, 16, vals[c], { align: c <= 1 ? "left" : "right" });
         x += cols[c].w;

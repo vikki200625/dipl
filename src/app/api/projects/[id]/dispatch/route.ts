@@ -56,6 +56,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const nonBillable = body.complimentary === true || body.billingType === "non-billable";
   const billingType = nonBillable ? "non-billable" : "billable";
   const referenceNo = typeof body.referenceNo === "string" ? body.referenceNo.trim().slice(0, 200) || undefined : undefined;
+  const receiverName = typeof body.receiverName === "string" ? body.receiverName.trim().slice(0, 100) || undefined : undefined;
+  const receiverPhone = typeof body.receiverPhone === "string" ? body.receiverPhone.trim().slice(0, 20) || undefined : undefined;
 
   const material = await Material.findOne({ _id: body.material, isActive: { $ne: false } }).lean();
   if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
@@ -134,6 +136,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       complimentary: nonBillable,
       billingType,
       referenceNo,
+      receiverName,
+      receiverPhone,
       note: body.note,
       createdBy: user.id,
     });

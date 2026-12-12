@@ -4,14 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PackageCheck, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
-import { qty, shortDate } from "@/lib/format";
+import { qtyDual, shortDate } from "@/lib/format";
 
 interface PendingDispatch {
   _id: string;
   productId: string;
   quantity: number;
   date: string;
-  material?: { name: string; size?: string; unit: string };
+  material?: { name: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number };
 }
 
 /**
@@ -23,6 +23,9 @@ export function MaterialArrivedButton({ projectId, onArrived }: { projectId: str
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<PendingDispatch[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [receivedNow, setReceivedNow] = useState("");
+  const [error, setError] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
@@ -43,11 +46,13 @@ export function MaterialArrivedButton({ projectId, onArrived }: { projectId: str
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
-  async function confirm(id: string) {
+  async function confirm(id: string, quantity: number) {
     setConfirming(id);
-    const res = await apiPatch(`/api/dispatches/${id}/deliver`, {});
+    setError("");
+    const res = await apiPatch(`/api/dispatches/${id}/deliver`, { quantity });
     setConfirming(null);
-    if (res.success === false) return;
+    if (res.success === false) return setError(res.error?.message ?? "Could not confirm the delivery.");
+    setEditing(null);
     load();
     onArrived();
   }
@@ -70,19 +75,55 @@ export function MaterialArrivedButton({ projectId, onArrived }: { projectId: str
             In transit to this site
           </div>
           {items.map((d) => (
-            <div key={d._id} className="px-4 py-2.5 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-[13px] font-medium text-ink-900 truncate">
-                  {d.material?.name ?? d.productId}
-                  {d.material?.size && <span className="text-ink-400"> · {d.material.size}</span>}
+            <div key={d._id} className="px-4 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium text-ink-900 truncate">
+                    {d.material?.name ?? d.productId}
+                    {d.material?.size && <span className="text-ink-400"> · {d.material.size}</span>}
+                  </div>
+                  <div className="text-[11.5px] text-ink-400">
+                    {qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} ·
+                    dispatched {shortDate(d.date)}
+                  </div>
                 </div>
-                <div className="text-[11.5px] text-ink-400">
-                  {qty(d.quantity, d.material?.unit ?? "")} · dispatched {shortDate(d.date)}
-                </div>
+                {editing !== d._id && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setEditing(d._id);
+                      setReceivedNow(String(d.quantity));
+                      setError("");
+                    }}
+                  >
+                    <PackageCheck className="h-3.5 w-3.5" /> Arrived
+                  </Button>
+                )}
               </div>
-              <Button size="sm" onClick={() => confirm(d._id)} disabled={confirming === d._id}>
-                <PackageCheck className="h-3.5 w-3.5" /> {confirming === d._id ? "…" : "Arrived"}
-              </Button>
+              {editing === d._id && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    max={d.quantity}
+                    step="1"
+                    value={receivedNow}
+                    onChange={(e) => setReceivedNow(e.target.value)}
+                    className="field !py-1 !text-[13px] w-24"
+                    aria-label={`Quantity received — ${d.material?.name ?? d.productId}`}
+                  />
+                  <span className="text-[11.5px] text-ink-400">
+                    of {qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} sent
+                  </span>
+                  <Button size="sm" onClick={() => confirm(d._id, Number(receivedNow))} disabled={confirming === d._id}>
+                    {confirming === d._id ? "…" : "Confirm"}
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => setEditing(null)} disabled={confirming === d._id}>
+                    Cancel
+                  </Button>
+                </div>
+              )}
+              {editing === d._id && error && <p className="mt-1 text-[11.5px] text-neg">{error}</p>}
             </div>
           ))}
         </div>
