@@ -24,7 +24,7 @@ interface Invoice {
   purchaseOrder?: { _id: string; poNumber: string };
   primaryOrder?: { orderNo: string };
   warehouse?: { _id: string; name: string };
-  lines: { product?: { _id: string; sku: string; name: string; unit: string }; quantity: number; rate: number; gstPercent: number; primaryOrderLine?: string }[];
+  lines: { product?: { _id: string; sku: string; name: string; size?: string; unit: string }; quantity: number; rate: number; gstPercent: number; primaryOrderLine?: string }[];
   taxable: number;
   gst: number;
   total: number;
@@ -41,12 +41,13 @@ interface Invoice {
 
 interface OpenPoLine {
   lineId?: string;
-  product?: { _id: string; sku?: string; name?: string; unit?: string } | string;
+  product?: { _id: string; sku?: string; name?: string; size?: string; unit?: string } | string;
   quantity: number;
   rate: number;
   receivedQty: number;
   sku?: string;
   name?: string;
+  size?: string;
   unit?: string;
 }
 
@@ -64,6 +65,7 @@ interface PrimaryOrderLine {
   material?: { _id: string } | string;
   productId?: string;
   name?: string;
+  size?: string;
   unit?: string;
   quantity: number;
   rate: number;
@@ -85,12 +87,13 @@ interface Material {
   _id: string;
   productId: string;
   name: string;
+  size?: string;
   unit: string;
   purchasePrice?: number;
 }
 
 function toSku(m: Material): SkuOption {
-  return { _id: m._id, sku: m.productId, name: m.name, unit: m.unit, purchasePrice: m.purchasePrice };
+  return { _id: m._id, sku: m.productId, name: m.name, size: m.size, unit: m.unit, purchasePrice: m.purchasePrice };
 }
 
 /** Merge SKU options without dropping ones injected from a prefilled PO. */
@@ -116,6 +119,7 @@ function primaryToPo(orders: PrimaryOrder[]): OpenPo[] {
       receivedQty: l.receivedQty ?? 0,
       sku: l.productId,
       name: l.name,
+      size: l.size,
       unit: l.unit,
     })),
     source: "primary",
@@ -253,6 +257,7 @@ function CaptureModal({
         material: string;
         productId?: string;
         name?: string;
+        size?: string;
         unit?: string;
         quantity: number;
         rate: number;
@@ -269,6 +274,7 @@ function CaptureModal({
           _id: l.material,
           sku: l.productId ?? "",
           name: l.name ?? "Material",
+          size: l.size,
           unit: l.unit ?? "Nos",
           purchasePrice: l.rate ? Number(l.rate) : undefined,
         }));
@@ -306,6 +312,7 @@ function CaptureModal({
               _id: refId(l.material),
               sku: l.productId ?? "",
               name: l.name ?? "Material",
+              size: l.size,
               unit: l.unit ?? "Nos",
               purchasePrice: l.rate ? Number(l.rate) : undefined,
             }))
@@ -392,6 +399,7 @@ function CaptureModal({
             _id: pid,
             sku: l.sku || ref?.sku || "",
             name: l.name || ref?.name || "Material",
+            size: l.size || ref?.size,
             unit: l.unit || ref?.unit || "Nos",
             purchasePrice: l.rate,
           });
@@ -572,7 +580,10 @@ function ReviewModal({
                   <tr key={i}>
                     <td className="td">
                       <div className="font-mono text-[11.5px] text-ink-700">{l.product?.sku}</div>
-                      <div className="text-[12px] text-ink-500">{l.product?.name}</div>
+                      <div className="text-[12px] text-ink-500">
+                        {l.product?.name}
+                        {l.product?.size && ` · ${l.product.size}`}
+                      </div>
                     </td>
                     <td className="tdn">{qty(l.quantity, l.product?.unit)}</td>
                     <td className="tdn">{inrRate(l.rate)}</td>

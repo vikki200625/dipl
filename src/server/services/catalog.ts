@@ -16,11 +16,14 @@ export interface CatalogItem {
   _id: string;
   sku: string;
   name: string;
+  size?: string;
   unit: string;
   countedUnit?: string;
   countedUnitSize?: number;
   purchasePrice: number;
   category: string;
+  /** Catalogue marking: billable unless the material is marked non-billable. Old products have no marking. */
+  billingType?: "billable" | "non-billable";
   available: number; // current stock, whichever catalogue it came from
   source: "product" | "material";
 }
@@ -70,11 +73,13 @@ export async function resolveCatalogItems(ids: (string | mongoose.Types.ObjectId
       _id: String(m._id),
       sku: m.productId,
       name: m.name,
+      size: m.size,
       unit: m.unit,
       countedUnit: m.countedUnit,
       countedUnitSize: m.countedUnitSize,
       purchasePrice: log?.purchasePrice ?? 0,
       category: m.category,
+      billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
       available: log?.quantityToDispatch ?? 0,
       source: "material",
     });

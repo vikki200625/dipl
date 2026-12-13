@@ -49,18 +49,28 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const requiredPermission = requestOnly ? "purchase_request.create" : "inventory.issue";
   if (!user.permissions.includes(requiredPermission)) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
-  // Billing nature is set here, once, and never inferred from a price. `complimentary`
-  // is the legacy flag sent by the Additional-materials UI, so keep accepting it.
   if (body.billingType !== undefined && body.billingType !== "billable" && body.billingType !== "non-billable")
     return errorResponse("Invalid billing type", "VALIDATION_ERROR", 400);
-  const nonBillable = body.complimentary === true || body.billingType === "non-billable";
-  const billingType = nonBillable ? "non-billable" : "billable";
-  const referenceNo = typeof body.referenceNo === "string" ? body.referenceNo.trim().slice(0, 200) || undefined : undefined;
-  const receiverName = typeof body.receiverName === "string" ? body.receiverName.trim().slice(0, 100) || undefined : undefined;
-  const receiverPhone = typeof body.receiverPhone === "string" ? body.receiverPhone.trim().slice(0, 20) || undefined : undefined;
 
   const material = await Material.findOne({ _id: body.material, isActive: { $ne: false } }).lean();
   if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
+
+  // Billing nature is set here, once, and never inferred from a price. An explicit
+  // pick on the request wins (requirement lines carry one); otherwise the line
+  // inherits the material's own catalogue marking, so a direct dispatch of a
+  // non-billable item is not silently stamped billable. `complimentary` is the
+  // legacy flag sent by the Additional-materials UI, so keep accepting it.
+  const requestedBilling =
+    body.billingType === "billable" || body.billingType === "non-billable"
+      ? body.billingType
+      : body.complimentary === true
+        ? ("non-billable" as const)
+        : undefined;
+  const billingType = requestedBilling ?? (material.billingType === "non-billable" ? "non-billable" : "billable");
+  const nonBillable = billingType === "non-billable";
+  const referenceNo = typeof body.referenceNo === "string" ? body.referenceNo.trim().slice(0, 200) || undefined : undefined;
+  const receiverName = typeof body.receiverName === "string" ? body.receiverName.trim().slice(0, 100) || undefined : undefined;
+  const receiverPhone = typeof body.receiverPhone === "string" ? body.receiverPhone.trim().slice(0, 20) || undefined : undefined;
 
   let expectedDate: Date | undefined;
   if (requestOnly) {

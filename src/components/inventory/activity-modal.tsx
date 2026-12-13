@@ -10,7 +10,7 @@ interface ActivityRow {
   _id: string;
   createdAt: string;
   user: string;
-  material: { productId: string; name: string; unit: string; countedUnit?: string; countedUnitSize?: number } | null;
+  material: { productId: string; name: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number } | null;
   label: string;
   detail?: string;
   qtyDelta?: number;
@@ -49,7 +49,10 @@ function ActivityModalBody({ onClose }: { onClose: () => void }) {
       render: (r) =>
         r.material ? (
           <div className="min-w-[160px]">
-            <div className="font-medium text-ink-900">{r.material.name}</div>
+            <div className="font-medium text-ink-900">
+              {r.material.name}
+              {r.material.size && <span className="text-ink-400"> · {r.material.size}</span>}
+            </div>
             <div className="font-mono text-[11px] text-ink-400">{r.material.productId}</div>
           </div>
         ) : (

@@ -5,8 +5,8 @@ import { clsx } from "clsx";
 import { Check, Search, Trash2, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { FormSelect } from "@/components/ui/form-field";
-import { apiFetch, apiPost } from "@/hooks/use-api";
+import { FormInput, FormSelect } from "@/components/ui/form-field";
+import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
 import { qtyDual } from "@/lib/format";
 
 type Party = "project" | "inventory";
@@ -34,31 +34,53 @@ export interface LockedParty {
   project: ProjectOption;
 }
 
+/** An existing transfer to edit instead of creating a new one. */
+export interface EditingTransfer {
+  _id: string;
+  fromType: Party;
+  fromProject?: { _id: string } | null;
+  toType: Party;
+  toProject?: { _id: string } | null;
+  lines: { material: string; productId: string; name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number; quantity: number }[];
+  senderName?: string;
+  senderPhone?: string;
+  receiverName?: string;
+  receiverPhone?: string;
+  notes?: string;
+}
+
 /**
  * Moves material from a project or inventory to another project or inventory,
  * and generates the stock-transfer document for it. Same form either way —
  * only what's offered as "available" to pick from changes with the source.
+ * Pass `editing` to instead update an existing transfer via PATCH.
  */
 export function NewTransferModal({
   open,
   onClose,
   onCreated,
   lockFrom,
+  editing,
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (transferId: string) => void;
   lockFrom?: LockedParty;
+  editing?: EditingTransfer | null;
 }) {
-  const [fromType, setFromType] = useState<Party>(lockFrom ? "project" : "inventory");
-  const [fromProjectId, setFromProjectId] = useState(lockFrom?.project._id ?? "");
-  const [toType, setToType] = useState<Party>(lockFrom ? "inventory" : "project");
-  const [toProjectId, setToProjectId] = useState("");
+  const [fromType, setFromType] = useState<Party>(editing ? editing.fromType : lockFrom ? "project" : "inventory");
+  const [fromProjectId, setFromProjectId] = useState(editing ? editing.fromProject?._id ?? "" : lockFrom?.project._id ?? "");
+  const [toType, setToType] = useState<Party>(editing ? editing.toType : lockFrom ? "inventory" : "project");
+  const [toProjectId, setToProjectId] = useState(editing?.toProject?._id ?? "");
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectMaterials, setProjectMaterials] = useState<(Line & { available: number })[]>([]);
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<Line[]>([]);
   const [lines, setLines] = useState<Line[]>([]);
+  const [senderName, setSenderName] = useState("");
+  const [senderPhone, setSenderPhone] = useState("");
+  const [receiverName, setReceiverName] = useState("");
+  const [receiverPhone, setReceiverPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -69,17 +91,78 @@ export function NewTransferModal({
   if (open !== openedWith) {
     setOpenedWith(open);
     if (open) {
-      setFromType(lockFrom ? "project" : "inventory");
-      setFromProjectId(lockFrom?.project._id ?? "");
-      setToType(lockFrom ? "inventory" : "project");
-      setToProjectId("");
+      setFromType(editing ? editing.fromType : lockFrom ? "project" : "inventory");
+      setFromProjectId(editing ? editing.fromProject?._id ?? "" : lockFrom?.project._id ?? "");
+      setToType(editing ? editing.toType : lockFrom ? "inventory" : "project");
+      setToProjectId(editing?.toProject?._id ?? "");
       setSearch("");
       setResults([]);
-      setLines([]);
-      setNotes("");
+      setLines(
+        editing
+          ? editing.lines.map((l) => ({
+              materialId: l.material,
+              productId: l.productId,
+              name: l.name,
+              size: l.size,
+              unit: l.unit,
+              countedUnit: l.countedUnit,
+              countedUnitSize: l.countedUnitSize,
+              available: l.quantity,
+              quantity: String(l.quantity),
+            }))
+          : []
+      );
+      setSenderName(editing?.senderName ?? "");
+      setSenderPhone(editing?.senderPhone ?? "");
+      setReceiverName(editing?.receiverName ?? "");
+      setReceiverPhone(editing?.receiverPhone ?? "");
+      setNotes(editing?.notes ?? "");
       setError("");
       setSuccess(null);
     }
+  }
+
+  // Edits must reuse the same source: capacity the old transfer's own lines will free up once
+  // it's undone, available again only while the form still points at that same from-side.
+  const sameSourceAsEditing =
+    !!editing && fromType === editing.fromType && (fromType === "inventory" ? true : fromProjectId === (editing.fromProject?._id ?? ""));
+  function freedQty(materialId: string) {
+    if (!sameSourceAsEditing) return 0;
+    return editing!.lines.filter((l) => l.material === materialId).reduce((s, l) => s + l.quantity, 0);
+  }
+
+  // Live inventory availability for lines an edit inherited that are sourced from inventory —
+  // fetched once, merged with the freed quantity at read time rather than written into `lines`.
+  const [invAvailable, setInvAvailable] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!editing || editing.fromType !== "inventory") return;
+    let live = true;
+    Promise.all(
+      editing.lines.map((l) =>
+        apiFetch(`/api/materials?search=${encodeURIComponent(l.productId)}&limit=5`).then((j) => ({
+          materialId: l.material,
+          available: j.success ? j.data.find((m: { _id: string }) => m._id === l.material)?.available ?? l.quantity : l.quantity,
+        }))
+      )
+    ).then((found) => {
+      if (!live) return;
+      setInvAvailable(Object.fromEntries(found.map((f) => [f.materialId, f.available])));
+    });
+    return () => {
+      live = false;
+    };
+  }, [editing]);
+
+  /** The true cap for a line already on the form: its live balance plus whatever the edit's own undo frees up. */
+  function effectiveAvailable(l: Line): number {
+    const freed = freedQty(l.materialId);
+    if (fromType === "project") {
+      const match = projectMaterials.find((m) => m.materialId === l.materialId);
+      if (match) return match.available + freed;
+    } else if (l.materialId in invAvailable) {
+      return invAvailable[l.materialId] + freed;
+    }
+    return l.available;
   }
 
   useEffect(() => {
@@ -98,10 +181,11 @@ export function NewTransferModal({
       (j) =>
         j.success &&
         setProjectMaterials(
-          j.data.map((m: { materialId: string; sku: string; name: string; unit: string; countedUnit?: string; countedUnitSize?: number; balance: number }) => ({
+          j.data.map((m: { materialId: string; sku: string; name: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number; balance: number }) => ({
             materialId: m.materialId,
             productId: m.sku,
             name: m.name,
+            size: m.size,
             unit: m.unit,
             countedUnit: m.countedUnit,
             countedUnitSize: m.countedUnitSize,
@@ -172,31 +256,36 @@ export function NewTransferModal({
     if (fromType === "inventory" && toType === "inventory") return setError("Choose a destination other than inventory.");
     if (lines.length === 0) return setError("Add at least one material.");
     if (lines.some((l) => !(Number(l.quantity) > 0))) return setError("Every line needs a quantity above zero.");
-    if (lines.some((l) => Number(l.quantity) > l.available + 1e-6)) return setError("A line asks for more than is available.");
+    if (lines.some((l) => Number(l.quantity) > effectiveAvailable(l) + 1e-6)) return setError("A line asks for more than is available.");
 
     setSaving(true);
     setError("");
-    const res = await apiPost("/api/stock-transfers", {
+    const body = {
       fromType,
       fromProject: fromType === "project" ? fromProjectId : undefined,
       toType,
       toProject: toType === "project" ? toProjectId : undefined,
       lines: lines.map((l) => ({ material: l.materialId, quantity: Number(l.quantity) })),
+      senderName: senderName.trim() || undefined,
+      senderPhone: senderPhone.trim() || undefined,
+      receiverName: receiverName.trim() || undefined,
+      receiverPhone: receiverPhone.trim() || undefined,
       notes: notes.trim() || undefined,
-    });
+    };
+    const res = editing ? await apiPatch(`/api/stock-transfers/${editing._id}`, body) : await apiPost("/api/stock-transfers", body);
     setSaving(false);
-    if (res.success === false) return setError(res.error?.message ?? "Could not record the transfer.");
+    if (res.success === false) return setError(res.error?.message ?? `Could not ${editing ? "update" : "record"} the transfer.`);
     setSuccess(res.data._id);
   }
 
   if (success) {
     return (
-      <Modal open={open} onClose={onClose} title="Transfer recorded" maxWidth="max-w-md">
+      <Modal open={open} onClose={onClose} title={editing ? "Transfer updated" : "Transfer recorded"} maxWidth="max-w-md">
         <div className="flex flex-col items-center text-center py-6">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-pos/10 text-pos">
             <Check className="h-7 w-7" strokeWidth={2.5} />
           </div>
-          <h3 className="mt-4 text-[18px] font-serif text-ink-900">Stock transferred</h3>
+          <h3 className="mt-4 text-[18px] font-serif text-ink-900">{editing ? "Transfer updated" : "Stock transferred"}</h3>
           <p className="mt-1.5 max-w-xs text-[13px] text-ink-500">The document is ready — download it as a PDF from the transfer page.</p>
           <div className="mt-6 flex gap-2">
             <Button variant="secondary" onClick={onClose}>
@@ -210,7 +299,7 @@ export function NewTransferModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Transfer material" maxWidth="max-w-2xl">
+    <Modal open={open} onClose={onClose} title={editing ? "Edit transfer" : "Transfer material"} maxWidth="max-w-2xl">
       <div className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -349,13 +438,13 @@ export function NewTransferModal({
                       </div>
                     </td>
                     <td className="px-3 py-2.5 text-right tnum text-[12.5px] text-ink-500 whitespace-nowrap">
-                      {qtyDual(l.available, l.unit, l.name, l.countedUnit, l.countedUnitSize)}
+                      {qtyDual(effectiveAvailable(l), l.unit, l.name, l.countedUnit, l.countedUnitSize)}
                     </td>
                     <td className="px-3 py-2.5">
                       <input
                         type="number"
                         min={0}
-                        max={l.available}
+                        max={effectiveAvailable(l)}
                         value={l.quantity}
                         onChange={(e) => updateLine(i, e.target.value)}
                         placeholder={l.unit}
@@ -374,6 +463,13 @@ export function NewTransferModal({
           </div>
         )}
 
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormInput label="Sender's name" value={senderName} onChange={(e) => setSenderName(e.target.value)} placeholder="Who is sending" />
+          <FormInput label="Sender's phone" value={senderPhone} onChange={(e) => setSenderPhone(e.target.value)} placeholder="Sender's number" />
+          <FormInput label="Receiver's name" value={receiverName} onChange={(e) => setReceiverName(e.target.value)} placeholder="Who is receiving" />
+          <FormInput label="Receiver's phone" value={receiverPhone} onChange={(e) => setReceiverPhone(e.target.value)} placeholder="Receiver's number" />
+        </div>
+
         <div>
           <div className="label mb-1.5">Notes (optional)</div>
           <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} className="field" placeholder="Why this is moving…" />
@@ -386,7 +482,7 @@ export function NewTransferModal({
             Cancel
           </Button>
           <Button onClick={submit} disabled={saving || lines.length === 0}>
-            {saving ? "Recording…" : "Record transfer"}
+            {saving ? (editing ? "Saving…" : "Recording…") : editing ? "Save changes" : "Record transfer"}
           </Button>
         </div>
       </div>

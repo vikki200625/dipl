@@ -127,7 +127,10 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
   for (const r of oldDocs) {
     const item = catalog.get(String(r.product));
     if (!item) continue; // catalogue item was deleted since
-    const key = materialKey(String(r.project), item.sku);
+    // Planned rows inherit the catalogue's billing marking, so a requirement
+    // raised from this row defaults to the right nature instead of billable.
+    const itemBilling: "billable" | "non-billable" = item.billingType === "non-billable" ? "non-billable" : "billable";
+    const key = materialKey(String(r.project), item.sku, itemBilling);
     const acc = merged.get(key);
     if (acc) {
       acc.planned += r.planned ?? 0;
@@ -153,7 +156,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         allocated: r.allocated,
         consumed: r.consumed,
         returned: r.returned,
-        billingType: "billable",
+        billingType: itemBilling,
         source: item.source,
         // Legacy rows only know the catalogue price; newer logs add their own bands below.
         bands:

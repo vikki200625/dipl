@@ -2,7 +2,38 @@ import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { StockTransfer } from "@/server/models/stock-transfer";
 import { getAuthenticatedUser, errorResponse, successResponse, paginatedResponse, parsePaginationParams, prefixRegex } from "@/lib/api-utils";
-import { createStockTransfer, TransferError, type TransferParty } from "@/server/services/stock-transfer";
+import { createStockTransfer, TransferError, type TransferParty, type CreateTransferInput } from "@/server/services/stock-transfer";
+
+/** Shared by POST (create) and PATCH (edit) — both take the same shape. */
+export function parseTransferBody(body: Record<string, unknown>): CreateTransferInput {
+  const fromType: TransferParty = body.fromType === "project" ? "project" : "inventory";
+  const toType: TransferParty = body.toType === "project" ? "project" : "inventory";
+  const lines = Array.isArray(body.lines)
+    ? (body.lines as { material?: string; quantity?: unknown }[]).map((l) => ({ material: String(l.material ?? ""), quantity: Number(l.quantity) }))
+    : [];
+  return {
+    fromType,
+    fromProject: typeof body.fromProject === "string" ? body.fromProject : undefined,
+    toType,
+    toProject: typeof body.toProject === "string" ? body.toProject : undefined,
+    lines,
+    date: body.date ? new Date(body.date as string) : undefined,
+    senderName: typeof body.senderName === "string" ? body.senderName.trim() || undefined : undefined,
+    senderPhone: typeof body.senderPhone === "string" ? body.senderPhone.trim() || undefined : undefined,
+    receiverName: typeof body.receiverName === "string" ? body.receiverName.trim() || undefined : undefined,
+    receiverPhone: typeof body.receiverPhone === "string" ? body.receiverPhone.trim() || undefined : undefined,
+    notes: typeof body.notes === "string" ? body.notes.trim() || undefined : undefined,
+  };
+}
+
+/** Project Managers may only move material in or out of the projects assigned to them. */
+export function transferInPmScope(user: { role: string; assignedProjects?: unknown[] }, input: CreateTransferInput): boolean {
+  if (user.role !== "PROJECT_MANAGER") return true;
+  const assigned = (user.assignedProjects || []).map(String);
+  if (input.fromType === "project" && !assigned.includes(String(input.fromProject))) return false;
+  if (input.toType === "project" && !assigned.includes(String(input.toProject))) return false;
+  return true;
+}
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -54,33 +85,11 @@ export async function POST(req: NextRequest) {
   if (!user.permissions.includes("inventory.transfer")) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   const body = await req.json();
-  const fromType: TransferParty = body.fromType === "project" ? "project" : "inventory";
-  const toType: TransferParty = body.toType === "project" ? "project" : "inventory";
-
-  // Project Managers may only move material in or out of the projects assigned to them.
-  if (user.role === "PROJECT_MANAGER") {
-    const assigned = (user.assignedProjects || []).map(String);
-    if (fromType === "project" && !assigned.includes(String(body.fromProject))) return errorResponse("Project not found", "NOT_FOUND", 404);
-    if (toType === "project" && !assigned.includes(String(body.toProject))) return errorResponse("Project not found", "NOT_FOUND", 404);
-  }
-
-  const lines = Array.isArray(body.lines)
-    ? body.lines.map((l: { material?: string; quantity?: unknown }) => ({ material: String(l.material ?? ""), quantity: Number(l.quantity) }))
-    : [];
+  const input = parseTransferBody(body);
+  if (!transferInPmScope(user, input)) return errorResponse("Project not found", "NOT_FOUND", 404);
 
   try {
-    const transfer = await createStockTransfer(
-      {
-        fromType,
-        fromProject: typeof body.fromProject === "string" ? body.fromProject : undefined,
-        toType,
-        toProject: typeof body.toProject === "string" ? body.toProject : undefined,
-        lines,
-        date: body.date ? new Date(body.date) : undefined,
-        notes: typeof body.notes === "string" ? body.notes.trim() || undefined : undefined,
-      },
-      user.id
-    );
+    const transfer = await createStockTransfer(input, user.id);
     return successResponse(transfer, 201);
   } catch (err) {
     if (err instanceof TransferError) return errorResponse(err.message, "VALIDATION_ERROR", 400);

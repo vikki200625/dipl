@@ -49,6 +49,8 @@ export interface IProjectSiteLog extends Document {
   referenceNo?: string;
   /** The PO delivery (receipt) that produced this dispatch, when it came from a split delivery. */
   deliveryReceipt?: mongoose.Types.ObjectId;
+  /** Stock transfer number when this movement came from a stock transfer. */
+  stockTransferNo?: string;
   reserved?: boolean;      // a "requested" entry whose quantity was already taken off quantityToDispatch when it was raised
   /** True for an entry split off a short delivery: the part of a dispatch not yet confirmed arrived. */
   shortfall?: boolean;
@@ -98,6 +100,8 @@ const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
     vendor: { type: Schema.Types.ObjectId, ref: "Vendor" },
     referenceNo: { type: String, trim: true },
     deliveryReceipt: { type: Schema.Types.ObjectId, ref: "DeliveryReceipt" },
+    /** Stock transfer number when this movement came from a stock transfer. */
+    stockTransferNo: { type: String, trim: true },
     reserved: { type: Boolean, default: false },
     shortfall: { type: Boolean, default: false },
     expectedDate: { type: Date },

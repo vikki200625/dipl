@@ -14,6 +14,8 @@ export interface IChallan extends Document {
   dispatchDate: string; // yyyy-mm-dd (UTC), same day-bucketing as the Dispatched page
   /** Which journey this challan covers: a vendor-supplied delivery, or straight out of our inventory. */
   source: "vendor" | "inventory";
+  /** When the challan was generated from a stock transfer, this links to that transfer. */
+  stockTransferNo?: string;
   transportMode: (typeof TRANSPORT_MODES)[number];
   vehicleNumber?: string;
   ewayBillNo?: string;
@@ -40,6 +42,8 @@ const ChallanSchema = new Schema<IChallan>(
     project: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     dispatchDate: { type: String, required: true },
     source: { type: String, enum: ["vendor", "inventory"], required: true, default: "inventory" },
+    /** When the challan was generated from a stock transfer, this links to that transfer. */
+    stockTransferNo: { type: String, trim: true, sparse: true },
     transportMode: { type: String, enum: TRANSPORT_MODES, default: "Road" },
     vehicleNumber: { type: String, trim: true },
     ewayBillNo: { type: String, trim: true },
@@ -57,7 +61,16 @@ const ChallanSchema = new Schema<IChallan>(
   { timestamps: true }
 );
 
-ChallanSchema.index({ project: 1, dispatchDate: 1, source: 1 }, { unique: true });
+/** Ordinary challans: unique per project/date/source. */
+ChallanSchema.index(
+  { project: 1, dispatchDate: 1, source: 1 },
+  { unique: true, partialFilterExpression: { stockTransferNo: { $exists: false } } }
+);
+/** Transfer challans: unique per stockTransferNo. */
+ChallanSchema.index(
+  { stockTransferNo: 1 },
+  { unique: true, partialFilterExpression: { stockTransferNo: { $exists: true } } }
+);
 ChallanSchema.index({ createdAt: -1 });
 ChallanSchema.index({ shareToken: 1 });
 

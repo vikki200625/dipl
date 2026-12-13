@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeftRight, FolderKanban, Warehouse } from "lucide-react";
+import { ArrowLeftRight, FolderKanban, Search, Warehouse } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -42,7 +42,16 @@ export default function TransfersPage() {
   const router = useRouter();
   const canTransfer = usePermission("inventory.transfer");
   const [open, setOpen] = useState(false);
-  const { data, loading, error, page, pages, total, setPage, refetch } = useFetch<TransferRow>("/api/stock-transfers");
+  const [searchInput, setSearchInput] = useState("");
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } = useFetch<TransferRow>("/api/stock-transfers");
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchInput, setSearch, setPage]);
 
   const columns: Column<TransferRow>[] = [
     { key: "transferNo", label: "Transfer", render: (r) => <span className="font-mono text-[12.5px]">{r.transferNo}</span> },
@@ -66,6 +75,17 @@ export default function TransfersPage() {
           ) : undefined
         }
       />
+
+      <div className="relative w-full sm:max-w-sm">
+        <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+        <input
+          type="text"
+          placeholder="Search by transfer number…"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          className="field !pl-8"
+        />
+      </div>
 
       <DataTable
         columns={columns}

@@ -1134,6 +1134,7 @@ export default function ProjectDetailPage() {
                         <td className="td">
                           <div className="font-mono text-[11.5px] text-ink-700">{t.product?.sku}</div>
                           <div className="text-[11.5px] text-ink-500 truncate max-w-[220px]">{t.product?.name}</div>
+                          {t.notes && <div className="text-[11px] text-ink-400 italic truncate max-w-[220px]">{t.notes}</div>}
                         </td>
                         <td className="tdn">{qtyDual(t.quantity, t.product?.unit, t.product?.name, t.product?.countedUnit, t.product?.countedUnitSize)}</td>
                         <td className="tdn">{inr(t.quantity * (t.product?.purchasePrice ?? 0))}</td>

@@ -18,6 +18,7 @@ interface MaterialLite {
   _id: string;
   productId: string;
   name: string;
+  size?: string;
   unit: string;
   countedUnit?: string;
   countedUnitSize?: number;
@@ -50,10 +51,10 @@ export async function GET(req: NextRequest) {
 
   const [byId, byCode] = await Promise.all([
     Material.find({ _id: { $in: materialIds.filter((id) => mongoose.isValidObjectId(id)) } })
-      .select("productId name unit countedUnit countedUnitSize")
+      .select("productId name size unit countedUnit countedUnitSize")
       .lean<MaterialLite[]>(),
     Material.find({ productId: { $in: materialCodes } })
-      .select("productId name unit countedUnit countedUnitSize")
+      .select("productId name size unit countedUnit countedUnitSize")
       .lean<MaterialLite[]>(),
   ]);
   const idMap = new Map(byId.map((m) => [String(m._id), m]));
@@ -118,7 +119,7 @@ export async function GET(req: NextRequest) {
       _id: String(r._id),
       createdAt: r.createdAt,
       user: (r.user as unknown as { name?: string } | null)?.name ?? "—",
-      material: material ? { productId: material.productId, name: material.name, unit: material.unit, countedUnit: material.countedUnit, countedUnitSize: material.countedUnitSize } : null,
+      material: material ? { productId: material.productId, name: material.name, size: material.size, unit: material.unit, countedUnit: material.countedUnit, countedUnitSize: material.countedUnitSize } : null,
       label,
       detail,
       qtyDelta,

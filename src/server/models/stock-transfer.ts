@@ -35,6 +35,12 @@ export interface IStockTransfer extends Document {
   toProject?: mongoose.Types.ObjectId;
   lines: IStockTransferLine[];
   totalValue: number;
+  /** Challan number generated when destination is a project. */
+  challanNo?: string;
+  senderName?: string;
+  senderPhone?: string;
+  receiverName?: string;
+  receiverPhone?: string;
   notes?: string;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
@@ -68,6 +74,12 @@ const StockTransferSchema = new Schema<IStockTransfer>(
     toProject: { type: Schema.Types.ObjectId, ref: "Project" },
     lines: { type: [StockTransferLineSchema], validate: (v: unknown[]) => v.length > 0 },
     totalValue: { type: Number, default: 0 },
+    /** Challan number generated when destination is a project. */
+    challanNo: { type: String, trim: true },
+    senderName: { type: String, trim: true },
+    senderPhone: { type: String, trim: true },
+    receiverName: { type: String, trim: true },
+    receiverPhone: { type: String, trim: true },
     notes: { type: String, trim: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },

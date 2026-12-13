@@ -3,9 +3,10 @@ import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { Project } from "@/server/models/project";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
-import { StockTransfer, type TransferParty, type IStockTransferLine } from "@/server/models/stock-transfer";
+import { Challan } from "@/server/models/challan";
+import { StockTransfer, type TransferParty, type IStockTransfer, type IStockTransferLine } from "@/server/models/stock-transfer";
 import { computeEconomics } from "@/server/services/project-economics";
-import { nextTransferNo } from "@/server/services/order-no";
+import { nextTransferNo, nextChallanNo } from "@/server/services/order-no";
 import { createAuditLog } from "@/lib/audit";
 
 export type { TransferParty };
@@ -24,6 +25,10 @@ export interface CreateTransferInput {
   toProject?: string;
   lines: TransferLineInput[];
   date?: Date;
+  senderName?: string;
+  senderPhone?: string;
+  receiverName?: string;
+  receiverPhone?: string;
   notes?: string;
 }
 
@@ -32,27 +37,42 @@ export class TransferError extends Error {}
 /** A project's materials with stock still at site (what can be moved out of it). */
 export async function transferableMaterials(projectId: string) {
   const { materials } = await computeEconomics({ _id: new mongoose.Types.ObjectId(projectId) });
-  return materials
-    .filter((m) => m.source === "material" && m.balance > EPS)
-    .map((m) => ({
-      materialId: m.productId, // the real Material _id for "material" source rows
-      sku: m.sku,
-      name: m.name,
-      unit: m.unit,
-      countedUnit: m.countedUnit,
-      countedUnitSize: m.countedUnitSize,
-      category: m.category,
-      balance: m.balance,
-      rate: m.rate,
-    }));
+  const rows = materials.filter((m) => m.source === "material" && m.balance > EPS);
+
+  // computeEconomics doesn't carry `size` through its aggregation — fetch it separately,
+  // keyed by the same Material _id rows already resolved to (m.productId here).
+  const ids = rows.map((m) => m.productId).filter((id) => mongoose.isValidObjectId(id));
+  const sizeById = new Map(
+    (await Material.find({ _id: { $in: ids } }).select("size").lean()).map((m) => [String(m._id), m.size])
+  );
+
+  return rows.map((m) => ({
+    materialId: m.productId, // the real Material _id for "material" source rows
+    sku: m.sku,
+    name: m.name,
+    size: sizeById.get(String(m.productId)),
+    unit: m.unit,
+    countedUnit: m.countedUnit,
+    countedUnitSize: m.countedUnitSize,
+    category: m.category,
+    billingType: m.billingType,
+    balance: m.balance,
+    rate: m.rate,
+  }));
 }
 
+type ResolvedLine = { materialId: string; quantity: number; rate: number; billingType: "billable" | "non-billable" };
+type PartyRef = { _id: mongoose.Types.ObjectId; name: string };
+type MaterialDoc = { _id: mongoose.Types.ObjectId; productId: string; name: string; make?: string; size?: string; unit: string; sheet?: string; countedUnit?: string; countedUnitSize?: number; billingType?: string };
+
 /**
- * Moves material from one place to another and generates the transfer document for it.
- * Every line is validated against the sender's actual stock before anything is written,
- * so a rejected line never leaves a partial transfer behind.
+ * Validates a transfer request and works out, for each line, how much is
+ * actually available where it's coming from and at what rate — without
+ * writing anything. `freed` adds back capacity an in-flight edit's own
+ * reversal will return to the same source, so editing a transfer down (or
+ * to the same amount) doesn't fail against stock it is about to give back.
  */
-export async function createStockTransfer(input: CreateTransferInput, userId: string) {
+async function resolveTransferLines(input: CreateTransferInput, freed: Map<string, number> = new Map()) {
   if (input.fromType === "inventory" && input.toType === "inventory")
     throw new TransferError("Choose a destination other than inventory");
   if (input.fromType === "project" && input.toType === "project" && input.fromProject === input.toProject)
@@ -65,38 +85,35 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
   if (input.lines.some((l) => !Number.isFinite(l.quantity) || !(l.quantity > 0)))
     throw new TransferError("Every line needs a quantity above zero");
 
-  const materials = await Material.find({ _id: { $in: ids }, isActive: { $ne: false } }).lean();
+  const materials = await Material.find({ _id: { $in: ids }, isActive: { $ne: false } }).lean<MaterialDoc[]>();
   const materialById = new Map(materials.map((m) => [String(m._id), m]));
   if (materials.length !== ids.length) throw new TransferError("One of the materials no longer exists");
 
-  let fromProject: { _id: mongoose.Types.ObjectId; name: string } | null = null;
+  let fromProject: PartyRef | null = null;
   if (input.fromType === "project") {
     if (!input.fromProject || !mongoose.isValidObjectId(input.fromProject)) throw new TransferError("Choose the project to move material out of");
     fromProject = await Project.findOne({ _id: input.fromProject, isDeleted: { $ne: true } }).select("name").lean();
     if (!fromProject) throw new TransferError("Source project not found");
   }
-  let toProject: { _id: mongoose.Types.ObjectId; name: string } | null = null;
+  let toProject: PartyRef | null = null;
   if (input.toType === "project") {
     if (!input.toProject || !mongoose.isValidObjectId(input.toProject)) throw new TransferError("Choose the project to move material into");
     toProject = await Project.findOne({ _id: input.toProject, isDeleted: { $ne: true } }).select("name").lean();
     if (!toProject) throw new TransferError("Destination project not found");
   }
 
-  // Resolve how much is available where it's coming from, and at what rate, up
-  // front — so every line is known-good before anything is actually written.
-  type Resolved = { materialId: string; quantity: number; rate: number };
-  let resolved: Resolved[];
-
+  let resolved: ResolvedLine[];
   if (input.fromType === "project") {
     const available = await transferableMaterials(input.fromProject!);
     const byId = new Map(available.map((m) => [m.materialId, m]));
     resolved = input.lines.map((l) => {
       const m = materialById.get(l.material)!;
       const row = byId.get(l.material);
-      const balance = row?.balance ?? 0;
+      const balance = (row?.balance ?? 0) + (freed.get(l.material) ?? 0);
       if (l.quantity > balance + EPS)
         throw new TransferError(`Only ${balance} ${m.unit} of ${m.name} available at ${fromProject!.name}`);
-      return { materialId: l.material, quantity: l.quantity, rate: row?.rate ?? 0 };
+      // Preserve the source row's billing nature on both legs of the transfer.
+      return { materialId: l.material, quantity: l.quantity, rate: row?.rate ?? 0, billingType: row?.billingType === "non-billable" ? "non-billable" : "billable" };
     });
   } else {
     const logs = await InventoryLog.find({ material: { $in: ids } }).lean();
@@ -104,17 +121,52 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
     resolved = input.lines.map((l) => {
       const m = materialById.get(l.material)!;
       const log = byId.get(l.material);
-      const available = log?.quantityToDispatch ?? 0;
+      const available = (log?.quantityToDispatch ?? 0) + (freed.get(l.material) ?? 0);
       if (l.quantity > available + EPS)
         throw new TransferError(`Only ${available} ${m.unit} of ${m.name} available in inventory`);
-      return { materialId: l.material, quantity: l.quantity, rate: log?.purchasePrice ?? 0 };
+      return { materialId: l.material, quantity: l.quantity, rate: log?.purchasePrice ?? 0, billingType: m.billingType === "non-billable" ? "non-billable" : "billable" };
     });
   }
 
-  const date = input.date ?? new Date();
-  const transferNo = await nextTransferNo();
   const fromLabel = input.fromType === "project" ? fromProject!.name : "Inventory / Warehouse";
   const toLabel = input.toType === "project" ? toProject!.name : "Inventory / Warehouse";
+  return { materialById, fromProject, toProject, resolved, fromLabel, toLabel };
+}
+
+/**
+ * Writes the actual stock movement for a validated set of lines — a
+ * "returned" or inventory decrement on the sending side, a "dispatch" (left
+ * in_transit, pending arrival confirmation at site — exactly like an
+ * ordinary dispatch) or inventory top-up on the receiving side.
+ * When the destination is a project, also creates a challan for the transfer.
+ */
+async function writeTransferLines(
+  input: CreateTransferInput,
+  materialById: Map<string, MaterialDoc>,
+  resolved: ResolvedLine[],
+  fromProject: PartyRef | null,
+  toProject: PartyRef | null,
+  transferNo: string,
+  date: Date,
+  userId: string,
+  fromLabel: string,
+  toLabel: string
+): Promise<{ lines: IStockTransferLine[]; challanNo: string | null }> {
+  let challanNo: string | null = null;
+
+  // Create challan upfront if destination is a project, so lines can reference it
+  if (input.toType === "project") {
+    challanNo = await nextChallanNo();
+    await Challan.create({
+      challanNo,
+      project: toProject!._id,
+      dispatchDate: date.toISOString().slice(0, 10),
+      source: "inventory",
+      reason: `Stock transfer ${transferNo}`,
+      createdBy: userId,
+      stockTransferNo: transferNo,
+    });
+  }
 
   const lines: IStockTransferLine[] = [];
   for (const r of resolved) {
@@ -131,8 +183,10 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
         rate: r.rate,
         value,
         date,
-        billingType: "billable",
+        billingType: r.billingType,
+        complimentary: r.billingType === "non-billable",
         referenceNo: transferNo,
+        stockTransferNo: transferNo,
         note: `Transferred to ${toLabel}`,
         createdBy: userId,
       });
@@ -145,6 +199,10 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
     }
 
     if (input.toType === "project") {
+      // Left "in_transit", exactly like an ordinary dispatch: it only counts
+      // toward the destination project's Allocated total once someone there
+      // taps "Material arrived" to confirm it — the same approval step as
+      // every other delivery, not a free pass just because it's a transfer.
       await ProjectSiteLog.create({
         project: toProject!._id,
         material: m._id,
@@ -154,11 +212,12 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
         rate: r.rate,
         value,
         date,
-        deliveryStatus: "delivered",
-        billingType: "billable",
+        deliveryStatus: "in_transit",
+        billingType: r.billingType,
+        complimentary: r.billingType === "non-billable",
         source: "inventory",
         referenceNo: transferNo,
-        deliveredAt: date,
+        stockTransferNo: transferNo,
         note: `Transferred from ${fromLabel}`,
         createdBy: userId,
       });
@@ -196,6 +255,20 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
       value,
     });
   }
+  return { lines, challanNo };
+}
+
+/**
+ * Moves material from one place to another and generates the transfer document for it.
+ * Every line is validated against the sender's actual stock before anything is written,
+ * so a rejected line never leaves a partial transfer behind.
+ */
+export async function createStockTransfer(input: CreateTransferInput, userId: string) {
+  const { materialById, fromProject, toProject, resolved, fromLabel, toLabel } = await resolveTransferLines(input);
+
+  const date = input.date ?? new Date();
+  const transferNo = await nextTransferNo();
+  const { lines, challanNo } = await writeTransferLines(input, materialById, resolved, fromProject, toProject, transferNo, date, userId, fromLabel, toLabel);
 
   const transfer = await StockTransfer.create({
     transferNo,
@@ -206,6 +279,11 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
     toProject: toProject?._id,
     lines,
     totalValue: lines.reduce((s, l) => s + l.value, 0),
+    challanNo,
+    senderName: input.senderName,
+    senderPhone: input.senderPhone,
+    receiverName: input.receiverName,
+    receiverPhone: input.receiverPhone,
     notes: input.notes,
     createdBy: userId,
   });
@@ -215,7 +293,138 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
     action: "create",
     module: "stock_transfers",
     recordId: transfer._id.toString(),
-    newValue: { transferNo, fromType: input.fromType, toType: input.toType, from: fromLabel, to: toLabel, lines: lines.length },
+    newValue: { transferNo, fromType: input.fromType, toType: input.toType, from: fromLabel, to: toLabel, lines: lines.length, challanNo },
+  });
+
+  return transfer;
+}
+
+/**
+ * Checks that undoing this transfer's movements is still safe — nothing
+ * downstream (consumption at site, a further dispatch out of inventory) has
+ * already drawn on what it moved — without writing anything. Thrown errors
+ * name the material so the user knows exactly what's blocking it.
+ */
+async function assertReversible(transfer: IStockTransfer) {
+  for (const line of transfer.lines) {
+    if (transfer.toType === "project") {
+      const entries = await ProjectSiteLog.find({
+        project: transfer.toProject,
+        material: line.material,
+        type: "dispatch",
+        referenceNo: transfer.transferNo,
+      }).lean();
+      const deliveredQty = entries.filter((e) => e.deliveryStatus === "delivered").reduce((s, e) => s + e.quantity, 0);
+      if (deliveredQty > EPS) {
+        const { materials } = await computeEconomics({ _id: transfer.toProject! });
+        const row = materials.find((m) => m.source === "material" && String(m.productId) === String(line.material));
+        const balance = row?.balance ?? 0;
+        if (balance < deliveredQty - EPS)
+          throw new TransferError(`Can't change this transfer — ${line.name} has already been consumed or moved on at the destination project`);
+      }
+    } else {
+      const log = await InventoryLog.findOne({ material: line.material }).lean();
+      const available = log?.quantityToDispatch ?? 0;
+      if (available < line.quantity - EPS)
+        throw new TransferError(`Can't change this transfer — ${line.name} has already been dispatched onward from inventory`);
+    }
+  }
+}
+
+/** Undoes a transfer's stock movements — the inverse of writeTransferLines. Call only after assertReversible has passed. */
+async function reverseTransferEffects(transfer: IStockTransfer) {
+  for (const line of transfer.lines) {
+    if (transfer.fromType === "project") {
+      await ProjectSiteLog.deleteMany({ project: transfer.fromProject, material: line.material, type: "returned", referenceNo: transfer.transferNo });
+    } else {
+      await InventoryLog.updateOne({ material: line.material }, { $inc: { quantityToDispatch: line.quantity } });
+    }
+
+    if (transfer.toType === "project") {
+      await ProjectSiteLog.deleteMany({ project: transfer.toProject, material: line.material, type: "dispatch", referenceNo: transfer.transferNo });
+    } else {
+      const log = await InventoryLog.findOne({ material: line.material });
+      if (log) {
+        log.quantity = Math.max(0, log.quantity - line.quantity);
+        log.quantityToDispatch = Math.max(0, log.quantityToDispatch - line.quantity);
+        log.totalValue = log.quantity * log.purchasePrice;
+        await log.save();
+      }
+    }
+  }
+
+  // Delete the associated challan if this transfer generated one
+  if (transfer.toType === "project" && transfer.challanNo) {
+    await Challan.deleteOne({ stockTransferNo: transfer.transferNo });
+  }
+}
+
+/** Deletes a transfer and reverses its stock movement, as long as nothing downstream already depends on it. */
+export async function deleteStockTransfer(id: string, userId: string) {
+  const transfer = await StockTransfer.findById(id);
+  if (!transfer) throw new TransferError("Transfer not found");
+
+  await assertReversible(transfer);
+  await reverseTransferEffects(transfer);
+  await StockTransfer.deleteOne({ _id: transfer._id });
+
+  await createAuditLog({
+    userId,
+    action: "delete",
+    module: "stock_transfers",
+    recordId: id,
+    previousValue: { transferNo: transfer.transferNo, lines: transfer.lines.length, challanNo: transfer.challanNo },
+  });
+}
+
+/**
+ * Edits a transfer's materials, quantities or either party. Implemented as
+ * an undo-and-redo: the new lines are validated against what the undo will
+ * free up *before* anything is written, so a bad edit never leaves the
+ * transfer half-reversed.
+ */
+export async function updateStockTransfer(id: string, input: CreateTransferInput, userId: string) {
+  const transfer = await StockTransfer.findById(id);
+  if (!transfer) throw new TransferError("Transfer not found");
+
+  await assertReversible(transfer);
+
+  const sameSource =
+    transfer.fromType === input.fromType &&
+    (input.fromType === "inventory" || String(transfer.fromProject ?? "") === String(input.fromProject ?? ""));
+  const freed = new Map<string, number>();
+  if (sameSource) for (const l of transfer.lines) freed.set(String(l.material), (freed.get(String(l.material)) ?? 0) + l.quantity);
+
+  const { materialById, fromProject, toProject, resolved, fromLabel, toLabel } = await resolveTransferLines(input, freed);
+
+  // Both the undo and the redo are now known to be valid — perform the writes.
+  await reverseTransferEffects(transfer);
+  const date = input.date ?? transfer.date;
+  const { lines, challanNo } = await writeTransferLines(input, materialById, resolved, fromProject, toProject, transfer.transferNo, date, userId, fromLabel, toLabel);
+
+  transfer.set({
+    date,
+    fromType: input.fromType,
+    fromProject: fromProject?._id,
+    toType: input.toType,
+    toProject: toProject?._id,
+    lines,
+    totalValue: lines.reduce((s, l) => s + l.value, 0),
+    challanNo,
+    senderName: input.senderName,
+    senderPhone: input.senderPhone,
+    receiverName: input.receiverName,
+    receiverPhone: input.receiverPhone,
+    notes: input.notes,
+  });
+  await transfer.save();
+
+  await createAuditLog({
+    userId,
+    action: "update",
+    module: "stock_transfers",
+    recordId: transfer._id.toString(),
+    newValue: { transferNo: transfer.transferNo, fromType: input.fromType, toType: input.toType, from: fromLabel, to: toLabel, lines: lines.length, challanNo },
   });
 
   return transfer;

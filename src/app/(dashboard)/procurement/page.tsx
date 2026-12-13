@@ -40,7 +40,7 @@ interface Summary {
 interface ShortageRow {
   _id: string;
   project?: { _id: string; projectId: string; name: string };
-  material?: { countedUnit?: string; countedUnitSize?: number };
+  material?: { size?: string; countedUnit?: string; countedUnitSize?: number };
   productId: string;
   name: string;
   unit: string;
@@ -273,7 +273,10 @@ export default function ProcurementPage() {
                   {shortages.map((s) => (
                     <tr key={s._id} className="hover:bg-paper-100/80">
                       <td className="td">
-                        <div className="font-medium text-ink-900">{s.name}</div>
+                        <div className="font-medium text-ink-900">
+                          {s.name}
+                          {s.material?.size && <span className="text-ink-400"> · {s.material.size}</span>}
+                        </div>
                         <div className="font-mono text-[11px] text-ink-400">{s.productId}</div>
                       </td>
                       <td className="td">

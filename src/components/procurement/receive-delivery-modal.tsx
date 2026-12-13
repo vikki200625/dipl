@@ -13,6 +13,7 @@ export interface ReceiveLine {
   material?: string;
   productId?: string;
   name: string;
+  size?: string;
   unit: string;
   quantity: number;
   receivedQty?: number;
@@ -169,6 +170,7 @@ function ReceiveDeliveryModalInner({
                 <tr key={r.key} className={r.balance === 0 ? "opacity-50" : undefined}>
                   <td className="px-2 py-1.5 text-[13px] text-ink-900">
                     {r.l.name}
+                    {r.l.size && <span className="text-ink-400"> · {r.l.size}</span>}
                     {r.l.productId && <span className="block font-mono text-[11px] text-ink-400">{r.l.productId}</span>}
                   </td>
                   <td className="px-2 py-1.5 text-right tnum text-[13px]">{r.ordered}</td>

@@ -3,12 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Download, FolderKanban, Warehouse } from "lucide-react";
+import { ArrowLeft, Download, FolderKanban, Pencil, Trash2, Warehouse } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { KpiCard } from "@/components/ui/kpi-card";
-import { apiFetch } from "@/hooks/use-api";
+import { apiFetch, apiDelete } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { inr, inrRate, qtyDual, shortDate } from "@/lib/format";
+import { qtyDual, shortDate } from "@/lib/format";
+import { NewTransferModal } from "@/components/transfers/new-transfer-modal";
 
 interface TransferLine {
   material: string;
@@ -42,6 +45,12 @@ export interface StockTransfer {
   toProject?: ProjectRef | null;
   lines: TransferLine[];
   totalValue: number;
+  /** Challan number generated when destination is a project. */
+  challanNo?: string;
+  senderName?: string;
+  senderPhone?: string;
+  receiverName?: string;
+  receiverPhone?: string;
   notes?: string;
   createdBy?: { name: string } | null;
 }
@@ -70,7 +79,18 @@ function download(t: StockTransfer) {
 
 export function TransferDocument({ transferId }: { transferId: string }) {
   const router = useRouter();
+  const canTransfer = usePermission("inventory.transfer");
   const [state, setState] = useState<{ id: string; transfer?: StockTransfer; error?: string } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  function load() {
+    apiFetch(`/api/stock-transfers/${transferId}`).then((j) => {
+      setState(j.success ? { id: transferId, transfer: j.data } : { id: transferId, error: j.error?.message ?? "Could not load the transfer" });
+    });
+  }
 
   useEffect(() => {
     let live = true;
@@ -91,6 +111,18 @@ export function TransferDocument({ transferId }: { transferId: string }) {
   const t = current?.transfer;
   const paperRows = Math.max(5, t?.lines.length ?? 0);
 
+  async function confirmDeleteTransfer() {
+    setDeleting(true);
+    setDeleteError("");
+    const res = await apiDelete(`/api/stock-transfers/${transferId}`);
+    setDeleting(false);
+    if (res.success === false) {
+      setDeleteError(res.error?.message ?? "Could not delete this transfer");
+      return;
+    }
+    router.push("/transfers");
+  }
+
   return (
     <div className="space-y-8">
       <style>{`
@@ -107,9 +139,21 @@ export function TransferDocument({ transferId }: { transferId: string }) {
           <button type="button" onClick={() => router.back()} className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-500 hover:text-ink-900">
             <ArrowLeft className="h-3.5 w-3.5" /> Back
           </button>
-          <Button onClick={() => t && download(t)} disabled={!t}>
-            <Download className="h-4 w-4" /> Download PDF
-          </Button>
+          <div className="flex items-center gap-2">
+            {canTransfer && t && (
+              <>
+                <Button variant="secondary" onClick={() => setEditing(true)}>
+                  <Pencil className="h-4 w-4" /> Edit
+                </Button>
+                <Button variant="secondary" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 className="h-4 w-4" /> Delete
+                </Button>
+              </>
+            )}
+            <Button onClick={() => t && download(t)} disabled={!t}>
+              <Download className="h-4 w-4" /> Download PDF
+            </Button>
+          </div>
         </div>
 
         {!current ? (
@@ -128,9 +172,8 @@ export function TransferDocument({ transferId }: { transferId: string }) {
               <p className="mt-1 text-[13px] text-ink-500">{shortDate(t.date)}{t.createdBy?.name ? ` · recorded by ${t.createdBy.name}` : ""}</p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <KpiCard title="Items" value={t.lines.length} subtitle={`${t.lines.reduce((s, l) => s + l.quantity, 0)} units moved`} />
-              <KpiCard title="Value" value={inr(t.totalValue)} subtitle="at the moving rate" />
               <KpiCard
                 title="From"
                 value={t.fromType === "inventory" ? "Inventory" : t.fromProject?.projectId ?? "Project"}
@@ -145,6 +188,25 @@ export function TransferDocument({ transferId }: { transferId: string }) {
               />
             </div>
 
+            {(t.senderName || t.senderPhone || t.receiverName || t.receiverPhone) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {(t.senderName || t.senderPhone) && (
+                  <div className="card-pad">
+                    <div className="kicker">Sent by</div>
+                    <p className="mt-1 text-[14px] text-ink-900">{t.senderName || "—"}</p>
+                    {t.senderPhone && <p className="text-[12.5px] text-ink-500">{t.senderPhone}</p>}
+                  </div>
+                )}
+                {(t.receiverName || t.receiverPhone) && (
+                  <div className="card-pad">
+                    <div className="kicker">Received by</div>
+                    <p className="mt-1 text-[14px] text-ink-900">{t.receiverName || "—"}</p>
+                    {t.receiverPhone && <p className="text-[12.5px] text-ink-500">{t.receiverPhone}</p>}
+                  </div>
+                )}
+              </div>
+            )}
+
             <section className="card overflow-hidden">
               <div className="px-5 py-4 border-b border-paper-200">
                 <h2 className="font-serif text-[20px] text-ink-900">Materials moved</h2>
@@ -156,8 +218,6 @@ export function TransferDocument({ transferId }: { transferId: string }) {
                       <th className="th w-10">#</th>
                       <th className="th">Description</th>
                       <th className="th text-right">Qty</th>
-                      <th className="th text-right">Rate</th>
-                      <th className="th text-right">Value</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -172,8 +232,6 @@ export function TransferDocument({ transferId }: { transferId: string }) {
                           </div>
                         </td>
                         <td className="tdn">{qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
-                        <td className="tdn">{inrRate(l.rate)}</td>
-                        <td className="tdn font-medium">{inr(l.value)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -187,7 +245,6 @@ export function TransferDocument({ transferId }: { transferId: string }) {
                 ) : (
                   <span className="text-ink-400">{partyLabel(t.fromType, t.fromProject)} → {partyLabel(t.toType, t.toProject)}</span>
                 )}
-                <span className="font-semibold text-ink-900 tnum">Total {inr(t.totalValue)}</span>
               </div>
             </section>
             {t.notes && <p className="text-[13px] text-ink-500">{t.notes}</p>}
@@ -213,6 +270,7 @@ export function TransferDocument({ transferId }: { transferId: string }) {
             <div className="text-center font-bold py-1 border-r border-black self-end">STOCK TRANSFER NOTE</div>
             <div className="font-bold">
               <div className="px-2 py-0.5 border-b border-black">Transfer No. {t.transferNo}</div>
+              {t.challanNo && <div className="px-2 py-0.5 border-b border-black">Challan No. {t.challanNo}</div>}
               <div className="px-2 py-0.5">Date:-{paperDate(t.date)}</div>
             </div>
           </div>
@@ -223,12 +281,16 @@ export function TransferDocument({ transferId }: { transferId: string }) {
               <div><b>{partyLabel(t.fromType, t.fromProject)}</b></div>
               {t.fromType === "project" && t.fromProject?.location && <div>{t.fromProject.location}</div>}
               {t.fromType === "inventory" && <div>{PO_LETTERHEAD.address}</div>}
+              {t.senderName && <div>Sent by: {t.senderName}</div>}
+              {t.senderPhone && <div>Phone: {t.senderPhone}</div>}
             </div>
             <div className="p-2 space-y-1">
               <div className="font-bold underline">Transferred To</div>
               <div><b>{partyLabel(t.toType, t.toProject)}</b></div>
               {t.toType === "project" && t.toProject?.location && <div>{t.toProject.location}</div>}
               {t.toType === "inventory" && <div>{PO_LETTERHEAD.address}</div>}
+              {t.receiverName && <div>Received by: {t.receiverName}</div>}
+              {t.receiverPhone && <div>Phone: {t.receiverPhone}</div>}
             </div>
           </div>
 
@@ -239,9 +301,7 @@ export function TransferDocument({ transferId }: { transferId: string }) {
                 <th className={cell}>Material Description</th>
                 <th className={`${cell} w-20`}>Size</th>
                 <th className={`${cell} w-14`}>Unit</th>
-                <th className={`${cell} w-20`}>Quantity</th>
-                <th className={`${cell} w-24`}>Rate</th>
-                <th className={`${cell} w-32`}>Value</th>
+                <th className={`${cell} w-24`}>Quantity</th>
               </tr>
             </thead>
             <tbody>
@@ -254,15 +314,9 @@ export function TransferDocument({ transferId }: { transferId: string }) {
                     <td className={`${cell} text-center`}>{l?.size}</td>
                     <td className={`${cell} text-center`}>{l?.unit}</td>
                     <td className={`${cell} text-center`}>{l?.quantity}</td>
-                    <td className={`${cell} text-center`}>{l ? inrRate(l.rate) : ""}</td>
-                    <td className={`${cell} text-right`}>{l ? inr(l.value) : ""}</td>
                   </tr>
                 );
               })}
-              <tr className="font-bold">
-                <td className={cell} colSpan={6}>TOTAL</td>
-                <td className={`${cell} text-right`}>{inr(t.totalValue)}</td>
-              </tr>
             </tbody>
           </table>
 
@@ -278,6 +332,56 @@ export function TransferDocument({ transferId }: { transferId: string }) {
           </div>
         </div>
       )}
+
+      {t && (
+        <NewTransferModal
+          open={editing}
+          onClose={() => setEditing(false)}
+          editing={{
+            _id: t._id,
+            fromType: t.fromType,
+            fromProject: t.fromProject,
+            toType: t.toType,
+            toProject: t.toProject,
+            lines: t.lines.map((l) => ({
+              material: l.material,
+              productId: l.productId,
+              name: l.name,
+              make: l.make,
+              size: l.size,
+              unit: l.unit,
+              countedUnit: l.countedUnit,
+              countedUnitSize: l.countedUnitSize,
+              quantity: l.quantity,
+            })),
+            senderName: t.senderName,
+            senderPhone: t.senderPhone,
+            receiverName: t.receiverName,
+            receiverPhone: t.receiverPhone,
+            notes: t.notes,
+          }}
+          onCreated={() => {
+            setEditing(false);
+            load();
+          }}
+        />
+      )}
+
+      <Modal open={confirmDelete} onClose={() => !deleting && setConfirmDelete(false)} title="Delete transfer" maxWidth="max-w-sm">
+        <p className="text-[13px] text-ink-600">
+          This deletes the transfer and reverses its stock movement. This can&rsquo;t be undone, and only works if nothing has happened since (like the
+          material being consumed or moved on).
+        </p>
+        {deleteError && <p className="mt-2 text-[13px] text-neg">{deleteError}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={deleting}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={confirmDeleteTransfer} disabled={deleting}>
+            {deleting ? "Deleting…" : "Delete"}
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

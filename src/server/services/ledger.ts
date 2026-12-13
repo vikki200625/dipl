@@ -111,7 +111,7 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
               project: "$project",
               createdAt: "$createdAt",
               createdBy: "$createdBy",
-              notes: "$notes",
+              notes: "$note",
               rate: "$rate",
               value: { $ifNull: ["$value", { $multiply: ["$quantity", { $ifNull: ["$rate", 0] }] }] },
               inTransit: { $eq: ["$deliveryStatus", "in_transit"] },

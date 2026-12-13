@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
       .populate("primaryOrder", "orderNo")
       .populate("warehouse", "name")
       // Logistics-linked lines populate from Material (productId, no sku), standalone lines from Product (sku).
-      .populate("lines.product", "sku name unit productId")
+      .populate("lines.product", "sku name unit productId size")
       .sort({ date: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)

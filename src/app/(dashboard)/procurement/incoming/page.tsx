@@ -21,6 +21,7 @@ interface OrderLine {
   material: string;
   productId: string;
   name: string;
+  size?: string;
   unit: string;
   quantity: number;
   receivedQty?: number;

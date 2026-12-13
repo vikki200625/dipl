@@ -7,6 +7,7 @@ export interface SkuOption {
   _id: string;
   sku: string;
   name: string;
+  size?: string;
   unit: string;
   purchasePrice?: number;
 }
@@ -79,9 +80,11 @@ export function LineEditor({
                       {products.map((o) => (
                         <option key={o._id} value={o._id}>
                           {o.sku} · {o.name}
+                          {o.size ? ` · ${o.size}` : ""}
                         </option>
                       ))}
                     </select>
+                    {p?.size && <div className="mt-1 text-[11px] text-ink-400">Size: {p.size}</div>}
                   </td>
                   <td className="px-2 py-1.5">
                     <input
