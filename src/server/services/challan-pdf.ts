@@ -128,7 +128,8 @@ export function renderChallanPdf(c: ChallanDetail): Promise<Buffer> {
     const cols = [
       { label: "#", w: 25 },
       { label: "Description", w: 288 },
-      { label: "Qty", w: 210 },
+      { label: "UOM", w: 70 },
+      { label: "Qty", w: 140 },
     ];
     let x = PAGE_MARGIN;
     for (const col of cols) {
@@ -144,8 +145,8 @@ export function renderChallanPdf(c: ChallanDetail): Promise<Buffer> {
         y = PAGE_MARGIN;
       }
       x = PAGE_MARGIN;
-      const desc = `${r.material?.name ?? r.productId}${r.material?.size ? ` ${r.material.size}` : ""} (${r.productId})`;
-      const vals = [String(i + 1), desc, qtyDual(r.quantity, r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize)];
+      const desc = `${r.material?.name ?? r.productId}${r.material?.size ? ` ${r.material.size}` : ""}`;
+      const vals = [String(i + 1), desc, r.material?.unit ?? "", qtyDual(r.quantity, r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize)];
       for (let c = 0; c < cols.length; c++) {
         cell(doc, x, y, cols[c].w, 16, vals[c], { align: c <= 1 ? "left" : "right" });
         x += cols[c].w;
@@ -154,7 +155,7 @@ export function renderChallanPdf(c: ChallanDetail): Promise<Buffer> {
     }
 
     x = PAGE_MARGIN;
-    const totalVals = ["", "TOTAL", qty(totalQty)];
+    const totalVals = ["", "TOTAL", "", qty(totalQty)];
     for (let c = 0; c < cols.length; c++) {
       cell(doc, x, y, cols[c].w, 16, totalVals[c], { bold: true, align: c <= 1 ? "left" : "right" });
       x += cols[c].w;

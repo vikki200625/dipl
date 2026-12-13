@@ -4,6 +4,7 @@ import { Fragment, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, FileSpreadsheet, Printer } from "lucide-react";
+import { clsx } from "clsx";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/hooks/use-api";
 import { ordinal, shortDate } from "@/lib/format";
@@ -53,6 +54,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
   const { id } = use(params);
   const router = useRouter();
   const [state, setState] = useState<{ id: string; grn?: Grn; error?: string } | null>(null);
+  const [filter, setFilter] = useState<"all" | "billable" | "non-billable">("all");
 
   useEffect(() => {
     let live = true;
@@ -67,10 +69,14 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
   const current = state && state.id === id ? state : null;
   const g = current?.grn;
   const s = g?.summary;
+  const visibleItems = s ? (filter === "all" ? s.items : s.items.filter((it) => it.billingType === filter)) : [];
+  const visibleTotal = visibleItems.reduce((sum, it) => sum + it.total, 0);
+  const visibleCumulative = visibleItems.reduce((sum, it) => sum + it.cumulative, 0);
+  const dayTotal = (day: string) => visibleItems.reduce((sum, it) => sum + (it.byDay[day] ?? 0), 0);
 
   function downloadExcel() {
     const a = document.createElement("a");
-    a.href = `/api/grns/${id}/excel`;
+    a.href = `/api/grns/${id}/excel${filter !== "all" ? `?filter=${filter}` : ""}`;
     a.rel = "noopener";
     document.body.appendChild(a);
     a.click();
@@ -105,6 +111,23 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
         <div className="flex gap-2">
+          <div className="flex gap-1" role="group" aria-label="Show billable or non-billable only">
+            {([
+              ["all", "All"],
+              ["billable", "Billable only"],
+              ["non-billable", "Non-billable only"],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setFilter(value)}
+                aria-pressed={filter === value}
+                className={clsx("btn-ghost !py-1.5", filter === value && "!bg-ink-900 !text-paper-50")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <Button variant="secondary" onClick={print} disabled={!g}>
             <Printer className="h-4 w-4" /> Print / PDF
           </Button>
@@ -132,7 +155,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                 {s.project.projectId}
               </Link>
               {s.project.customer ? ` · ${s.project.customer.companyName}` : ""} · Generated {shortDate(g.createdAt)}
-              {g.createdBy ? ` by ${g.createdBy.name}` : ""} · {s.items.length} item{s.items.length === 1 ? "" : "s"}, {s.total.toLocaleString("en-IN")} qty received
+              {g.createdBy ? ` by ${g.createdBy.name}` : ""} · {visibleItems.length} item{visibleItems.length === 1 ? "" : "s"}, {visibleTotal.toLocaleString("en-IN")} qty received
             </p>
           </div>
 
@@ -141,7 +164,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
               <thead>
                 <tr>
                   <th colSpan={8 + s.columns.length} className={`${cell} text-[15px]`}>
-                    {g.grnNo} — {ordinal(g.sequence).toUpperCase()} GRN — CHALLAN SUMMARY
+                    {g.grnNo} — {ordinal(g.sequence).toUpperCase()} GRN — CHALLAN SUMMARY{filter === "billable" ? " — BILLABLE ONLY" : filter === "non-billable" ? " — NON-BILLABLE ONLY" : ""}
                   </th>
                 </tr>
                 <tr>
@@ -183,16 +206,16 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                 </tr>
               </thead>
               <tbody>
-                {s.items.length === 0 && (
+                {visibleItems.length === 0 && (
                   <tr>
                     <td colSpan={6 + s.columns.length} className={`${cell} text-center italic font-normal`}>
-                      Nothing delivered on this GRN&apos;s days any more.
+                      {filter === "all" ? "Nothing delivered on this GRN's days any more." : `No ${filter} items on this GRN.`}
                     </td>
                   </tr>
                 )}
-                {s.items.map((item, i) => (
+                {visibleItems.map((item, i) => (
                   <Fragment key={`${item.billingType}-${item.materialId}`}>
-                    {(i === 0 || s.items[i - 1].billingType !== item.billingType) && (
+                    {filter === "all" && (i === 0 || visibleItems[i - 1].billingType !== item.billingType) && (
                       <tr>
                         <td colSpan={6 + s.columns.length} className={`${blue} text-left font-semibold uppercase tracking-wide`}>
                           {item.billingType === "billable"
@@ -214,7 +237,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                       <td className={`${yellow} text-center`}>{item.cumulative}</td>
                       <td className={`${cell} text-[11px]`}>{item.remark}</td>
                     </tr>
-                    {(i === s.items.length - 1 || s.items[i + 1].billingType !== item.billingType) && (
+                    {filter === "all" && (i === visibleItems.length - 1 || visibleItems[i + 1].billingType !== item.billingType) && (
                       <tr>
                         <td className={head} />
                         <td className={head}>
@@ -223,16 +246,16 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                         <td className={head} />
                         {s.columns.map((c) => (
                           <td key={c.day} className={`${head} text-center`}>
-                            {s.items
+                            {visibleItems
                               .filter((it) => it.billingType === item.billingType)
                               .reduce((sum, it) => sum + (it.byDay[c.day] ?? 0), 0)}
                           </td>
                         ))}
                         <td className={`${yellow} text-center`}>
-                          {s.items.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.total, 0)}
+                          {visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.total, 0)}
                         </td>
                         <td className={`${yellow} text-center`}>
-                          {s.items.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.cumulative, 0)}
+                          {visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.cumulative, 0)}
                         </td>
                         <td className={head} />
                       </tr>
@@ -245,13 +268,17 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <td className={head} />
                   {s.columns.map((c) => (
                     <td key={c.day} className={`${head} text-center`}>
-                      {c.total}
+                      {dayTotal(c.day)}
                     </td>
                   ))}
-                  <td className={`${yellow} text-center font-bold`}>{s.total}</td>
-                  <td className={`${yellow} text-center font-bold`}>{s.cumulativeTotal}</td>
+                  <td className={`${yellow} text-center font-bold`}>{filter === "all" ? s.total : visibleTotal}</td>
+                  <td className={`${yellow} text-center font-bold`}>{filter === "all" ? s.cumulativeTotal : visibleCumulative}</td>
                   <td className={head}>
-                    Billable {fmtNum(s.billableTotal)} · Non-billable {fmtNum(s.nonBillableTotal)}
+                    {filter === "all"
+                      ? `Billable ${fmtNum(s.billableTotal)} · Non-billable ${fmtNum(s.nonBillableTotal)}`
+                      : filter === "billable"
+                        ? `Billable ${fmtNum(visibleTotal)}`
+                        : `Non-billable ${fmtNum(visibleTotal)}`}
                   </td>
                 </tr>
               </tbody>

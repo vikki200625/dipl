@@ -67,7 +67,7 @@ export default function GrnPage() {
       <PageHeader
         kicker="Projects · goods received"
         title="Goods received notes"
-        description="A GRN summarises, challan by challan, the material a project's site has received. Each new GRN picks up the deliveries since the last one."
+        description="A GRN summarises, challan by challan, the material a project's site has received — minus anything transferred out to another project or back to inventory. Each new GRN picks up the deliveries and transfers since the last one."
       />
 
       {error && <p className="text-[13px] text-neg">{error}</p>}
@@ -78,8 +78,8 @@ export default function GrnPage() {
           description={
             data
               ? data.pending.length
-                ? `${data.pending.length} project${data.pending.length === 1 ? "" : "s"} with deliveries not on a GRN yet`
-                : "Every delivery is already on a GRN."
+                ? `${data.pending.length} project${data.pending.length === 1 ? "" : "s"} with deliveries or transfers not on a GRN yet`
+                : "Every delivery and transfer-out is already on a GRN."
               : "Loading…"
           }
         />
@@ -90,7 +90,7 @@ export default function GrnPage() {
                 <thead>
                   <tr>
                     <th className="th">Project</th>
-                    <th className="th">Delivered</th>
+                    <th className="th">Period</th>
                     <th className="th text-right">Challan days</th>
                     <th className="th text-right">Items</th>
                     <th className="th text-right">Qty</th>

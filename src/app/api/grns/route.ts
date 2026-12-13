@@ -6,7 +6,7 @@ import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { Project } from "@/server/models/project";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
-import { deliveredDays } from "@/server/services/project-grn-excel";
+import { grnActivityDays } from "@/server/services/project-grn-excel";
 import { nextGrnNo } from "@/server/services/order-no";
 
 interface DayGroup {
@@ -15,11 +15,19 @@ interface DayGroup {
   quantity: number;
 }
 
-const DELIVERED = { type: "dispatch", deliveryStatus: "delivered", project: { $ne: null }, quantity: { $gt: 0 } };
+// GRN activity: deliveries in, transfers out ("returned" logs count negative).
+const ACTIVITY = {
+  project: { $ne: null },
+  quantity: { $gt: 0 },
+  $or: [
+    { type: "dispatch", deliveryStatus: "delivered" },
+    { type: "returned" },
+  ],
+};
 
 /**
  * GRNs already generated, plus the projects that are ready for one
- * (material delivered at site on days no GRN covers yet).
+ * (material delivered — or transferred out — on days no GRN covers yet).
  */
 export async function GET() {
   await connectDB();
@@ -29,12 +37,12 @@ export async function GET() {
 
   const [groups, grns] = await Promise.all([
     ProjectSiteLog.aggregate<DayGroup>([
-      { $match: DELIVERED },
+      { $match: ACTIVITY },
       {
         $group: {
           _id: { project: "$project", day: { $dateToString: { format: "%Y-%m-%d", date: "$date" } } },
           lines: { $sum: 1 },
-          quantity: { $sum: "$quantity" },
+          quantity: { $sum: { $cond: [{ $eq: ["$type", "returned"] }, { $multiply: ["$quantity", -1] }, "$quantity"] } },
         },
       },
     ]),
@@ -98,13 +106,13 @@ export async function POST(req: NextRequest) {
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const [days, earlier] = await Promise.all([
-      deliveredDays(body.project),
+      grnActivityDays(body.project),
       Grn.find({ project: body.project }).select("days sequence").lean<{ days: string[]; sequence: number }[]>(),
     ]);
     const covered = new Set(earlier.flatMap((g) => g.days));
     const fresh = days.filter((d) => !covered.has(d));
     if (fresh.length === 0)
-      return errorResponse("Everything delivered to this project is already on a GRN", "NOTHING_RECEIVED", 400);
+      return errorResponse("Everything received by (or transferred out of) this project is already on a GRN", "NOTHING_RECEIVED", 400);
 
     const sequence = Math.max(0, ...earlier.map((g) => g.sequence)) + 1;
     const grnNo = await nextGrnNo();

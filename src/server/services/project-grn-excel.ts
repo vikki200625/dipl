@@ -16,7 +16,10 @@ import "@/server/models/customer";
  * one column per dispatch day (labelled with that day's challan number when one
  * has been generated), one row per material, totals across and down.
  *
- * Only "delivered" dispatches count — that is what the site has actually received.
+ * Only "delivered" dispatches count toward what the site has received, and
+ * "returned" logs (stock transferred out of this project to another project or
+ * back to inventory) count against it — so an item that was received and later
+ * moved out shows its quantity decreased, as a minus in the day it left.
  * It is read live every time, so it always matches the current data.
  */
 
@@ -60,18 +63,35 @@ interface ReceivedLine {
   date: Date;
   note?: string;
   billingType?: "billable" | "non-billable";
+  complimentary?: boolean;
   referenceNo?: string;
   /** The PO delivery (receipt) that produced this dispatch — ties the right invoice challan to the right day. */
   deliveryReceipt?: string | mongoose.Types.ObjectId | null;
+  /** Stock transfer number when this movement came from a stock transfer. */
+  stockTransferNo?: string;
 }
 
 export const dayOf = (d: Date) => new Date(d).toISOString().slice(0, 10);
 const showDate = (day: string) => day.split("-").reverse().join("-");
 
-/** Every day this project has had material delivered at site. */
-export async function deliveredDays(projectId: string | mongoose.Types.ObjectId) {
+/**
+ * Every day this project has GRN activity: material delivered at site, or
+ * material transferred out ("returned" logs). Return-only days count too, so a
+ * transfer out can be picked up by the next GRN — showing the item as a minus —
+ * even when nothing new arrived that day.
+ */
+export async function grnActivityDays(projectId: string | mongoose.Types.ObjectId) {
   const groups = await ProjectSiteLog.aggregate<{ _id: string }>([
-    { $match: { type: "dispatch", deliveryStatus: "delivered", project: new mongoose.Types.ObjectId(String(projectId)), quantity: { $gt: 0 } } },
+    {
+      $match: {
+        project: new mongoose.Types.ObjectId(String(projectId)),
+        quantity: { $gt: 0 },
+        $or: [
+          { type: "dispatch", deliveryStatus: "delivered" },
+          { type: "returned" },
+        ],
+      },
+    },
     { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$date" } } } },
   ]);
   return groups.map((g) => g._id).sort();
@@ -89,15 +109,25 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
     .lean<GrnSummary["project"]>();
   if (!project) return null;
 
-  const [lines, challans] = await Promise.all([
+  const [lines, returnLines, challans, transferChallans] = await Promise.all([
     ProjectSiteLog.find({ project: projectId, type: "dispatch", deliveryStatus: "delivered" })
       .populate("material", "name size make unit category")
-      .select("material productId quantity date note billingType referenceNo complimentary deliveryReceipt")
-      .sort({ date: 1 })
+      .select("material productId quantity date note billingType referenceNo complimentary deliveryReceipt stockTransferNo")
+      .sort({ date: 1, _id: 1 })
       .lean<ReceivedLine[]>(),
-    Challan.find({ project: projectId }).select("challanNo dispatchDate").lean<{ challanNo: string; dispatchDate: string }[]>(),
+    // Stock moved OUT of this project (transferred to another project or back
+    // to inventory) — written as "returned" logs by the transfer flow.
+    ProjectSiteLog.find({ project: projectId, type: "returned" })
+      .populate("material", "name size make unit category")
+      .select("material productId quantity date note billingType referenceNo complimentary stockTransferNo")
+      .sort({ date: 1, _id: 1 })
+      .lean<ReceivedLine[]>(),
+    Challan.find({ project: projectId }).select("challanNo dispatchDate stockTransferNo").lean<{ challanNo: string; dispatchDate: string; stockTransferNo?: string }[]>(),
+    Challan.find({ project: projectId, stockTransferNo: { $exists: true } }).select("challanNo stockTransferNo").lean<{ challanNo: string; stockTransferNo: string }[]>(),
   ]);
   const challanByDay = new Map(challans.map((c) => [c.dispatchDate, c.challanNo]));
+  // Transfer challans: stockTransferNo → challanNo (one-to-one)
+  const transferChallanByTransferNo = new Map(transferChallans.map((c) => [c.stockTransferNo!, c.challanNo]));
 
   // The supplier's own challan number is captured on the invoice against the PO.
   // With per-lot receipts, each delivery's challan belongs to that delivery day
@@ -155,6 +185,15 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
   for (const l of lines) {
     const day = dayOf(l.date);
     const dayList = supplierChallansByDay.get(day) ?? [];
+
+    // Transfer challan: exact one-to-one via stockTransferNo
+    if (l.stockTransferNo) {
+      const c = transferChallanByTransferNo.get(l.stockTransferNo);
+      if (c && !dayList.includes(c)) dayList.push(c);
+      supplierChallansByDay.set(day, dayList);
+      continue;
+    }
+
     if (l.deliveryReceipt) {
       // This lot knows exactly which delivery/invoice it came on.
       const c = receiptChallanById.get(String(l.deliveryReceipt));
@@ -172,34 +211,35 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
 
   const inThis = opts.days ? new Set(opts.days) : null;
   const inCumulative = opts.cumulativeDays ? new Set(opts.cumulativeDays) : inThis;
+  // A transfer out rarely lands on a delivered day, so returns are in scope for
+  // a GRN when they fall on one of its days OR between its first and last day —
+  // the minus then nets into the GRN covering that period instead of vanishing
+  // into the gap between two GRNs.
+  const rangeOf = (set: Set<string> | null) => {
+    if (!set?.size) return null;
+    const days = [...set].sort();
+    return { min: days[0], max: days[days.length - 1] };
+  };
+  const inScope = (day: string, set: Set<string> | null, range: { min: string; max: string } | null) =>
+    !set || set.has(day) || (range !== null && day >= range.min && day <= range.max);
+  const thisRange = rangeOf(inThis);
+  const cumulativeRange = rangeOf(inCumulative);
 
   const columns = new Map<string, GrnColumn>();
   const items = new Map<string, GrnItem & { remarks: Set<string> }>();
   const cumulative = new Map<string, number>();
-  for (const l of lines) {
-    if (!l.material || !(l.quantity > 0)) continue;
-    const day = dayOf(l.date);
-    const materialId = String(l.material._id);
-    const billingType: "billable" | "non-billable" =
-      l.billingType === "non-billable" || l.billingType === undefined && (l as { complimentary?: boolean }).complimentary
-        ? "non-billable"
-        : "billable";
+  const billingOf = (l: ReceivedLine): "billable" | "non-billable" =>
+    l.billingType === "non-billable" || (l.billingType === undefined && l.complimentary) ? "non-billable" : "billable";
+  const ensureItem = (
+    l: ReceivedLine,
+    m: NonNullable<ReceivedLine["material"]>,
+    billingType: "billable" | "non-billable",
+  ): GrnItem & { remarks: Set<string> } => {
+    const materialId = String(m._id);
     const key = `${materialId}|${billingType}`;
-    if (!inCumulative || inCumulative.has(day)) cumulative.set(materialId, (cumulative.get(materialId) ?? 0) + l.quantity);
-    if (inThis && !inThis.has(day)) continue;
-
-    const generatedChallan = challanByDay.get(day) ?? null;
-    const supplierChallan = (supplierChallansByDay.get(day) ?? []).join(" / ") || null;
-    const col = columns.get(day) ?? {
-      day,
-      challanNo: [generatedChallan, supplierChallan].filter(Boolean).join(" / ") || null,
-      total: 0,
-    };
-    col.total += l.quantity;
-    columns.set(day, col);
-
-    const m = l.material;
-    const item = items.get(key) ?? {
+    const existing = items.get(key);
+    if (existing) return existing;
+    const item: GrnItem & { remarks: Set<string> } = {
       materialId,
       productId: l.productId,
       description: `${l.productId} · ${[...new Set([m.size, m.make, m.name].map((s) => s?.trim()).filter(Boolean))].join(" ").toUpperCase()}`,
@@ -213,11 +253,72 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
       remark: "",
       remarks: new Set<string>(),
     };
+    items.set(key, item);
+    return item;
+  };
+
+  for (const l of lines) {
+    if (!l.material || !(l.quantity > 0)) continue;
+    const material = l.material;
+    const day = dayOf(l.date);
+    const materialId = String(l.material._id);
+    const billingType = billingOf(l);
+    if (!inCumulative || inCumulative.has(day)) cumulative.set(materialId, (cumulative.get(materialId) ?? 0) + l.quantity);
+    if (inThis && !inThis.has(day)) continue;
+
+    const generatedChallan = challanByDay.get(day) ?? null;
+    const supplierChallan = (supplierChallansByDay.get(day) ?? []).join(" / ") || null;
+    // Deduplicate: if both are the same (e.g., transfer challan picked up twice), keep one
+    const uniqueChallans = [generatedChallan, supplierChallan].filter(Boolean);
+    const deduped = [...new Set(uniqueChallans)];
+    const col = columns.get(day) ?? {
+      day,
+      challanNo: deduped.join(" / ") || null,
+      total: 0,
+    };
+    col.total += l.quantity;
+    columns.set(day, col);
+
+    const item = ensureItem(l, material, billingType);
     item.byDay[day] = (item.byDay[day] ?? 0) + l.quantity;
     item.total += l.quantity;
     if (l.referenceNo) item.remarks.add(l.referenceNo);
     if (l.note) item.remarks.add(l.note);
-    items.set(key, item);
+  }
+
+  // Transfers out of this project: subtract, day by day, so the item's received
+  // quantity decreases and the minus is visible on the day it left.
+  const returnOnlyDays = new Set<string>();
+  for (const l of returnLines) {
+    if (!l.material || !(l.quantity > 0)) continue;
+    const material = l.material;
+    const day = dayOf(l.date);
+    const materialId = String(l.material._id);
+    if (inScope(day, inCumulative, cumulativeRange)) cumulative.set(materialId, (cumulative.get(materialId) ?? 0) - l.quantity);
+    if (!inScope(day, inThis, thisRange)) continue;
+
+    // A transfer-out log is written as billable whatever the goods originally
+    // were — net it against the row the material was actually received under
+    // at this project (its billable row if it has one, else its non-billable).
+    const billingType: "billable" | "non-billable" =
+      items.has(`${materialId}|billable`) || !items.has(`${materialId}|non-billable`) ? "billable" : "non-billable";
+
+    let col = columns.get(day);
+    if (!col) {
+      col = { day, challanNo: l.stockTransferNo ?? l.referenceNo ?? null, total: 0 };
+      columns.set(day, col);
+      returnOnlyDays.add(day);
+    } else if (returnOnlyDays.has(day)) {
+      const label = l.stockTransferNo ?? l.referenceNo;
+      if (label && !(col.challanNo ?? "").includes(label)) col.challanNo = col.challanNo ? `${col.challanNo} / ${label}` : label;
+    }
+    col.total -= l.quantity;
+
+    const item = ensureItem(l, material, billingType);
+    item.byDay[day] = (item.byDay[day] ?? 0) - l.quantity;
+    item.total -= l.quantity;
+    if (l.referenceNo) item.remarks.add(l.referenceNo);
+    if (l.note) item.remarks.add(l.note);
   }
 
   const rows: GrnItem[] = [...items.values()]
@@ -449,14 +550,22 @@ function buildGrnSheet(
  * "Non-Billable" (each restricted to its own kind), so the client can hand
  * out just the page they need.
  */
-export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; sequence: number }) {
+export async function buildGrnExcel(
+  summary: GrnSummary,
+  grn?: { grnNo: string; sequence: number },
+  filter?: BillingFilter,
+) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "DIPL Hypercustomi software";
   workbook.created = new Date();
 
-  buildGrnSheet(workbook, "GRN", summary, grn, "all");
-  buildGrnSheet(workbook, "Billable", summary, grn, "billable");
-  buildGrnSheet(workbook, "Non-Billable", summary, grn, "non-billable");
+  if (filter && filter !== "all") {
+    buildGrnSheet(workbook, filter === "billable" ? "Billable" : "Non-Billable", summary, grn, filter);
+  } else {
+    buildGrnSheet(workbook, "GRN", summary, grn, "all");
+    buildGrnSheet(workbook, "Billable", summary, grn, "billable");
+    buildGrnSheet(workbook, "Non-Billable", summary, grn, "non-billable");
+  }
 
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
   const fileName = `${grn ? grn.grnNo : summary.project.projectId + "-GRN"}.xlsx`.replace(/[^\w.-]+/g, "-");

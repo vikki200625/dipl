@@ -420,12 +420,11 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                                 {r.material?.name ?? r.productId}
                                 {r.free && <span className="ml-1.5 chip bg-pos/10 text-pos">Free issue</span>}
                               </div>
-                              <div className="font-mono text-[11.5px] text-ink-400">
-                                {r.productId}
-                                {r.material?.size && ` · ${r.material.size}`}
-                                {r.material?.make && ` · ${r.material.make}`}
-                                {r.referenceNo && ` · ${r.referenceNo}`}
-                              </div>
+                              {(r.material?.size || r.material?.make || r.referenceNo) && (
+                                <div className="font-mono text-[11.5px] text-ink-400">
+                                  {[r.material?.size, r.material?.make, r.referenceNo].filter(Boolean).join(" · ")}
+                                </div>
+                              )}
                             </td>
                             <td className="tdn">{qtyDual(r.quantity, r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize)}</td>
                             <td className="tdn">{r.free ? "—" : inr(r.taxable)}</td>
@@ -559,8 +558,8 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                 <th className={cell}>S.No.</th>
                 <th className={cell}>Product Description</th>
                 <th className={cell}>HSN Code</th>
-                <th className={cell}>Qty</th>
                 <th className={cell}>UOM</th>
+                <th className={cell}>Qty</th>
               </tr>
             </thead>
             <tbody>
@@ -569,8 +568,9 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                 return (
                   <tr key={i} className="h-7 align-top text-center">
                     <td className={cell}>{r ? `${i + 1}.` : ""}</td>
-                    <td className={`${cell} text-left`}>{r ? `${r.material?.name ?? r.productId}${r.material?.size ? ` ${r.material.size}` : ""} (${r.productId})` : ""}</td>
+                    <td className={`${cell} text-left`}>{r ? `${r.material?.name ?? r.productId}${r.material?.size ? ` ${r.material.size}` : ""}` : ""}</td>
                     <td className={cell} />
+                    <td className={cell}>{r?.material?.unit}</td>
                     <td className={cell}>
                       {r?.quantity}
                       {r &&
@@ -579,14 +579,13 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                           return counted && ` (${(r.quantity / counted.size).toFixed(2)} ${counted.unit})`;
                         })()}
                     </td>
-                    <td className={cell}>{r?.material?.unit}</td>
                   </tr>
                 );
               })}
               <tr className="font-bold text-center">
                 <td className={cell} colSpan={3}>TOTAL</td>
-                <td className={cell}>{totalQty}</td>
                 <td className={cell} />
+                <td className={cell}>{totalQty}</td>
               </tr>
             </tbody>
           </table>
