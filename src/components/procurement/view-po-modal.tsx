@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, qtyDual, shortDate } from "@/lib/format";
+import { inr, inrRate, qtyDual, shortDate } from "@/lib/format";
 import {
   PurchaseOrderPaper,
   PurchaseOrderPrintStyle,
@@ -98,10 +98,13 @@ export function ViewPoModal({ orderId, onClose }: { orderId: string | null; onCl
                     <tr key={l.material}>
                       <td className="td">
                         <div className="font-medium text-ink-900">{l.name}</div>
-                        <div className="font-mono text-[11.5px] text-ink-400">{l.productId}</div>
+                        <div className="font-mono text-[11.5px] text-ink-400">
+                          {l.productId}
+                          {l.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
+                        </div>
                       </td>
                       <td className="tdn">{qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
-                      <td className="tdn">{inr(l.rate)}</td>
+                      <td className="tdn">{inrRate(l.rate)}</td>
                       <td className="tdn font-medium">{inr(l.amount)}</td>
                     </tr>
                   ))}
@@ -119,7 +122,7 @@ export function ViewPoModal({ orderId, onClose }: { orderId: string | null; onCl
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper-200 pt-4">
-              <Button variant="secondary" onClick={() => downloadPurchaseOrderPdf(o.orderNo)}>
+              <Button variant="secondary" onClick={() => downloadPurchaseOrderPdf(o)}>
                 <Download className="h-3.5 w-3.5" /> Download
               </Button>
               <Link href={`/procurement/${o._id}`} className="btn-primary">

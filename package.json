@@ -12,7 +12,9 @@
     "import:materials": "tsx --env-file=.env.local src/scripts/import-materials.ts",
     "migrate:qty-to-dispatch": "tsx --env-file=.env.local src/scripts/add-quantity-to-dispatch.ts",
     "migrate:invoice-item-model": "tsx --env-file=.env.local src/scripts/backfill-invoice-item-model.ts",
-    "seed:min-stock": "tsx --env-file=.env.local src/scripts/seed-min-stock.ts"
+    "seed:min-stock": "tsx --env-file=.env.local src/scripts/seed-min-stock.ts",
+    "merge:catalogue": "tsx src/scripts/merge-production-catalogue.ts",
+    "merge:operations": "tsx src/scripts/merge-local-operations.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

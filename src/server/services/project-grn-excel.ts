@@ -262,19 +262,25 @@ const THIN: Partial<ExcelJS.Borders> = {
 };
 const FONT = { name: "Bookman Old Style", bold: true, size: 11 };
 
+type BillingFilter = "all" | "billable" | "non-billable";
+
 /**
- * The quantity-only GRN workbook: every material received at site, split into a
- * billable and a non-billable section. No rate or amount columns anywhere — a
- * GRN confirms what physically arrived, not what it cost.
- * Pass `grn` for a saved GRN — its number goes in the title and a "total from
- * 1st GRN" column is added; leave it out for the project-wide summary.
+ * Lays out one GRN sheet. `filter` picks which materials appear on it:
+ * "all" keeps the original billable/non-billable sectioned layout (with both
+ * subtotals); "billable"/"non-billable" restrict the sheet to just that kind,
+ * with no section header and a single grand total.
  */
-export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; sequence: number }) {
-  const { project, columns: cols, items } = summary;
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = "DIPL Hypercustomi software";
-  workbook.created = new Date();
-  const sheet = workbook.addWorksheet("GRN", {
+function buildGrnSheet(
+  workbook: ExcelJS.Workbook,
+  sheetName: string,
+  summary: GrnSummary,
+  grn: { grnNo: string; sequence: number } | undefined,
+  filter: BillingFilter
+) {
+  const { project, columns: cols } = summary;
+  const items = filter === "all" ? summary.items : summary.items.filter((it) => it.billingType === filter);
+
+  const sheet = workbook.addWorksheet(sheetName, {
     pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 },
     views: [{ state: "frozen", xSplit: 2, ySplit: 5 }],
   });
@@ -302,10 +308,14 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
 
   const SECTION_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9E1F2" } };
 
+  const titleSuffix =
+    filter === "billable" ? " — BILLABLE ONLY" : filter === "non-billable" ? " — NON-BILLABLE ONLY" : "";
+
   // Row 1: title
   sheet.mergeCells(1, 1, 1, remarkCol);
   const title = sheet.getCell(1, 1);
-  title.value = grn ? `${grn.grnNo} — ${ordinal(grn.sequence).toUpperCase()} GRN — QUANTITY RECEIVED` : "GRN — QUANTITY RECEIVED";
+  title.value =
+    (grn ? `${grn.grnNo} — ${ordinal(grn.sequence).toUpperCase()} GRN — QUANTITY RECEIVED` : "GRN — QUANTITY RECEIVED") + titleSuffix;
   styleCell(title);
   title.font = { ...FONT, size: 14 };
   sheet.getRow(1).height = 24;
@@ -354,11 +364,12 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
     for (let c = 1; c <= remarkCol; c++) styleCell(sheet.getCell(r, c), undefined, c === 2 ? "left" : "center");
   sheet.getRow(5).height = 22;
 
-  // Material rows, grouped into a billable and a non-billable section
+  // Material rows. The combined sheet groups into a billable and a non-billable
+  // section; a single-kind sheet has only one kind of row, so no section header.
   let seq = 0;
   let currentType: string | null = null;
   for (const item of items) {
-    if (item.billingType !== currentType) {
+    if (filter === "all" && item.billingType !== currentType) {
       currentType = item.billingType;
       const header = sheet.addRow([]);
       sheet.mergeCells(header.number, 1, header.number, remarkCol);
@@ -384,13 +395,20 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
     r.height = 30;
   }
 
+  const byDayTotal = (col: GrnColumn) => items.reduce((s, it) => s + (it.byDay[col.day] ?? 0), 0);
+  const grandTotal = items.reduce((s, it) => s + it.total, 0);
+  const grandCumulative = items.reduce((s, it) => s + it.cumulative, 0);
+
   if (items.length === 0) {
     const r = sheet.addRow([]);
     sheet.mergeCells(r.number, 1, r.number, remarkCol);
-    r.getCell(1).value = "No material has been received at site for this project yet.";
+    r.getCell(1).value =
+      filter === "all"
+        ? "No material has been received at site for this project yet."
+        : `No ${filter} material has been received at site for this project yet.`;
     styleCell(r.getCell(1));
     r.getCell(1).font = { ...FONT, bold: false, italic: true };
-  } else {
+  } else if (filter === "all") {
     const addSubtotal = (label: string, type: "billable" | "non-billable") => {
       const rows = items.filter((it) => it.billingType === type);
       if (rows.length === 0) return;
@@ -405,16 +423,42 @@ export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; 
   }
 
   // Grand total — quantities only
-  const totals = sheet.addRow(["", "TOTAL MATERIAL RECEIVED", ""]);
-  cols.forEach((col, i) => (totals.getCell(firstQty + i).value = col.total));
-  totals.getCell(totalCol).value = summary.total;
-  if (grn) totals.getCell(cumulativeCol).value = summary.cumulativeTotal;
-  totals.getCell(remarkCol).value = `Billable ${summary.billableTotal} · Non-billable ${summary.nonBillableTotal}`;
+  const totals = sheet.addRow([
+    "",
+    filter === "all" ? "TOTAL MATERIAL RECEIVED" : `TOTAL ${filter.toUpperCase()} MATERIAL RECEIVED`,
+    "",
+  ]);
+  cols.forEach((col, i) => (totals.getCell(firstQty + i).value = filter === "all" ? col.total : byDayTotal(col)));
+  totals.getCell(totalCol).value = filter === "all" ? summary.total : grandTotal;
+  if (grn) totals.getCell(cumulativeCol).value = filter === "all" ? summary.cumulativeTotal : grandCumulative;
+  totals.getCell(remarkCol).value =
+    filter === "all" ? `Billable ${summary.billableTotal} · Non-billable ${summary.nonBillableTotal}` : "";
   for (let c = 1; c <= remarkCol; c++) {
     styleCell(totals.getCell(c), isTotalCol(c) ? TOTAL_FILL : HEADER_FILL, c === 2 ? "left" : "center");
   }
+}
+
+/**
+ * The quantity-only GRN workbook: every material received at site, split into a
+ * billable and a non-billable section. No rate or amount columns anywhere — a
+ * GRN confirms what physically arrived, not what it cost.
+ * Pass `grn` for a saved GRN — its number goes in the title and a "total from
+ * 1st GRN" column is added; leave it out for the project-wide summary.
+ *
+ * Three sheets: "GRN" (billable + non-billable together), "Billable" and
+ * "Non-Billable" (each restricted to its own kind), so the client can hand
+ * out just the page they need.
+ */
+export async function buildGrnExcel(summary: GrnSummary, grn?: { grnNo: string; sequence: number }) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "DIPL Hypercustomi software";
+  workbook.created = new Date();
+
+  buildGrnSheet(workbook, "GRN", summary, grn, "all");
+  buildGrnSheet(workbook, "Billable", summary, grn, "billable");
+  buildGrnSheet(workbook, "Non-Billable", summary, grn, "non-billable");
 
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
-  const fileName = `${grn ? grn.grnNo : project.projectId + "-GRN"}.xlsx`.replace(/[^\w.-]+/g, "-");
+  const fileName = `${grn ? grn.grnNo : summary.project.projectId + "-GRN"}.xlsx`.replace(/[^\w.-]+/g, "-");
   return { buffer, fileName };
 }

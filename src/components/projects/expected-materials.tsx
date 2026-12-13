@@ -6,7 +6,7 @@ import { PackageSearch, Search, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/hooks/use-api";
-import { inr } from "@/lib/format";
+import { inr, inrRate } from "@/lib/format";
 
 export interface PickerSku {
   _id: string;
@@ -154,7 +154,7 @@ function ProductPicker({
                     <div className="font-mono text-[11px] text-ink-400">{p.sku}</div>
                   </td>
                   <td className="td text-[12px] text-ink-500">{p.category || "—"}</td>
-                  <td className="tdn">{p.purchasePrice ? inr(p.purchasePrice) : "—"}</td>
+                  <td className="tdn">{p.purchasePrice ? inrRate(p.purchasePrice) : "—"}</td>
                   <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
                     <input
                       type="number"
@@ -255,7 +255,7 @@ export function ExpectedMaterials({
                       <span className="text-[11px] text-ink-400 w-8">{i.product.unit}</span>
                     </div>
                   </td>
-                  <td className="tdn">{i.product.purchasePrice ? inr(i.product.purchasePrice) : "—"}</td>
+                  <td className="tdn">{i.product.purchasePrice ? inrRate(i.product.purchasePrice) : "—"}</td>
                   <td className={clsx("tdn font-medium", overBudget && "text-neg")}>
                     {inr((Number(i.planned) || 0) * (i.product.purchasePrice ?? 0))}
                   </td>

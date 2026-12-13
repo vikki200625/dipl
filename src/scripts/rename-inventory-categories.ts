@@ -3,6 +3,11 @@
  * Updates both `materials.sheet` (inventory tabs) and `materials.category`
  * (catalogue filter), plus the sheet snapshot stored on inventory logs.
  *
+ * SUPERSEDED: this sheet-by-sheet map cannot tell pipes from fittings inside the
+ * old "Pipe Fittings" sheet, and it does not split Control Panel out of Pump.
+ * Use `merge-production-catalogue.ts` instead — it carries the final names and
+ * the per-item rules, and is safe to re-run.
+ *
  * Usage: npx tsx src/scripts/rename-inventory-categories.ts
  */
 import { MongoClient } from "mongodb";
@@ -17,7 +22,7 @@ if (uri.includes("mongodb+srv://") || !/127\.0\.0\.1|localhost/.test(uri)) {
 
 /** Old inventory tab name → final category name used for both sheet and category. */
 const RENAME: Record<string, string> = {
-  "M.S Reducer & Elbow & Flange": "MS/GI Pipe Fitting",
+  "M.S Reducer & Elbow & Flange": "MS/GI Pipe Fitting/elbow/flange",
   "HARDWARE FITTING": "Hardware Fitting",
   "Fire Alarm Panel": "Fire Alarm Panel",
   "4 way": "Hydrant Valve and Sprinkler",
@@ -29,6 +34,8 @@ const RENAME: Record<string, string> = {
   "PVC Material": "CPVC Material",
   PAINT: "Paint",
   CABLE: "Cable",
+  // NOTE: this sheet also holds 8 forge elbows which belong to the fitting
+  // category, not the pipe category — see the SUPERSEDED note above.
   "Pipe Fittings": "GI/MS Pipe",
 };
 

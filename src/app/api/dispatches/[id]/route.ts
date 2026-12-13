@@ -33,6 +33,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const body = await req.json().catch(() => ({}));
   const rate = Number(body.rate);
   if (!Number.isFinite(rate) || rate < 0) return errorResponse("Enter a valid rate", "VALIDATION_ERROR", 400);
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (existing.deliveryStatus === "delivered" && Math.abs(rate - existing.rate) > 1e-6 && !reason)
+    return errorResponse("Add a reason for the rate change", "VALIDATION_ERROR", 400);
 
   const value = existing.quantity * rate;
   const entry = await ProjectSiteLog.findOneAndUpdate(
@@ -57,7 +60,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     module: "project_site_logs",
     recordId: id,
     previousValue: { rate: existing.rate, value: existing.value, deliveryStatus: existing.deliveryStatus },
-    newValue: { rate, value },
+    newValue: { rate, value, ...(reason ? { reason } : {}) },
   });
 
   return successResponse(entry);

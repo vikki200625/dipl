@@ -14,6 +14,7 @@ export interface IInventoryLog extends Document {
   totalValue: number;                 // quantity × purchasePrice
   addedAt: Date;                      // date the entry was recorded
   note?: string;
+  billingType?: "billable" | "non-billable"; // inherited from material
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,6 +30,7 @@ const InventoryLogSchema = new Schema<IInventoryLog>(
     totalValue: { type: Number, default: 0, min: 0 },
     addedAt: { type: Date, default: Date.now },
     note: { type: String, trim: true },
+    billingType: { type: String, enum: ["billable", "non-billable"], default: "billable" },
   },
   { timestamps: true }
 );

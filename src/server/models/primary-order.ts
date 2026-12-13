@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Document } from "mongoose";
+import { BILLING_TYPES, type BillingType } from "./material";
 
 /**
  * Primary order — the first-draft purchase order flow:
@@ -15,11 +16,14 @@ export interface IPrimaryOrderLine {
   productId: string;                  // copied for quick display
   name: string;
   make?: string;                      // brand, printed after the name on the PO ("Name / Make")
+  size?: string;                      // printed in its own column on the PO
   unit: string;
   quantity: number;                   // ordered quantity
   receivedQty: number;                // how much has actually arrived across all receipts
   rate: number;
   amount: number;                     // quantity × rate
+  /** Per-line billing nature. Defaults from the material, overridable on this PO. */
+  billingType: BillingType;
 }
 
 export interface IPrimaryOrder extends Document {
@@ -40,7 +44,7 @@ export interface IPrimaryOrder extends Document {
   project?: mongoose.Types.ObjectId;  // required when destination === "project"
   notes?: string;
   status: "draft" | "placed" | "partial" | "delivered";
-  /** Whole-PO billing nature. Non-billable = DIPL pays the vendor, customer is not charged. */
+  /** Whole-PO billing nature, derived from the lines: non-billable only when every line is. */
   billingType: "billable" | "non-billable";
   isDeleted?: boolean;
   deletedAt?: Date;
@@ -68,11 +72,13 @@ const PrimaryOrderLineSchema = new Schema<IPrimaryOrderLine>(
     productId: { type: String, required: true, trim: true },
     name: { type: String, required: true, trim: true },
     make: { type: String, trim: true },
+    size: { type: String, trim: true },
     unit: { type: String, required: true, trim: true },
     quantity: { type: Number, required: true, min: 0 },
     receivedQty: { type: Number, default: 0, min: 0 },
     rate: { type: Number, required: true, min: 0 },
     amount: { type: Number, required: true, min: 0 },
+    billingType: { type: String, enum: BILLING_TYPES, default: "billable", required: true },
   },
   { _id: false }
 );

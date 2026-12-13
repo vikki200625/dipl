@@ -20,6 +20,10 @@ export interface IChallan extends Document {
   reason: string;
   placeOfSupply?: string;
   timeOfSupply?: string;
+  /** Consignee's GSTIN, state and state code — the client enters these manually, since they aren't captured anywhere else. */
+  consigneeGst?: string;
+  consigneeStateName?: string;
+  consigneeStateCode?: string;
   gstPercent: number;
   /** What the delivery actually cost (freight/transport charges), entered with the vehicle details. */
   deliveryCost?: number;
@@ -42,6 +46,9 @@ const ChallanSchema = new Schema<IChallan>(
     reason: { type: String, trim: true, default: "Transfer" },
     placeOfSupply: { type: String, trim: true },
     timeOfSupply: { type: String, trim: true },
+    consigneeGst: { type: String, trim: true },
+    consigneeStateName: { type: String, trim: true },
+    consigneeStateCode: { type: String, trim: true },
     gstPercent: { type: Number, default: 18, min: 0, max: 28 },
     deliveryCost: { type: Number, min: 0 },
     shareToken: { type: String },

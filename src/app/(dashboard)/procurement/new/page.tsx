@@ -27,7 +27,7 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { VendorModal } from "@/components/procurement/vendor-modal";
 import { Modal } from "@/components/ui/modal";
 import { apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
-import { inr, qtyDual } from "@/lib/format";
+import { inr, inrRate, qtyDual } from "@/lib/format";
 import { setNavigationGuard } from "@/lib/unsaved-guard";
 
 /* ── types ── */
@@ -51,6 +51,7 @@ interface MaterialOption {
   make?: string;
   size?: string;
   unit: string;
+  billingType?: "billable" | "non-billable";
   countedUnit?: string;
   countedUnitSize?: number;
   quantity: number;
@@ -70,6 +71,7 @@ interface OrderLine {
   unit: string;
   quantity: string;
   rate: string;
+  billingType: "billable" | "non-billable";
 }
 
 /* ── unsaved-order draft (survives leaving the page) ── */
@@ -82,7 +84,6 @@ interface PoForm {
   contactPerson: string;
   contactNumber: string;
   projectId: string;
-  billingType: "billable" | "non-billable";
   notes: string;
   freight: string;
   gstPercent: string;
@@ -105,7 +106,6 @@ function normalizeForm(d: Partial<PoForm>): PoForm {
     contactPerson: d.contactPerson || "",
     contactNumber: d.contactNumber || "",
     projectId: d.projectId || "",
-    billingType: d.billingType === "non-billable" ? "non-billable" : "billable",
     notes: d.notes || "",
     freight: d.freight || "",
     gstPercent: d.gstPercent || "18",
@@ -123,7 +123,6 @@ const snapshotOf = (f: PoForm) =>
     f.contactPerson,
     f.contactNumber,
     f.projectId,
-    f.billingType,
     f.notes,
     f.freight,
     f.gstPercent,
@@ -180,6 +179,7 @@ interface RestockLine {
   unit: string;
   quantity: number;
   rate: number;
+  billingType?: "billable" | "non-billable";
 }
 
 function parseRestockParam(raw: string | null): OrderLine[] {
@@ -193,6 +193,7 @@ function parseRestockParam(raw: string | null): OrderLine[] {
       unit: p.unit,
       quantity: String(p.quantity),
       rate: p.rate ? String(p.rate) : "",
+      billingType: p.billingType === "non-billable" ? "non-billable" : "billable",
     }));
   } catch {
     return [];
@@ -238,7 +239,6 @@ function NewPrimaryOrderForm() {
   const [contactNumber, setContactNumber] = useState("");
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState(() => searchParams.get("project") ?? "");
-  const [billingType, setBillingType] = useState<"billable" | "non-billable">("billable");
   const [notes, setNotes] = useState("");
   const [freight, setFreight] = useState("");
   const [gstPercent, setGstPercent] = useState("18");
@@ -256,7 +256,7 @@ function NewPrimaryOrderForm() {
 
   const form: PoForm = {
     vendorId, lines, orderDate, expectedDate, destination, contactPerson, contactNumber, projectId,
-    billingType, notes, freight, gstPercent, paymentTerms,
+    notes, freight, gstPercent, paymentTerms,
   };
   const formSnapshot = snapshotOf(form);
   const [baseline, setBaseline] = useState(formSnapshot);
@@ -273,7 +273,6 @@ function NewPrimaryOrderForm() {
     setContactPerson(f.contactPerson);
     setContactNumber(f.contactNumber);
     setProjectId(f.projectId);
-    setBillingType(f.billingType);
     setNotes(f.notes);
     setFreight(f.freight);
     setGstPercent(f.gstPercent);
@@ -405,13 +404,14 @@ function NewPrimaryOrderForm() {
       const o = j.data;
       const filled: PoForm = {
         vendorId: typeof o.vendor === "string" ? o.vendor : o.vendor?._id ?? "",
-        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; unit: string; quantity: number; rate: number }) => ({
+        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; unit: string; quantity: number; rate: number; billingType?: string }) => ({
           material: typeof l.material === "string" ? l.material : l.material?._id,
           productId: l.productId,
           name: l.name,
           unit: l.unit,
           quantity: String(l.quantity),
           rate: String(l.rate),
+          billingType: l.billingType === "non-billable" ? "non-billable" : "billable",
         })),
         orderDate: String(o.orderDate ?? o.createdAt ?? "").slice(0, 10),
         expectedDate: String(o.expectedDate ?? "").slice(0, 10),
@@ -419,7 +419,6 @@ function NewPrimaryOrderForm() {
         contactPerson: o.contactPerson ?? "",
         contactNumber: o.contactNumber ?? "",
         projectId: typeof o.project === "string" ? o.project : o.project?._id ?? "",
-        billingType: o.billingType === "non-billable" ? "non-billable" : "billable",
         notes: o.notes ?? "",
         freight: o.freight != null ? String(o.freight) : "",
         gstPercent: o.gstPercent != null ? String(o.gstPercent) : "18",
@@ -535,6 +534,8 @@ function NewPrimaryOrderForm() {
           unit: m.unit,
           quantity: "1",
           rate: m.purchasePrice ? String(m.purchasePrice) : "",
+          // Starts from the material's own billing tag; can be changed per line below.
+          billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
         },
       ];
     });
@@ -573,6 +574,17 @@ function NewPrimaryOrderForm() {
     [lines]
   );
 
+  // The PO's own flag is just a summary: a mixed order stays billable.
+  const billingType = lines.length > 0 && lines.every((l) => l.billingType === "non-billable") ? "non-billable" : "billable";
+  const billableTotal = lines
+    .filter((l) => l.billingType !== "non-billable")
+    .reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0);
+  const nonBillableTotal = total - billableTotal;
+
+  function setAllBilling(value: "billable" | "non-billable") {
+    setLines((prev) => prev.map((l) => ({ ...l, billingType: value })));
+  }
+
   const filteredBrowseList = useMemo(() => {
     if (!browseFilter.trim()) return browseList;
     const q = browseFilter.trim().toLowerCase();
@@ -598,14 +610,14 @@ function NewPrimaryOrderForm() {
     setSaving(true);
     const payload = {
       vendor: vendorId,
-      lines: lines.map((l) => ({ material: l.material, quantity: l.quantity, rate: l.rate })),
+      lines: lines.map((l) => ({ material: l.material, quantity: l.quantity, rate: l.rate, billingType: l.billingType })),
       orderDate,
       expectedDate,
       destination,
       contactPerson,
       contactNumber,
       project: destination === "project" ? projectId : undefined,
-      billingType: destination === "project" ? billingType : "billable",
+      billingType,
       notes,
       freight,
       gstPercent,
@@ -882,7 +894,7 @@ function NewPrimaryOrderForm() {
                     </div>
                     <div className="text-right shrink-0 text-[12px]">
                       <div className="tnum text-ink-700">{qtyDual(m.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock</div>
-                      <div className="tnum text-ink-500">{m.purchasePrice ? inr(m.purchasePrice) : "no rate"}</div>
+                      <div className="tnum text-ink-500">{m.purchasePrice ? inrRate(m.purchasePrice) : "no rate"}</div>
                     </div>
                   </button>
                 ))}
@@ -959,10 +971,11 @@ function NewPrimaryOrderForm() {
           </div>
         ) : (
           <div className="border border-paper-200 overflow-x-auto">
-            <table className="w-full min-w-[560px]">
+            <table className="w-full min-w-[700px]">
               <thead>
                 <tr>
                   <th className="th">Material</th>
+                  <th className="th w-36">Billing</th>
                   <th className="th w-28 text-right">Qty</th>
                   <th className="th w-28 text-right">Rate ₹</th>
                   <th className="th w-28 text-right">Amount</th>
@@ -975,6 +988,17 @@ function NewPrimaryOrderForm() {
                   return (
                     <tr key={l.material} className={clsx(justAdded === l.material && "bg-pos/5")}>
                       <td className="px-2 py-1.5 text-[13px] text-ink-900">{l.name}</td>
+                      <td className="px-2 py-1.5">
+                        <select
+                          className="field !py-1.5 !text-[12px]"
+                          value={l.billingType}
+                          onChange={(e) => updateLine(i, { billingType: e.target.value as OrderLine["billingType"] })}
+                          aria-label={`Billing for ${l.name}`}
+                        >
+                          <option value="billable">Billable</option>
+                          <option value="non-billable">Non-billable</option>
+                        </select>
+                      </td>
                       <td className="px-2 py-1.5">
                         <div className="relative">
                           <input
@@ -1017,11 +1041,18 @@ function NewPrimaryOrderForm() {
                 })}
               </tbody>
             </table>
-            <div className="flex items-center justify-between px-3 py-2 border-t border-paper-200 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-paper-200 text-[13px]">
               <button type="button" onClick={() => setLines([])} className="text-[12px] text-ink-400 hover:text-neg">
                 Clear all
               </button>
-              <span className="font-semibold text-ink-900 tnum">Total {inr(total)}</span>
+              <div className="text-right">
+                <span className="font-semibold text-ink-900 tnum">Total {inr(total)}</span>
+                {nonBillableTotal > 0 && (
+                  <div className="text-[11.5px] text-ink-400 tnum">
+                    Billable {inr(billableTotal)} · DIPL cost {inr(nonBillableTotal)}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1117,20 +1148,21 @@ function NewPrimaryOrderForm() {
                 </option>
               ))}
             </FormSelect>
-            <FormSelect
-              label="Billing"
-              value={billingType}
-              onChange={(e) => setBillingType(e.target.value as "billable" | "non-billable")}
-              className="max-w-md"
-            >
-              <option value="billable">Billable — customer is charged</option>
-              <option value="non-billable">Non-billable — DIPL pays, not charged to customer</option>
-            </FormSelect>
-            {billingType === "non-billable" && (
-              <p className="-mt-2 text-[12px] text-ink-500">
-                DIPL bears this cost. These lines stay independent of the BOQ and are never billed to the customer.
+            <div className="max-w-md space-y-1.5">
+              <FormSelect
+                label="Billing for all lines"
+                value={billingType}
+                onChange={(e) => setAllBilling(e.target.value as "billable" | "non-billable")}
+              >
+                <option value="billable">Billable — customer is charged</option>
+                <option value="non-billable">Non-billable — DIPL pays, not charged to customer</option>
+              </FormSelect>
+              <p className="text-[12px] text-ink-500">
+                Each material starts from its own catalogue tag and can be changed line by line in the table
+                above. A mixed order keeps its billable lines on the customer&apos;s bill and books the rest as
+                DIPL cost.
               </p>
-            )}
+            </div>
           </>
         )}
 

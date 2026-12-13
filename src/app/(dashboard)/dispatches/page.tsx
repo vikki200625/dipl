@@ -15,7 +15,7 @@ import { Chip, type Tone } from "@/components/ui/status-badge";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
 import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, inrRate, qty, shortDate } from "@/lib/format";
 
 interface Dispatch {
   _id: string;
@@ -401,7 +401,7 @@ export default function DispatchesPage() {
                         </td>
                         <td className="tdn">{qty(r.quantity, r.material?.unit ?? "")}</td>
                         <td className="tdn text-ink-400">{qty(r.available ?? 0, r.material?.unit ?? "")}</td>
-                        <td className="tdn text-ink-500">{inr(r.rate)}</td>
+                        <td className="tdn text-ink-500">{inrRate(r.rate)}</td>
                         <td className="tdn font-semibold text-ink-900">{inr(r.value)}</td>
                         <td className="td text-ink-500">{r.createdBy?.name ?? "—"}</td>
                         <td className="td text-right">

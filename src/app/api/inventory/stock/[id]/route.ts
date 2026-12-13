@@ -283,6 +283,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const v = text(body[k]);
     if (v !== undefined) material[k] = v;
   }
+  const billingType = text(body.billingType);
+  if (billingType !== undefined) {
+    if (billingType !== "billable" && billingType !== "non-billable")
+      return errorResponse("Billing type must be billable or non-billable", "VALIDATION_ERROR", 400);
+    material.billingType = billingType;
+  }
   if (body.minStock !== undefined) {
     const n = Number(body.minStock);
     if (!(n >= 0)) return errorResponse("Reorder level cannot be negative", "VALIDATION_ERROR", 400);
@@ -290,9 +296,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const previousPrice = log.purchasePrice;
+  let rateReason: string | undefined;
   if (body.purchasePrice !== undefined) {
     const p = Number(body.purchasePrice);
     if (!(p >= 0)) return errorResponse("Rate cannot be negative", "VALIDATION_ERROR", 400);
+    if (Math.abs(p - log.purchasePrice) >= EPS) {
+      rateReason = text(body.rateReason);
+      if (!rateReason) return errorResponse("Add a reason for the rate change", "VALIDATION_ERROR", 400);
+    }
     log.purchasePrice = p;
   }
 
@@ -344,6 +355,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       name: material.name,
       purchasePrice: log.purchasePrice,
       minStock: material.minStock,
+      billingType: material.billingType,
+      ...(rateReason ? { rateReason } : {}),
       ...(quantityDelta !== undefined ? { material: material.productId, quantity: log.quantity, delta: quantityDelta, reason: quantityReason } : {}),
     },
   });

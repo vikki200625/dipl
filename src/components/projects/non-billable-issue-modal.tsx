@@ -6,7 +6,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormTextarea } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, qtyDual } from "@/lib/format";
+import { inrRate, qtyDual } from "@/lib/format";
 
 interface StockMaterial {
   _id: string;
@@ -143,7 +143,7 @@ export function NonBillableIssueModal({
                       {m.productId} · {qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} available
                     </div>
                   </div>
-                  <span className="shrink-0 text-[12px] text-ink-500">{inr(m.purchasePrice)}</span>
+                  <span className="shrink-0 text-[12px] text-ink-500">{inrRate(m.purchasePrice)}</span>
                 </button>
               ))}
             </div>
@@ -159,7 +159,7 @@ export function NonBillableIssueModal({
             <div className="font-mono text-[11.5px] text-ink-400">
               {selected.productId} ·{" "}
               {qtyDual(selected.available, selected.unit, selected.name, selected.countedUnit, selected.countedUnitSize)} available · cost{" "}
-              {inr(selected.purchasePrice)}
+              {inrRate(selected.purchasePrice)}
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <FormInput

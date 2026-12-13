@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
-import { Material } from "@/server/models/material";
+import { Material, BILLING_TYPES } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams, prefixRegex } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
@@ -111,6 +111,11 @@ export async function POST(req: NextRequest) {
     // A manually added material has no workbook sheet of its own — file it under its
     // category so it still shows up under that filter tab.
     if (!fields.sheet) fields.sheet = fields.category;
+
+    // Default every new SKU to billable; the form can mark it non-billable up front.
+    if (fields.billingType === undefined || fields.billingType === "") fields.billingType = "billable";
+    if (!(BILLING_TYPES as readonly string[]).includes(fields.billingType))
+      return errorResponse("Billing type must be billable or non-billable", "VALIDATION_ERROR", 400);
 
     const qtyNum = Number(quantity) || 0;
     const priceNum = Number(purchasePrice) || 0;

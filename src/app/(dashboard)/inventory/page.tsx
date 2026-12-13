@@ -1,17 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ChevronDown, FolderKanban, Plus, Search, Send } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Activity, ChevronDown, FolderKanban, Plus, Search, Send, Shuffle } from "lucide-react";
 import { ProjectMaterialsModal } from "@/components/inventory/project-materials-modal";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { AddStockModal } from "@/components/inventory/add-stock-modal";
 import { ActivityModal } from "@/components/inventory/activity-modal";
+import { NewTransferModal } from "@/components/transfers/new-transfer-modal";
 import { clsx } from "clsx";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { useFetch, apiFetch } from "@/hooks/use-api";
-import { inr, inrShort, qtyDual } from "@/lib/format";
+import { inr, inrRate, inrShort, qtyDual } from "@/lib/format";
 import { IncomingOrdersBell } from "@/components/inventory/incoming-orders-bell";
 import { LowStockAlertBell } from "@/components/inventory/low-stock-alert-bell";
 import { StockQuickView } from "@/components/inventory/stock-quick-view";
@@ -57,6 +59,7 @@ const TAB_LABELS: Record<string, string> = {
 };
 
 export default function InventoryStockPage() {
+  const router = useRouter();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [sheet, setSheet] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -65,6 +68,7 @@ export default function InventoryStockPage() {
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [addStockOpen, setAddStockOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
 
@@ -131,7 +135,7 @@ export default function InventoryStockPage() {
       key: "rate",
       label: "Rate",
       className: "text-right",
-      render: (r) => <span className="tnum">{inr(r.purchasePrice)}</span>,
+      render: (r) => <span className="tnum">{inrRate(r.purchasePrice)}</span>,
     },
     {
       key: "value",
@@ -183,6 +187,13 @@ export default function InventoryStockPage() {
                     className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[12.5px] text-ink-800 hover:bg-paper-100"
                   >
                     <FolderKanban className="h-4 w-4 text-ink-400" /> Project materials
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setTransferOpen(true); setActionsOpen(false); }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[12.5px] text-ink-800 hover:bg-paper-100"
+                  >
+                    <Shuffle className="h-4 w-4 text-ink-400" /> Transfer material
                   </button>
                 </div>
               )}
@@ -290,6 +301,15 @@ export default function InventoryStockPage() {
       />
 
       <ActivityModal open={activityOpen} onClose={() => setActivityOpen(false)} />
+
+      <NewTransferModal
+        open={transferOpen}
+        onClose={() => setTransferOpen(false)}
+        onCreated={(id) => {
+          setTransferOpen(false);
+          router.push(`/transfers/${id}`);
+        }}
+      />
     </div>
   );
 }

@@ -44,7 +44,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : undefined);
   const set: Record<string, unknown> = {};
   if ((TRANSPORT_MODES as readonly string[]).includes(body.transportMode)) set.transportMode = body.transportMode;
-  for (const f of ["vehicleNumber", "ewayBillNo", "reason", "placeOfSupply", "timeOfSupply"] as const) {
+  for (const f of ["vehicleNumber", "ewayBillNo", "reason", "placeOfSupply", "timeOfSupply", "consigneeGst", "consigneeStateName", "consigneeStateCode"] as const) {
     const v = text(body[f]);
     if (v !== undefined) set[f] = v;
   }

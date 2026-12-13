@@ -7,6 +7,9 @@ import mongoose, { Schema, type Document } from "mongoose";
  * (SIZE in mm/inch/kg/liters, ZONE, HP, MODEL, etc.), so we
  * store them in a flat `specs` map alongside a few common fields.
  */
+export const BILLING_TYPES = ["billable", "non-billable"] as const;
+export type BillingType = (typeof BILLING_TYPES)[number];
+
 export interface IMaterial extends Document {
   productId: string;         // unique human-readable ID, e.g. "PF-001", "VLV-012"
   name: string;              // product name (PARTICULERS column)
@@ -15,6 +18,8 @@ export interface IMaterial extends Document {
   make?: string;             // brand / material type (MS, GI, C&R, Kirloskar …)
   modelNo?: string;           // model number (HCF-101, DB 80-26 …)
   unit: string;              // Nos, Pc, Kg, Pcs, Ltr, Mtr …
+  /** Default commercial nature of this item. Billable = charged to the customer; non-billable = DIPL's own cost. */
+  billingType: BillingType;
   /** How this is physically counted at site, when that differs from `unit` (e.g. pipes stocked by the Mtr but counted in Nos). */
   countedUnit?: string;
   /** How many `unit` make up one `countedUnit` — e.g. 6 (Mtr per Nos). Required for `countedUnit` to mean anything. */
@@ -38,6 +43,7 @@ const MaterialSchema = new Schema<IMaterial>(
     make: { type: String, trim: true, default: "" },
     modelNo: { type: String, trim: true, default: "" },
     unit: { type: String, required: true, trim: true, default: "Nos" },
+    billingType: { type: String, enum: BILLING_TYPES, default: "billable", required: true },
     countedUnit: { type: String, trim: true },
     countedUnitSize: { type: Number, min: 0 },
     size: { type: String, trim: true, default: "" },

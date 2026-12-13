@@ -159,13 +159,26 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
 
     setSaving(true);
     setError("");
-    const extra =
-      reason === "project_return"
-        ? projectId === "other"
-          ? { note: note.trim() }
-          : { project: projectId }
-        : { note: note.trim() };
 
+    // A real project is chosen: this is a proper transfer out of that project's
+    // stock, not just a number typed into inventory — it must actually deduct
+    // from the project (and gets its own transfer document), so it goes through
+    // the shared stock-transfer endpoint instead of the plain adjust one.
+    if (reason === "project_return" && projectId !== "other") {
+      const res = await apiPost("/api/stock-transfers", {
+        fromType: "project",
+        fromProject: projectId,
+        toType: "inventory",
+        lines: lines.map((l) => ({ material: l.materialId, quantity: Number(l.quantity) })),
+      });
+      setSaving(false);
+      if (res.success === false) return setError(res.error?.message ?? "Could not record the transfer.");
+      setSuccess(true);
+      onAdded();
+      return;
+    }
+
+    const extra = reason === "project_return" ? { note: note.trim() } : { note: note.trim() };
     for (const l of lines) {
       const res = await apiPost("/api/inventory/adjust", {
         material: l.materialId,

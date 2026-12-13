@@ -14,7 +14,7 @@ import { Chip, StatusBadge } from "@/components/ui/status-badge";
 import { LineEditor, blankLine, lineTotals, type LineDraft, type SkuOption } from "@/components/procurement/line-editor";
 import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, inrShort, qty, shortDate } from "@/lib/format";
+import { inr, inrRate, inrShort, qty, shortDate } from "@/lib/format";
 
 interface Invoice {
   _id: string;
@@ -575,7 +575,7 @@ function ReviewModal({
                       <div className="text-[12px] text-ink-500">{l.product?.name}</div>
                     </td>
                     <td className="tdn">{qty(l.quantity, l.product?.unit)}</td>
-                    <td className="tdn">{inr(l.rate)}</td>
+                    <td className="tdn">{inrRate(l.rate)}</td>
                     <td className="tdn text-ink-500">{l.gstPercent}%</td>
                     <td className="tdn font-medium">{inr(l.quantity * l.rate)}</td>
                   </tr>

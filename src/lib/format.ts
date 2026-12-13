@@ -3,6 +3,12 @@ export function inr(n: number) {
   return (v < 0 ? "−₹" : "₹") + Math.abs(v).toLocaleString("en-IN");
 }
 
+/** Per-unit rate/price — keeps up to 2 decimals (5.25 stays 5.25) instead of rounding to the rupee like inr(). */
+export function inrRate(n: number) {
+  const formatted = Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return (n < 0 ? "−₹" : "₹") + formatted;
+}
+
 export function inrShort(n: number) {
   const abs = Math.abs(n);
   const sign = n < 0 ? "−" : "";

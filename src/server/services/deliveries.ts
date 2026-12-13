@@ -43,6 +43,7 @@ interface ReceiptLine {
   unit: string;
   quantity: number;
   rate: number;
+  billingType: "billable" | "non-billable";
 }
 
 const EPS = 1e-6;
@@ -118,6 +119,13 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         unit: line.unit,
         quantity: qty,
         rate: line.rate,
+        // Older orders have no line-level flag; fall back to the whole-PO setting.
+        billingType:
+          line.billingType === "non-billable" || line.billingType === "billable"
+            ? line.billingType
+            : order.billingType === "non-billable"
+              ? "non-billable"
+              : "billable",
       });
     }
     if (receiptLines.length === 0)
@@ -214,8 +222,8 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         priceBands: [
           { rate: line.rate, quantity: line.quantity, value: line.quantity * line.rate, referenceNo: order.orderNo },
         ],
-        billingType: order.billingType === "non-billable" ? "non-billable" : "billable",
-        complimentary: order.billingType === "non-billable",
+        billingType: line.billingType,
+        complimentary: line.billingType === "non-billable",
         source: "vendor" as const,
         vendor: order.vendor,
         referenceNo: order.orderNo,

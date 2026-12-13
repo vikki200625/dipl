@@ -25,6 +25,8 @@ interface Line {
   billingType?: "billable" | "non-billable";
   complimentary?: boolean;
   referenceNo?: string;
+  receiverName?: string;
+  receiverPhone?: string;
   material?: { name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number };
 }
 
@@ -39,6 +41,9 @@ interface Challan {
   reason: string;
   placeOfSupply?: string;
   timeOfSupply?: string;
+  consigneeGst?: string;
+  consigneeStateName?: string;
+  consigneeStateCode?: string;
   gstPercent: number;
   deliveryCost?: number;
   project: {
@@ -93,6 +98,9 @@ function TransportModal({ challan, onClose, onSaved }: { challan: Challan; onClo
     reason: challan.reason ?? "Transfer",
     placeOfSupply: challan.placeOfSupply ?? "",
     timeOfSupply: challan.timeOfSupply ?? "",
+    consigneeGst: challan.consigneeGst ?? "",
+    consigneeStateName: challan.consigneeStateName ?? "",
+    consigneeStateCode: challan.consigneeStateCode ?? "",
     gstPercent: String(challan.gstPercent ?? 18),
     deliveryCost: String(challan.deliveryCost ?? ""),
   });
@@ -111,7 +119,7 @@ function TransportModal({ challan, onClose, onSaved }: { challan: Challan; onClo
   }
 
   return (
-    <Modal open onClose={() => !saving && onClose()} title="Transport details" maxWidth="max-w-xl">
+    <Modal open onClose={() => !saving && onClose()} title="Fill details" maxWidth="max-w-xl">
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <FormSelect label="Transportation mode" value={form.transportMode} onChange={(e) => set("transportMode", e.target.value)}>
@@ -124,6 +132,9 @@ function TransportModal({ challan, onClose, onSaved }: { challan: Challan; onClo
           <FormInput label="Reason for delivery" value={form.reason} onChange={(e) => set("reason", e.target.value)} />
           <FormInput label="Place of supply" value={form.placeOfSupply} onChange={(e) => set("placeOfSupply", e.target.value)} />
           <FormInput label="Time of supply" value={form.timeOfSupply} onChange={(e) => set("timeOfSupply", e.target.value)} />
+          <FormInput label="Consignee's state" value={form.consigneeStateName} onChange={(e) => set("consigneeStateName", e.target.value)} />
+          <FormInput label="Consignee's state code" value={form.consigneeStateCode} onChange={(e) => set("consigneeStateCode", e.target.value)} />
+          <FormInput label="Consignee's GST number" value={form.consigneeGst} onChange={(e) => set("consigneeGst", e.target.value)} />
           <FormInput label="GST %" type="number" min="0" max="28" value={form.gstPercent} onChange={(e) => set("gstPercent", e.target.value)} />
           <FormInput
             label="Delivery cost (₹)"
@@ -154,6 +165,7 @@ function EditPricesModal({ challan, onClose, onSaved }: { challan: Challan; onCl
     Object.fromEntries(lines.map((l) => [l._id, l.rate ? String(l.rate) : ""]))
   );
   const [acknowledged, setAcknowledged] = useState(false);
+  const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -162,13 +174,16 @@ function EditPricesModal({ challan, onClose, onSaved }: { challan: Challan; onCl
     return typed !== "" && Number(typed) !== l.rate;
   });
   const deliveredChanged = changed.filter((l) => l.deliveryStatus === "delivered");
-  const blocked = deliveredChanged.length > 0 && !acknowledged;
+  const blocked = (deliveredChanged.length > 0 && !acknowledged) || (deliveredChanged.length > 0 && !reason.trim());
 
   async function save() {
     setSaving(true);
     setError("");
     for (const l of changed) {
-      const res = await apiPatch(`/api/dispatches/${l._id}`, { rate: Number(rates[l._id]) });
+      const res = await apiPatch(`/api/dispatches/${l._id}`, {
+        rate: Number(rates[l._id]),
+        ...(l.deliveryStatus === "delivered" ? { reason: reason.trim() } : {}),
+      });
       if (res.success === false) {
         setSaving(false);
         return setError(res.error?.message ?? `Could not save the rate for ${l.material?.name ?? l.productId}.`);
@@ -188,7 +203,8 @@ function EditPricesModal({ challan, onClose, onSaved }: { challan: Challan; onCl
               <div className="min-w-0">
                 <div className="text-[13.5px] font-medium text-ink-900 truncate">{l.material?.name ?? l.productId}</div>
                 <div className="text-[11.5px] text-ink-400">
-                  {l.productId} · qty {l.quantity}
+                  {l.productId}
+                  {l.material?.size && ` · ${l.material.size}`} · qty {l.quantity}
                   {l.deliveryStatus === "delivered" && <span className="ml-1.5 chip bg-pos/10 text-pos">Delivered</span>}
                 </div>
               </div>
@@ -220,6 +236,15 @@ function EditPricesModal({ challan, onClose, onSaved }: { challan: Challan; onCl
               Changing the rate updates figures already used in the project&apos;s cost reports and GRN value. I understand and want to save anyway.
             </span>
           </label>
+        )}
+        {deliveredChanged.length > 0 && (
+          <FormInput
+            label="Reason for the rate change"
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. Vendor revised pricing after delivery"
+          />
         )}
         {error && <p className="text-[13px] text-neg">{error}</p>}
         <div className="flex justify-end gap-2">
@@ -274,7 +299,13 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
   }
 
   const cust = c?.project.customer;
-  const consigneeState = c?.site?.state || cust?.state || "";
+  // A direct-from-inventory dispatch has whoever signed for it on-site, not the
+  // project's default site contact — prefer that when it's on the line.
+  const receiverName = c?.lines.find((l) => l.receiverName)?.receiverName || c?.site?.contactPerson;
+  const receiverPhone = c?.lines.find((l) => l.receiverPhone)?.receiverPhone || c?.site?.contactNumber;
+  const consigneeState = c?.consigneeStateName || c?.site?.state || cust?.state || "";
+  const consigneeStateLabel = consigneeState && c?.consigneeStateCode ? `${consigneeState}(${c.consigneeStateCode})` : consigneeState;
+  const consigneeGst = c?.consigneeGst || cust?.gst;
   const consigneeAddress =
     [c?.site?.address, c?.site?.city, c?.site?.pincode].filter(Boolean).join(", ") ||
     [cust?.address, cust?.city, cust?.pincode].filter(Boolean).join(", ") ||
@@ -321,7 +352,7 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
             )}
             {canEdit && c && (
               <Button variant="secondary" onClick={() => setEditing(true)}>
-                <Pencil className="h-4 w-4" /> Transport details
+                <Pencil className="h-4 w-4" /> Fill details
               </Button>
             )}
             <Button onClick={download} disabled={!c}>
@@ -448,11 +479,11 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                     </Link>
                   </Info>
                   <Info icon={<MapPin className="h-3.5 w-3.5" />}>{consigneeAddress}</Info>
-                  <Info icon={<Building2 className="h-3.5 w-3.5" />}>{c.site?.contactPerson}</Info>
-                  <Info icon={<Phone className="h-3.5 w-3.5" />}>{c.site?.contactNumber}</Info>
+                  <Info icon={<Building2 className="h-3.5 w-3.5" />}>{receiverName}</Info>
+                  <Info icon={<Phone className="h-3.5 w-3.5" />}>{receiverPhone}</Info>
                   <div className="text-[12px] text-ink-400">
-                    {cust?.gst ? `GSTIN ${cust.gst}` : "GSTIN not on file"}
-                    {consigneeState && ` · ${consigneeState}`}
+                    {consigneeGst ? `GSTIN ${consigneeGst}` : "GSTIN not on file"}
+                    {consigneeStateLabel && ` · ${consigneeStateLabel}`}
                   </div>
                 </section>
               </div>
@@ -514,8 +545,10 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
               <div className="font-bold underline">Consignee (Receiver / Shipped To)</div>
               <PaperPair label="Name">{cust?.companyName ?? c.project.name}</PaperPair>
               <PaperPair label="Address">{consigneeAddress}</PaperPair>
-              <PaperPair label="State &amp; Code">{consigneeState}</PaperPair>
-              <PaperPair label="GSTIN / UIN">{cust?.gst}</PaperPair>
+              <PaperPair label="State &amp; Code">{consigneeStateLabel}</PaperPair>
+              <PaperPair label="GSTIN / UIN">{consigneeGst}</PaperPair>
+              <PaperPair label="Receiver's Name">{receiverName}</PaperPair>
+              <PaperPair label="Receiver's Phone">{receiverPhone}</PaperPair>
             </div>
           </div>
 

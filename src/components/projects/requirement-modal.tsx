@@ -5,8 +5,9 @@ import { clsx } from "clsx";
 import { Check, Search, Trash2, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/status-badge";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr } from "@/lib/format";
+import { inr, inrRate } from "@/lib/format";
 
 export interface RequirementMaterial {
   productId: string; // the underlying Material _id (the 393-item catalogue, what dispatch actually moves)
@@ -15,6 +16,8 @@ export interface RequirementMaterial {
   unit: string;
   rate: number;
   category?: string;
+  /** Default billing tag for this material. */
+  billingType?: "billable" | "non-billable";
 }
 
 // Full catalogue record for a material — fetched once so every suggestion can show
@@ -35,8 +38,8 @@ interface Line {
   unit: string;
   quantity: string;
   rate: string;
-  /** extra material outside the expected list, supplied free of charge — its rate is not stored */
-  complimentary?: boolean;
+  /** Billable to the customer, or DIPL's own cost. */
+  billingType: "billable" | "non-billable";
 }
 
 interface CatalogHit {
@@ -148,7 +151,22 @@ export function RequirementModal({
   }, []);
 
   function addLine(m: RequirementMaterial) {
-    setLines((prev) => [...prev, { productId: m.productId, sku: m.sku, name: m.name, unit: m.unit, quantity: "1", rate: String(m.rate || "") }]);
+    setLines((prev) =>
+      prev.some((l) => l.productId === m.productId)
+        ? prev
+        : [
+            ...prev,
+            {
+              productId: m.productId,
+              sku: m.sku,
+              name: m.name,
+              unit: m.unit,
+              quantity: "1",
+              rate: String(m.rate || ""),
+              billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
+            },
+          ]
+    );
     setSearch("");
     setHighlighted(0);
     setError("");
@@ -159,7 +177,10 @@ export function RequirementModal({
     setLines((prev) =>
       prev.some((l) => l.productId === m._id)
         ? prev
-        : [...prev, { productId: m._id, sku: m.productId, name: m.name, unit: m.unit, quantity: "1", rate: "0", complimentary: true }]
+        : [
+            ...prev,
+            { productId: m._id, sku: m.productId, name: m.name, unit: m.unit, quantity: "1", rate: "0", billingType: "non-billable" },
+          ]
     );
     setExtraSearch("");
     setExtraHits([]);
@@ -209,8 +230,8 @@ export function RequirementModal({
         quantity: Number(l.quantity),
         requestOnly: true,
         expectedDate,
-        // complimentary lines carry no cost at all; the others keep the cost typed here
-        ...(l.complimentary ? { complimentary: true } : { rate: l.rate }),
+        // Each line carries its own billing nature; non-billable lines are zero-rated.
+        billingType: l.billingType,
       });
       if (res.success === false) {
         setSubmitting(false);
@@ -246,8 +267,9 @@ export function RequirementModal({
   return (
     <Modal open={open} onClose={onClose} title="Add material requirement" maxWidth="max-w-3xl">
       <p className="text-[12.5px] text-ink-500 mb-4">
-        Pick from this project&apos;s Expected Materials and set the cost. Anything else goes in as an additional
-        material — supplied free, so no rate is stored for it.
+        Pick from this project&apos;s Expected Materials and set the cost. Additional materials start as
+        non-billable but can be changed line by line. A mixed requirement keeps its billable lines on the
+        customer&apos;s bill and books the rest as DIPL cost.
       </p>
 
       {(
@@ -312,7 +334,7 @@ export function RequirementModal({
                         <div className="mt-0.5 text-[11px] text-ink-400">Unit: {m.unit}</div>
                       </div>
                       <div className="text-right shrink-0 text-[12px]">
-                        <div className="tnum text-ink-500">{m.rate ? inr(m.rate) : "no rate"}</div>
+                        <div className="tnum text-ink-500">{m.rate ? inrRate(m.rate) : "no rate"}</div>
                       </div>
                     </button>
                   );
@@ -326,12 +348,12 @@ export function RequirementModal({
             )}
           </div>}
 
-          {/* Additional materials: any catalogue item, supplied free of charge */}
+          {/* Additional materials: any catalogue item, added without a rate */}
           <div className="border border-paper-200 p-3 space-y-2">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-[13px] font-medium text-ink-900">Additional materials</div>
-                <p className="text-[11.5px] text-ink-500">Complimentary — added without a rate, so no cost is booked.</p>
+                <p className="text-[11.5px] text-ink-500">Added as non-billable by default — no rate, so no cost is booked. Can be changed per line.</p>
               </div>
               <button type="button" onClick={() => setExtraOpen((o) => !o)} className="btn-ghost !px-2.5 !py-1 !text-[12px]">
                 {extraOpen ? "Hide" : "Add additional material"}
@@ -388,7 +410,7 @@ export function RequirementModal({
                       <div className="min-w-0">
                         <div className="text-[13px] text-ink-900">
                           {l.name}
-                          {l.complimentary && <span className="ml-1.5 chip bg-paper-200 text-ink-600">Complimentary</span>}
+                          {l.billingType === "non-billable" && <Chip tone="green">Non-billable</Chip>}
                         </div>
                         <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
                       </div>
@@ -401,7 +423,7 @@ export function RequirementModal({
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
-                    <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+                    <div className="mt-2.5 grid grid-cols-4 gap-2.5">
                       <label>
                         <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">Qty</span>
                         <input
@@ -413,8 +435,19 @@ export function RequirementModal({
                         />
                       </label>
                       <label>
+                        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">Billing</span>
+                        <select
+                          className="field !py-2 !text-[12px]"
+                          value={l.billingType}
+                          onChange={(e) => updateLine(i, { billingType: e.target.value as "billable" | "non-billable" })}
+                        >
+                          <option value="billable">Billable</option>
+                          <option value="non-billable">Non-billable</option>
+                        </select>
+                      </label>
+                      <label>
                         <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">Rate</span>
-                        {l.complimentary ? (
+                        {l.billingType === "non-billable" ? (
                           <div className="field !py-2 !text-[13px] text-right text-ink-400">Free</div>
                         ) : (
                           <input
@@ -440,10 +473,11 @@ export function RequirementModal({
 
               {/* Tablet / desktop: the compact table. */}
               <div className="hidden overflow-x-auto sm:block">
-                <table className="w-full min-w-[480px]">
+                <table className="w-full min-w-[560px]">
                   <thead>
                     <tr>
                       <th className="th">Material</th>
+                      <th className="th w-24">Billing</th>
                       <th className="th w-24 text-right">Qty</th>
                       <th className="th w-24 text-right">Rate</th>
                       <th className="th w-24 text-right">Amount</th>
@@ -460,11 +494,21 @@ export function RequirementModal({
                             <div>
                               <div className="text-[12.5px] text-ink-900">
                                 {l.name}
-                                {l.complimentary && <span className="ml-1.5 chip bg-paper-200 text-ink-600">Complimentary</span>}
+                                {l.billingType === "non-billable" && <Chip tone="green">Non-billable</Chip>}
                               </div>
                               <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
                               {specs && <div className="text-[11px] text-ink-400">{specs}</div>}
                             </div>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <select
+                              className="field !py-1.5 !text-[12px]"
+                              value={l.billingType}
+                              onChange={(e) => updateLine(i, { billingType: e.target.value as "billable" | "non-billable" })}
+                            >
+                              <option value="billable">Billable</option>
+                              <option value="non-billable">Non-billable</option>
+                            </select>
                           </td>
                           <td className="px-2 py-1.5">
                             <input
@@ -476,7 +520,7 @@ export function RequirementModal({
                             />
                           </td>
                           <td className="px-2 py-1.5">
-                            {l.complimentary ? (
+                            {l.billingType === "non-billable" ? (
                               <div className="text-right text-[12px] text-ink-400">Free</div>
                             ) : (
                               <input

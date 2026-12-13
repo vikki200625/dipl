@@ -10,7 +10,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch, apiPost, useFetch } from "@/hooks/use-api";
-import { inr, inrShort, qtyDual, shortDate } from "@/lib/format";
+import { inr, inrRate, inrShort, qtyDual, shortDate } from "@/lib/format";
 import { PendingDeliveriesBell } from "@/components/inventory/pending-deliveries-bell";
 import { StockQuickView } from "@/components/inventory/stock-quick-view";
 
@@ -24,6 +24,8 @@ interface Material {
   make?: string;
   modelNo?: string;
   unit: string;
+  /** Default commercial nature — billable to the customer, or DIPL's own cost. */
+  billingType?: "billable" | "non-billable";
   countedUnit?: string;
   countedUnitSize?: number;
   size?: string;
@@ -47,20 +49,11 @@ interface Summary {
   stockQty: number;
 }
 
-/* ── short display labels for each sheet tab ── */
+/* ── short display labels for the long category names ── */
 const TAB_LABELS: Record<string, string> = {
-  "M.S Reducer & Elbow & Flange": "MS Reducer / Elbow / Flange",
-  "HARDWARE FITTING": "Hardware Fitting",
-  "Fire Alarm Panel": "Fire Alarm Panel",
-  "4 way": "4 Way & Hydrant",
-  VALVES: "Valves",
-  "Extinguisher Fire": "Extinguisher",
-  "Hose Reel & Box": "Hose Reel & Box",
-  "Control Panel & Pump": "Control Panel & Pump",
-  NewAge: "NewAge",
-  "PVC Material": "PVC Material",
-  PAINT: "Paint",
-  "CABLE": "Cable",
+  "MS/GI Pipe Fitting/elbow/flange": "MS/GI Pipe Fitting",
+  "Fire Extinguisher and Bucket": "Extinguisher & Bucket",
+  "Hydrant Valve and Sprinkler": "Hydrant Valve & Sprinkler",
 };
 
 const emptyForm = {
@@ -69,6 +62,7 @@ const emptyForm = {
   make: "",
   modelNo: "",
   unit: "Nos",
+  billingType: "billable",
   countedUnit: "",
   countedUnitSize: "",
   size: "",
@@ -181,6 +175,16 @@ export default function MaterialCataloguePage() {
       render: (r) => <Chip tone="slate">{r.category}</Chip>,
     },
     {
+      key: "billingType",
+      label: "Billing",
+      render: (r) =>
+        r.billingType === "non-billable" ? (
+          <Chip tone="green">Non-billable</Chip>
+        ) : (
+          <Chip tone="slate">Billable</Chip>
+        ),
+    },
+    {
       key: "available",
       label: "Qty",
       className: "text-right",
@@ -193,7 +197,7 @@ export default function MaterialCataloguePage() {
       label: "Purchase rate",
       className: "text-right",
       render: (r) => (
-        <span className="tnum">{r.purchasePrice > 0 ? inr(r.purchasePrice) : <span className="text-ink-400">—</span>}</span>
+        <span className="tnum">{r.purchasePrice > 0 ? inrRate(r.purchasePrice) : <span className="text-ink-400">—</span>}</span>
       ),
     },
     {
@@ -209,7 +213,7 @@ export default function MaterialCataloguePage() {
             <span className="tnum font-medium">{val > 0 ? inr(val) : <span className="text-ink-400">—</span>}</span>
             {val > 0 && (
               <div className="text-[10.5px] text-ink-400 tnum">
-                {inr(r.purchasePrice)} × {r.available}
+                {inrRate(r.purchasePrice)} × {r.available}
               </div>
             )}
           </div>
@@ -314,6 +318,10 @@ export default function MaterialCataloguePage() {
             ))}
           </FormSelect>
           <FormInput label="Unit" required value={form.unit} onChange={(e) => set("unit", e.target.value)} placeholder="Nos, Mtr, Kg…" />
+          <FormSelect label="Billing" value={form.billingType} onChange={(e) => set("billingType", e.target.value)}>
+            <option value="billable">Billable — charged to the customer</option>
+            <option value="non-billable">Non-billable — DIPL&apos;s own cost</option>
+          </FormSelect>
           <FormInput label="Make" value={form.make} onChange={(e) => set("make", e.target.value)} />
           <FormInput label="Model No." value={form.modelNo} onChange={(e) => set("modelNo", e.target.value)} />
           <FormInput label="Size / Spec" value={form.size} onChange={(e) => set("size", e.target.value)} className="col-span-2" />

@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { clsx } from "clsx";
 import {
   ArrowLeft,
@@ -17,6 +17,7 @@ import {
   Pencil,
   Plus,
   Receipt,
+  Shuffle,
 } from "lucide-react";
 import { SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
@@ -28,13 +29,14 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, inrShort, qty, qtyDual, shortDate } from "@/lib/format";
+import { inr, inrRate, inrShort, qty, qtyDual, shortDate } from "@/lib/format";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 import { ProjectFormModal, type ProjectInput } from "../project-form";
 import { RequirementModal, type RequirementMaterial } from "@/components/projects/requirement-modal";
 import { ProjectPurchaseOrders } from "@/components/projects/project-purchase-orders";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
 import { NonBillableIssueModal } from "@/components/projects/non-billable-issue-modal";
+import { NewTransferModal } from "@/components/transfers/new-transfer-modal";
 import { DeleteButton } from "@/components/recycle/delete-button";
 import { DownloadReportButton } from "@/components/projects/download-report-button";
 
@@ -174,7 +176,7 @@ function PriceBands({ bands, unit }: { bands: MaterialRow["priceBreakdown"]; uni
         <tbody>
           {bands.map((b, i) => (
             <tr key={`${b.rate}-${b.date?.toISOString?.() ?? ""}-${i}`}>
-              <td className="td !py-1 !text-[11.5px]">{inr(b.rate)}</td>
+              <td className="td !py-1 !text-[11.5px]">{inrRate(b.rate)}</td>
               <td className="tdn !py-1 !text-[11.5px]">{qty(b.quantity, unit)}</td>
               <td className="tdn !py-1 !text-[11.5px] font-medium">{inr(b.value)}</td>
               <td className="tdn !py-1 !text-[11.5px] text-ink-500">{b.date ? shortDate(b.date) : "—"}</td>
@@ -391,8 +393,10 @@ function BoqModal({ open, projectId, onClose, onSaved }: { open: boolean; projec
 
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const canEdit = usePermission("project.edit");
   const canRequestMaterial = usePermission("purchase_request.create");
+  const canTransfer = usePermission("inventory.transfer");
   const canReceive = usePermission("inventory.receive");
   // Confirming "material arrived" is for the warehouse team or the project in-charge who requests material.
   const canConfirmArrival = canReceive || canRequestMaterial;
@@ -416,6 +420,7 @@ export default function ProjectDetailPage() {
   const [ticketError, setTicketError] = useState("");
   const [expandedMaterials, setExpandedMaterials] = useState<Set<string>>(new Set());
   const [nonBillableOpen, setNonBillableOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
 
   function toggleMaterial(key: string) {
     setExpandedMaterials((prev) => {
@@ -497,7 +502,15 @@ export default function ProjectDetailPage() {
     () =>
       (d?.materials ?? [])
         .filter((m) => m.source === "material")
-        .map((m) => ({ productId: m.productId, sku: m.sku, name: m.name, unit: m.unit, rate: m.rate, category: m.category })),
+        .map((m) => ({
+          productId: m.productId,
+          sku: m.sku,
+          name: m.name,
+          unit: m.unit,
+          rate: m.rate,
+          category: m.category,
+          billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
+        })),
     [d]
   );
 
@@ -683,6 +696,18 @@ export default function ProjectDetailPage() {
                         <Plus className="h-4 w-4 text-ink-400 shrink-0" /> Requirement
                       </button>
                     )}
+                    {canTransfer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTransferOpen(true);
+                          setMaterialMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                      >
+                        <Shuffle className="h-4 w-4 text-ink-400 shrink-0" /> Transfer material
+                      </button>
+                    )}
                     <Link
                       href={`/inventory/stock-movements?project=${id}`}
                       className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
@@ -705,6 +730,11 @@ export default function ProjectDetailPage() {
                 </Button>
               )}
               {canConfirmArrival && <MaterialArrivedButton projectId={id} onArrived={load} />}
+              {canTransfer && (
+                <Button variant="secondary" size="sm" className="hidden sm:inline-flex" onClick={() => setTransferOpen(true)}>
+                  <Shuffle className="h-3.5 w-3.5" /> Transfer material
+                </Button>
+              )}
               <Link
                 href={`/inventory/stock-movements?project=${id}`}
                 className="hidden sm:inline-flex link text-[12.5px] items-center gap-1"
@@ -743,7 +773,7 @@ export default function ProjectDetailPage() {
                     </div>
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
-                    <MaterialStat label="Rate" value={inr(m.rate)} muted />
+                    <MaterialStat label="Rate" value={inrRate(m.rate)} muted />
                     <MaterialStat
                       label="Expected"
                       value={m.planned ? qtyDual(m.planned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}
@@ -835,7 +865,7 @@ export default function ProjectDetailPage() {
                           </div>
                         </td>
                         <td className="tdn text-ink-500">
-                          {inr(m.rate)}
+                          {inrRate(m.rate)}
                           {m.priceBreakdown.length > 1 && <div className="text-[9.5px] text-ink-400">weighted avg</div>}
                         </td>
                         <td className="tdn">
@@ -915,7 +945,7 @@ export default function ProjectDetailPage() {
                   <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
                     <MaterialStat label="Allocated" value={m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} />
                     <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
-                    <MaterialStat label="Cost rate" value={inr(m.rate)} muted />
+                    <MaterialStat label="Cost rate" value={inrRate(m.rate)} muted />
                     <MaterialStat label="Cost value" value={inr(m.allocated * m.rate)} strong />
                     <MaterialStat
                       label="Arrived"
@@ -954,7 +984,7 @@ export default function ProjectDetailPage() {
                         </td>
                         <td className="tdn">{m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
                         <td className="tdn">{qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
-                        <td className="tdn text-ink-500">{inr(m.rate)}</td>
+                        <td className="tdn text-ink-500">{inrRate(m.rate)}</td>
                         <td className="tdn font-medium">{inr(m.allocated * m.rate)}</td>
                         <td className="td text-[11px] text-ink-500">
                           {m.issueSources.length > 0 ? m.issueSources.join(" / ") : "—"}
@@ -1244,6 +1274,16 @@ export default function ProjectDetailPage() {
         onClose={() => setNonBillableOpen(false)}
         onSaved={load}
       />
+      <NewTransferModal
+        open={transferOpen}
+        onClose={() => setTransferOpen(false)}
+        lockFrom={{ project: { _id: d.project._id, projectId: d.project.projectId, name: d.project.name } }}
+        onCreated={(transferId) => {
+          setTransferOpen(false);
+          load();
+          router.push(`/transfers/${transferId}`);
+        }}
+      />
       <Modal open={raisingTicket} onClose={() => !ticketBusy && setRaisingTicket(false)} title="Raise ticket" maxWidth="max-w-lg">
         <div className="space-y-4">
           <FormTextarea
@@ -1285,8 +1325,8 @@ function SectionRows({ section, lines }: { section: string; lines: Overview["boq
           <td className="td max-w-[420px]">{b.description}</td>
           <td className="td text-ink-500">{b.unit}</td>
           <td className="tdn">{qty(b.quantity)}</td>
-          <td className="tdn">{inr(b.supplyRate)}</td>
-          <td className="tdn">{inr(b.installRate)}</td>
+          <td className="tdn">{inrRate(b.supplyRate)}</td>
+          <td className="tdn">{inrRate(b.installRate)}</td>
           <td className="tdn font-medium">{inr(b.quantity * (b.supplyRate + b.installRate))}</td>
         </tr>
       ))}

@@ -13,7 +13,7 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { Chip, type Tone } from "@/components/ui/status-badge";
 import { useFetch, apiFetch, apiPost } from "@/hooks/use-api";
 import { usePermissions } from "@/hooks/use-permission";
-import { inr, qty } from "@/lib/format";
+import { inr, inrRate, qty } from "@/lib/format";
 
 interface Txn {
   _id: string;
@@ -266,7 +266,7 @@ function StockLedgerPage() {
       key: "rate",
       label: "Rate",
       className: "text-right",
-      render: (r) => <span className="tnum text-ink-500">{inr(r.rate ?? r.product?.purchasePrice ?? 0)}</span>,
+      render: (r) => <span className="tnum text-ink-500">{inrRate(r.rate ?? r.product?.purchasePrice ?? 0)}</span>,
     },
     {
       key: "value",

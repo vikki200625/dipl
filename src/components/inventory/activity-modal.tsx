@@ -20,6 +20,7 @@ const LABEL_TONE: Record<string, Tone> = {
   "Material added": "green",
   "Stock added": "green",
   "Dispatched to project": "slate",
+  "Stock transferred": "blue",
   "Delivery confirmed": "slate",
   "Material edited": "slate",
   "Rate edited": "slate",

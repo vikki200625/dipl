@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, inrRate, qty, shortDate } from "@/lib/format";
 
 interface Vendor {
   vendorName: string;
@@ -335,7 +335,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
           {/* Valuation and stock information */}
           <Section title="Stock & valuation">
             <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-              <Field label="Purchase rate" value={inr(d.stock.purchasePrice)} />
+              <Field label="Purchase rate" value={inrRate(d.stock.purchasePrice)} />
               <Field label="Total value" value={inr(d.stock.totalValue)} />
               <Field label="Available value" value={inr(d.stock.availableValue)} />
               <Field label="Last stocked" value={shortDate(d.stock.addedAt)} />
@@ -359,7 +359,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
                   <div className="rounded-lg bg-paper-100 px-4 py-2">
                     <p className="text-xs text-ink-500">Last rate paid</p>
                     <p className="mt-1 text-base font-semibold text-ink-900">
-                      {inr(lp.rate)} / {d.material.unit}
+                      {inrRate(lp.rate)} / {d.material.unit}
                     </p>
                   </div>
                 </div>
@@ -420,11 +420,11 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
                     <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
                       <Field
                         label="Last rate"
-                        value={v.lastRate !== null ? inr(v.lastRate) : undefined}
+                        value={v.lastRate !== null ? inrRate(v.lastRate) : undefined}
                       />
                       <Field
                         label="Lowest rate"
-                        value={v.lowestRate !== null ? inr(v.lowestRate) : undefined}
+                        value={v.lowestRate !== null ? inrRate(v.lowestRate) : undefined}
                       />
                       <Field
                         label="Quantity purchased"
@@ -462,7 +462,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
                 i.invoiceNo,
                 i.vendor?.vendorName ?? "—",
                 qty(i.quantity, d.material.unit),
-                inr(i.rate),
+                inrRate(i.rate),
                 `${i.gstPercent}%`,
                 inr(i.amount),
                 i.warehouse ?? "—",
@@ -479,7 +479,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
                 p.orderNo,
                 p.vendor?.vendorName ?? "—",
                 qty(p.quantity, d.material.unit),
-                inr(p.rate),
+                inrRate(p.rate),
                 inr(p.amount),
                 `${p.status}${p.destination === "project" && p.project ? ` → ${p.project.projectId}` : ""}`,
                 shortDate(p.deliveredAt ?? p.orderedAt),

@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormSelect } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, qtyDual } from "@/lib/format";
+import { inrRate, qtyDual } from "@/lib/format";
 
 interface ProjectOption {
   _id: string;
@@ -209,7 +209,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
                             <div className={clsx("tnum", m.available > 0 ? "text-ink-700" : "text-neg")}>
                               {qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} avail.
                             </div>
-                            <div className="tnum text-ink-500">{m.rate ? inr(m.rate) : "no rate"}</div>
+                            <div className="tnum text-ink-500">{m.rate ? inrRate(m.rate) : "no rate"}</div>
                           </div>
                         </button>
                       ))

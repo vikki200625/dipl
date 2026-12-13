@@ -33,6 +33,7 @@ import {
   Truck,
   Store,
   Trash2,
+  Shuffle,
   type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "./permissions";
@@ -73,6 +74,7 @@ export const ROLE_PAGE_ALLOWLIST: Record<string, string[]> = {
     "/delivery-issues",
     "/inventory/products",
     "/challans",
+    "/transfers",
   ],
   TEAM: [
     "/app",
@@ -84,6 +86,7 @@ export const ROLE_PAGE_ALLOWLIST: Record<string, string[]> = {
     "/dispatches",
     "/delivery-issues",
     "/challans",
+    "/transfers",
     "/procurement",
     "/procurement/new",
     "/procurement/incoming",
@@ -158,6 +161,7 @@ export const navigation: NavGroup[] = [
       { label: "Low stock", href: "/inventory/low-stock", icon: AlertTriangle, permission: "product.view" },
       { label: "Stock ledger", href: "/inventory/stock-movements", icon: ArrowLeftRight, permission: "inventory.view" },
       { label: "Challans", href: "/challans", icon: FileText, permission: "inventory.view" },
+      { label: "Stock transfers", href: "/transfers", icon: Shuffle, permission: "inventory.view" },
       // { label: "Bundles", href: "/bundles", icon: PackageOpen, permission: "inventory.view" },
       { label: "Categories", href: "/inventory/categories", icon: Tags, permission: "product.view" },
       { label: "Deleted items", href: "/recycle", icon: Trash2, permission: "recycle.view" },

@@ -6,10 +6,10 @@ import { ArrowUpRight, Pencil, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
-import { FormInput } from "@/components/ui/form-field";
+import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { apiFetch, apiPatch, apiDelete } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, qtyDual, shortDate } from "@/lib/format";
+import { inr, inrRate, qtyDual, shortDate } from "@/lib/format";
 
 interface ProjectRef {
   _id: string;
@@ -24,6 +24,7 @@ interface Detail {
     modelNo?: string;
     size?: string;
     unit: string;
+    billingType?: "billable" | "non-billable";
     countedUnit?: string;
     countedUnitSize?: number;
     minStock: number;
@@ -63,7 +64,7 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: "", make: "", modelNo: "", size: "", unit: "", minStock: "", purchasePrice: "", quantity: "", quantityReason: "" });
+  const [form, setForm] = useState({ name: "", make: "", modelNo: "", size: "", unit: "", billingType: "billable", minStock: "", purchasePrice: "", quantity: "", quantityReason: "", rateReason: "" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -90,20 +91,25 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
       modelNo: detail.material.modelNo ?? "",
       size: detail.material.size ?? "",
       unit: detail.material.unit,
+      billingType: detail.material.billingType ?? "billable",
       minStock: String(detail.material.minStock ?? 0),
       purchasePrice: String(detail.stock.purchasePrice),
       quantity: String(detail.stock.quantity),
       quantityReason: "",
+      rateReason: "",
     });
     setSaveError("");
     setEditing(true);
   }
 
   const quantityChanged = !!detail && Number(form.quantity) !== detail.stock.quantity;
+  const rateChanged = !!detail && Number(form.purchasePrice) !== detail.stock.purchasePrice;
 
   async function save() {
     if (quantityChanged && !form.quantityReason.trim())
       return setSaveError("Add a reason for the quantity change.");
+    if (rateChanged && !form.rateReason.trim())
+      return setSaveError("Add a reason for the rate change.");
     setSaving(true);
     setSaveError("");
     const res = await apiPatch(`/api/inventory/stock/${stockId}`, {
@@ -112,10 +118,12 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
       modelNo: form.modelNo,
       size: form.size,
       unit: form.unit,
+      billingType: form.billingType,
       minStock: Number(form.minStock || 0),
       purchasePrice: Number(form.purchasePrice || 0),
       quantity: Number(form.quantity || 0),
       quantityReason: form.quantityReason.trim() || undefined,
+      rateReason: form.rateReason.trim() || undefined,
     });
     setSaving(false);
     if (res.success === false) {
@@ -154,6 +162,7 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
           <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-600">
             <span className="font-mono text-ink-700">{m.productId}</span>
             {m.size && <Chip tone="slate">{m.size}</Chip>}
+            {m.billingType === "non-billable" ? <Chip tone="green">Non-billable</Chip> : <Chip tone="slate">Billable</Chip>}
             {m.make && <span>{m.make}</span>}
             {m.modelNo && <span className="text-ink-400">· {m.modelNo}</span>}
           </div>
@@ -161,7 +170,7 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Stat label="On hand" value={qtyDual(detail.stock.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
             <Stat label="Available" value={qtyDual(detail.stock.quantityToDispatch, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
-            <Stat label="Rate" value={inr(detail.stock.purchasePrice)} />
+            <Stat label="Rate" value={inrRate(detail.stock.purchasePrice)} />
             <Stat label="Value" value={inr(detail.stock.totalValue)} />
           </div>
 
@@ -231,7 +240,7 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
                           )}
                         </td>
                         <td className="tdn">{qtyDual(r.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
-                        <td className="tdn">{inr(r.rate)}</td>
+                        <td className="tdn">{inrRate(r.rate)}</td>
                         <td className="tdn">{inr(r.rate * r.quantity)}</td>
                       </tr>
                     ))}
@@ -286,12 +295,27 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
             <FormInput label="Model" value={form.modelNo} onChange={set("modelNo")} />
             <FormInput label="Size" value={form.size} onChange={set("size")} />
             <FormInput label="Unit" required value={form.unit} onChange={set("unit")} />
-            <FormInput label="Rate (₹)" type="number" min={0} value={form.purchasePrice} onChange={set("purchasePrice")} />
+            <FormSelect label="Billing" value={form.billingType} onChange={set("billingType")}>
+              <option value="billable">Billable — charged to the customer</option>
+              <option value="non-billable">Non-billable — DIPL&apos;s own cost</option>
+            </FormSelect>
+            <FormInput label="Rate (₹)" type="number" min={0} step="0.01" value={form.purchasePrice} onChange={set("purchasePrice")} />
             <FormInput label="Reorder level" type="number" min={0} value={form.minStock} onChange={set("minStock")} />
             {canAdjust && (
               <FormInput label={`Quantity on hand (${form.unit})`} type="number" min={0} value={form.quantity} onChange={set("quantity")} />
             )}
           </div>
+          {rateChanged && (
+            <div className="mt-3">
+              <FormInput
+                label="Reason for the rate change"
+                required
+                value={form.rateReason}
+                onChange={set("rateReason")}
+                placeholder="e.g. Vendor revised pricing from 1 Jan"
+              />
+            </div>
+          )}
           {canAdjust && quantityChanged && (
             <div className="mt-3">
               <p className="text-[12px] text-ink-500">

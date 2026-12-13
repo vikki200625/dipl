@@ -95,7 +95,6 @@ export async function POST(req: NextRequest) {
     return errorResponse("Choose a destination", "VALIDATION_ERROR", 400);
   if (destination === "project" && !mongoose.isValidObjectId(body.project))
     return errorResponse("Choose a project for direct-to-site delivery", "VALIDATION_ERROR", 400);
-  const billingType = body.billingType === "non-billable" ? "non-billable" : "billable";
   if (body.billingType !== undefined && body.billingType !== "billable" && body.billingType !== "non-billable")
     return errorResponse("Invalid billing type", "VALIDATION_ERROR", 400);
 
@@ -109,23 +108,45 @@ export async function POST(req: NextRequest) {
   const materials = await Material.find({ _id: { $in: materialIds } }).lean();
   const matMap = new Map(materials.map((m) => [String(m._id), m]));
 
-  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown }) => {
+  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; billingType?: unknown }) => {
     const mat = matMap.get(l.material);
     const quantity = Number(l.quantity);
     const rate = Number(l.rate);
+    // A line inherits its material's billing nature unless the PO overrides it.
+    const billingType =
+      l.billingType === "non-billable" || l.billingType === "billable"
+        ? l.billingType
+        : mat?.billingType === "non-billable"
+          ? "non-billable"
+          : "billable";
     return {
       lineId: new mongoose.Types.ObjectId().toString(),
       material: l.material,
       productId: mat?.productId ?? "",
       name: mat?.name ?? "",
       make: mat?.make ?? "",
+      size: mat?.size ?? "",
       unit: mat?.unit ?? "Nos",
       quantity,
       receivedQty: 0,
       rate,
       amount: quantity * rate,
+      billingType,
     };
   });
+
+  if (
+    rawLines.some(
+      (l: { billingType?: unknown }) =>
+        l.billingType !== undefined && l.billingType !== "billable" && l.billingType !== "non-billable"
+    )
+  )
+    return errorResponse("Invalid line billing type", "VALIDATION_ERROR", 400);
+
+  // The order-level flag is only a summary of its lines: a mixed PO stays billable.
+  const billingType = lines.every((l: { billingType: string }) => l.billingType === "non-billable")
+    ? "non-billable"
+    : "billable";
 
   if (
     lines.some(

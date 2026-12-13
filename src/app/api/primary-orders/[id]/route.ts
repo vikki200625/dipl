@@ -125,7 +125,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return errorResponse("Choose a destination", "VALIDATION_ERROR", 400);
   if (destination === "project" && !mongoose.isValidObjectId(body.project))
     return errorResponse("Choose a project for direct-to-site delivery", "VALIDATION_ERROR", 400);
-  const billingType = body.billingType === "non-billable" ? "non-billable" : "billable";
   if (body.billingType !== undefined && body.billingType !== "billable" && body.billingType !== "non-billable")
     return errorResponse("Invalid billing type", "VALIDATION_ERROR", 400);
 
@@ -141,7 +140,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   // Keep stable line ids across an edit so nothing references a line by position.
   const usedLineIds = new Set<string>();
-  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; lineId?: string }) => {
+  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; lineId?: string; billingType?: unknown }) => {
     const mat = matMap.get(l.material);
     const quantity = Number(l.quantity);
     const rate = Number(l.rate);
@@ -154,6 +153,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     if (!lineId) lineId = new mongoose.Types.ObjectId().toString();
     usedLineIds.add(lineId);
+    const billingType =
+      l.billingType === "non-billable" || l.billingType === "billable"
+        ? l.billingType
+        : mat?.billingType === "non-billable"
+          ? "non-billable"
+          : "billable";
     return {
       lineId,
       material: l.material,
@@ -165,12 +170,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       receivedQty: 0,
       rate,
       amount: quantity * rate,
+      billingType,
     };
   });
 
   if (
+    rawLines.some(
+      (l: { billingType?: unknown }) =>
+        l.billingType !== undefined && l.billingType !== "billable" && l.billingType !== "non-billable"
+    )
+  )
+    return errorResponse("Invalid line billing type", "VALIDATION_ERROR", 400);
+
+  if (
     lines.some(
-      (l: { quantity: number; rate: number; productId: string }) =>
+      (l: { quantity: number; rate: number; productId: string; billingType: string }) =>
         !l.productId || !Number.isFinite(l.quantity) || !(l.quantity > 0) || !Number.isFinite(l.rate) || !(l.rate >= 0)
     )
   )
@@ -194,7 +208,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   order.contactPerson = typeof body.contactPerson === "string" ? body.contactPerson.trim() || undefined : undefined;
   order.contactNumber = typeof body.contactNumber === "string" ? body.contactNumber.trim() || undefined : undefined;
   order.project = destination === "project" ? body.project : undefined;
-  order.billingType = billingType;
+  // The order-level flag is only a summary of its lines: a mixed PO stays billable.
+  order.billingType = lines.every((l: { billingType: string }) => l.billingType === "non-billable")
+    ? "non-billable"
+    : "billable";
   order.notes = typeof body.notes === "string" ? body.notes : undefined;
 
   await order.save();

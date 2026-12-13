@@ -54,7 +54,7 @@ function toForm(p?: ProjectInput | null) {
     expectedCompletionDate: p?.expectedCompletionDate?.slice(0, 10) ?? "",
     status: p?.status ?? "draft",
     priority: p?.priority ?? "medium",
-    budget: p?.budget != null ? String(p.budget) : "",
+    budget: p?.budget != null ? Number(p.budget).toLocaleString("en-IN") : "",
     customerGst: p?.customerGst ?? refGst(p?.customer),
     placeOfSupply: p?.placeOfSupply ?? "Maharashtra",
     location: p?.location ?? "",
@@ -196,7 +196,7 @@ export function ProjectFormModal({
     payload.progress = progress;
     delete payload.customerGst;
     if (gstin) payload.customerGst = gstin;
-    if (form.budget) payload.budget = Number(form.budget);
+    if (form.budget) payload.budget = Number(form.budget.replace(/,/g, ""));
     if (form.latitude) payload.latitude = Number(form.latitude);
     if (form.longitude) payload.longitude = Number(form.longitude);
 
@@ -261,7 +261,26 @@ export function ProjectFormModal({
             </option>
           ))}
         </FormSelect>
-        <FormInput label="Contract value (₹)" type="number" min={0} value={form.budget} onChange={set("budget")} />
+        <FormInput
+          label="Contract value (₹)"
+          type="text"
+          value={form.budget}
+          onChange={(e) => {
+            const val = e.target.value.replace(/,/g, "");
+            setForm((f) => ({ ...f, budget: val }));
+          }}
+          onBlur={(e) => {
+            const v = e.target.value.replace(/,/g, "");
+            if (v && !isNaN(Number(v))) {
+              const formatted = Number(v).toLocaleString("en-IN");
+              if (formatted !== e.target.value) {
+                setForm((f) => ({ ...f, budget: formatted }));
+              }
+            }
+          }}
+          placeholder="e.g. 1,50,000"
+          inputMode="numeric"
+        />
         <FormInput label="Completion (%)" type="number" min={0} max={100} value={form.progress} onChange={set("progress")} />
         <FormSelect label="Project manager" value={form.projectManager} onChange={set("projectManager")}>
           <option value="">—</option>

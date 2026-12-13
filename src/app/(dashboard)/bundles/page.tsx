@@ -14,7 +14,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, inrShort, qty, shortDate } from "@/lib/format";
+import { inr, inrRate, inrShort, qty, shortDate } from "@/lib/format";
 
 interface Sku {
   _id: string;
@@ -424,7 +424,7 @@ export default function BundlesPage() {
                               <div className="text-[12px] text-ink-500">{c.product.name}</div>
                             </td>
                             <td className="tdn">{qty(c.quantity, c.product.unit)}</td>
-                            <td className="tdn">{inr(c.rate)}</td>
+                            <td className="tdn">{inrRate(c.rate)}</td>
                             <td className={clsx("tdn", c.warehouseStock < c.quantity && "text-neg font-semibold")}>{qty(c.warehouseStock, c.product.unit)}</td>
                           </tr>
                         ))}

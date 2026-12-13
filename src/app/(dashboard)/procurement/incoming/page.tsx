@@ -26,6 +26,7 @@ interface OrderLine {
   receivedQty?: number;
   rate: number;
   amount: number;
+  billingType?: "billable" | "non-billable";
 }
 
 interface IncomingOrder {
@@ -141,12 +142,21 @@ export default function IncomingOrdersPage() {
 
   const overdueCount = orders.filter((o) => deliveryProgress(o).overdue).length;
   const todayCount = orders.filter((o) => deliveryProgress(o).label === "Arriving today").length;
-  const billableValue = orders
-    .filter((o) => o.billingType !== "non-billable")
-    .reduce((s, o) => s + o.totalAmount, 0);
-  const nonBillableValue = orders
-    .filter((o) => o.billingType === "non-billable")
-    .reduce((s, o) => s + o.totalAmount, 0);
+  // A PO can mix billable and non-billable lines, so split the value line by line
+  // and fall back to the whole-order flag for older orders that have no line tag.
+  const splitValue = (o: IncomingOrder) => {
+    if (!o.lines?.length) return { billable: o.billingType === "non-billable" ? 0 : o.totalAmount, free: o.billingType === "non-billable" ? o.totalAmount : 0 };
+    return o.lines.reduce(
+      (acc, l) => {
+        if (l.billingType === "non-billable") acc.free += l.amount;
+        else acc.billable += l.amount;
+        return acc;
+      },
+      { billable: 0, free: 0 }
+    );
+  };
+  const billableValue = orders.reduce((s, o) => s + splitValue(o).billable, 0);
+  const nonBillableValue = orders.reduce((s, o) => s + splitValue(o).free, 0);
 
   return (
     <div className="space-y-6">
@@ -256,6 +266,8 @@ export default function IncomingOrdersPage() {
                       <td className="td">
                         {o.billingType === "non-billable" ? (
                           <Chip tone="green">Non-billable · DIPL cost</Chip>
+                        ) : o.lines?.some((l) => l.billingType === "non-billable") ? (
+                          <Chip tone="amber">Mixed billing</Chip>
                         ) : (
                           <Chip tone="slate">Billable</Chip>
                         )}

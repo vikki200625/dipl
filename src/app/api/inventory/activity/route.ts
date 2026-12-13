@@ -12,7 +12,7 @@ import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePagination
  * inventory/adjust, inventory/stock/[id], projects/[id]/dispatch, .../return).
  */
 
-const MODULES = ["materials", "project_site_logs"];
+const MODULES = ["materials", "project_site_logs", "stock_transfers"];
 
 interface MaterialLite {
   _id: string;
@@ -91,6 +91,7 @@ export async function GET(req: NextRequest) {
         if (pv.purchasePrice !== undefined && nv.purchasePrice !== undefined && pv.purchasePrice !== nv.purchasePrice) {
           label = "Rate edited";
           detail = `₹${pv.purchasePrice} → ₹${nv.purchasePrice}`;
+          if (typeof nv.rateReason === "string") detail += ` · ${nv.rateReason}`;
         } else {
           label = "Material edited";
         }
@@ -102,7 +103,15 @@ export async function GET(req: NextRequest) {
         if (nv.billingType === "non-billable") detail = "non-billable";
       } else if (r.action === "update" && nv.deliveryStatus === "delivered") {
         label = "Delivery confirmed";
+      } else if (r.action === "update" && nv.rate !== undefined && pv.rate !== undefined && nv.rate !== pv.rate) {
+        label = "Dispatch rate edited";
+        detail = `₹${pv.rate} → ₹${nv.rate}`;
+        if (typeof nv.reason === "string") detail += ` · ${nv.reason}`;
       }
+    } else if (r.module === "stock_transfers") {
+      label = "Stock transferred";
+      const lineCount = Number(nv.lines) || 0;
+      detail = `${nv.transferNo ?? ""} · ${nv.from ?? ""} → ${nv.to ?? ""} · ${lineCount} line${lineCount === 1 ? "" : "s"}`;
     }
 
     return {

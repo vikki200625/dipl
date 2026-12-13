@@ -6,12 +6,12 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Building2, Download, FolderKanban, Mail, MapPin, Pencil, Phone, Warehouse } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KpiCard } from "@/components/ui/kpi-card";
-import { StatusBadge } from "@/components/ui/status-badge";
+import { StatusBadge, Chip } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
 import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { DeleteButton } from "@/components/recycle/delete-button";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { inr, qtyDual, shortDate } from "@/lib/format";
+import { inr, inrRate, qtyDual, shortDate } from "@/lib/format";
 import { rupeesInWords } from "@/lib/number-words";
 import {
   PurchaseOrderPaper,
@@ -91,11 +91,15 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
 
   const current = state && state.id === orderId ? state : null;
   const o = current?.order;
-  const download = () => o && downloadPurchaseOrderPdf(o.orderNo);
+  const download = () => o && downloadPurchaseOrderPdf(o);
 
   const { subtotal, freight, taxable, gstPercent, half, grand } = o
     ? purchaseOrderTotals(o)
     : { subtotal: 0, freight: 0, taxable: 0, gstPercent: 18, half: 0, grand: 0 };
+  const billableSubtotal = o
+    ? o.lines.filter((l) => l.billingType !== "non-billable").reduce((s, l) => s + l.amount, 0)
+    : 0;
+  const nonBillableSubtotal = subtotal - billableSubtotal;
 
   const vendorAddress = o?.vendor ? [o.vendor.address, o.vendor.city, o.vendor.state, o.vendor.pincode].filter(Boolean).join(", ") : "";
   const toInventory = o?.destination !== "project";
@@ -194,6 +198,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                         <tr>
                           <th className="th w-10">#</th>
                           <th className="th">Material</th>
+                          <th className="th">Billing</th>
                           <th className="th text-right">Ordered</th>
                           <th className="th text-right">Received</th>
                           <th className="th text-right">Balance</th>
@@ -214,13 +219,20 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                                 <div className="font-medium text-ink-900">{l.name}</div>
                                 {l.make ? <div className="text-[11.5px] text-ink-400">{l.make}</div> : null}
                               </td>
+                              <td className="td">
+                                {l.billingType === "non-billable" ? (
+                                  <Chip tone="green">Non-billable</Chip>
+                                ) : (
+                                  <Chip tone="slate">Billable</Chip>
+                                )}
+                              </td>
                               <td className="tdn">{qtyDual(ordered, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
                               <td className="tdn text-ink-500">{qtyDual(received, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
                               <td className={"tdn " + (balance > 0 ? "font-semibold text-warn" : "text-pos")}>
                                 {qtyDual(balance, l.unit, l.name, l.countedUnit, l.countedUnitSize)}
                               </td>
                               <td className="td text-[12px] text-ink-500">{l.unit}</td>
-                              <td className="tdn">{inr(l.rate)}</td>
+                              <td className="tdn">{inrRate(l.rate)}</td>
                               <td className="tdn font-medium">{inr(l.amount)}</td>
                             </tr>
                           );
@@ -231,6 +243,12 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                 </section>
 
                 <section className="card-pad space-y-2 max-w-md ml-auto w-full">
+                  {nonBillableSubtotal > 0 && (
+                    <>
+                      <TotalRow label="Billable lines" value={billableSubtotal} />
+                      <TotalRow label="DIPL cost (non-billable)" value={nonBillableSubtotal} />
+                    </>
+                  )}
                   <TotalRow label="Subtotal" value={subtotal} />
                   <TotalRow label="Freight" value={freight} />
                   <TotalRow label="Taxable value" value={taxable} />

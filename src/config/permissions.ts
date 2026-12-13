@@ -105,6 +105,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
     "inventory.issue",
     "inventory.receive",
     "inventory.adjust",
+    "inventory.transfer",
     "product.view",
     "product.create",
     "product.edit",

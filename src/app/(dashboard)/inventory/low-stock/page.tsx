@@ -25,6 +25,7 @@ interface LowStockItem {
   make?: string;
   size?: string;
   unit: string;
+  billingType?: "billable" | "non-billable";
   countedUnit?: string;
   countedUnitSize?: number;
   minStock: number;
@@ -42,6 +43,7 @@ function toRestockLine(i: LowStockItem) {
     unit: i.unit,
     quantity: i.shortBy,
     rate: i.rate,
+    billingType: i.billingType === "non-billable" ? "non-billable" : "billable",
   };
 }
 

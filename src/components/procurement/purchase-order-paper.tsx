@@ -8,6 +8,7 @@ export interface PurchaseOrderLine {
   productId: string;
   name: string;
   make?: string;
+  size?: string;
   unit: string;
   countedUnit?: string;
   countedUnitSize?: number;
@@ -16,6 +17,8 @@ export interface PurchaseOrderLine {
   receivedQty?: number;
   rate: number;
   amount: number;
+  /** Billable to the customer, or DIPL's own cost. */
+  billingType?: "billable" | "non-billable";
 }
 
 export interface PurchaseOrder {
@@ -97,10 +100,28 @@ export function PurchaseOrderPrintStyle() {
   );
 }
 
-/** "Download" saves the paper version as a PDF through the browser's print dialog; the file name follows the page title. */
-export function downloadPurchaseOrderPdf(orderNo: string) {
+/**
+ * "Download" saves the paper version as a PDF through the browser's print dialog; the file
+ * name follows the page title. Matches how the client names these themselves, e.g.
+ * "PO 258 Ajmera Investment Co. , Evana Heights, Parel East. Dt. 12-12-2026".
+ */
+export function downloadPurchaseOrderPdf(o: PurchaseOrder) {
   const previous = document.title;
-  document.title = `Purchase Order ${orderNo}`;
+  const serial = o.orderNo.match(/\d+/)?.[0] ?? o.orderNo;
+  const toInventory = o.destination !== "project";
+  const siteName = toInventory ? "Inventory / Warehouse" : (o.site?.name ?? o.project?.name ?? "");
+  const location = toInventory ? "" : (o.site?.city ?? o.project?.location ?? "");
+  const date = new Date(o.orderDate ?? o.createdAt)
+    .toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" })
+    .replace(/\//g, "-");
+
+  let title = `PO ${serial}`;
+  if (o.vendor?.vendorName) title += ` ${o.vendor.vendorName}`;
+  if (siteName) title += ` , ${siteName}`;
+  if (location) title += `, ${location}`;
+  title += `. Dt. ${date}`;
+
+  document.title = title;
   const restore = () => {
     document.title = previous;
     window.removeEventListener("afterprint", restore);
@@ -167,7 +188,8 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
         <thead>
           <tr className="font-bold text-[13px]">
             <th className={`${cell} w-12`}>Sr.No</th>
-            <th className={cell}>Material Description With Size</th>
+            <th className={cell}>Item Description</th>
+            <th className={`${cell} w-20`}>Size</th>
             <th className={`${cell} w-14`}>Unit</th>
             <th className={`${cell} w-20`}>Quantity</th>
             <th className={`${cell} w-24`}>Unit Rate</th>
@@ -181,6 +203,7 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
               <tr key={i} className="h-8 align-top">
                 <td className={`${cell} text-center`}>{l ? i + 1 : ""}</td>
                 <td className={`${cell} text-center`}>{l ? `${l.name}${l.make ? ` / ${l.make}` : ""}` : ""}</td>
+                <td className={`${cell} text-center`}>{l?.size}</td>
                 <td className={`${cell} text-center`}>{l?.unit}</td>
                 <td className={`${cell} text-center`}>{l?.quantity}</td>
                 <td className={`${cell} text-center`}>{l?.rate}</td>
