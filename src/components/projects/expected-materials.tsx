@@ -5,13 +5,15 @@ import { clsx } from "clsx";
 import { PackageSearch, Search, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { apiFetch } from "@/hooks/use-api";
+import { apiFetch, apiFetchAll } from "@/hooks/use-api";
 import { inr, inrRate } from "@/lib/format";
+import { matchesSearch } from "@/lib/search";
 
 export interface PickerSku {
   _id: string;
   sku: string;
   name: string;
+  size?: string;
   unit: string;
   purchasePrice?: number;
   category?: string;
@@ -50,13 +52,14 @@ function ProductPicker({
 
   useEffect(() => {
     if (!open || loaded) return;
-    Promise.all([apiFetch("/api/materials?limit=500&sort=name"), apiFetch("/api/materials?summary=true")]).then(([p, s]) => {
+    Promise.all([apiFetchAll("/api/materials?sort=name"), apiFetch("/api/materials?summary=true")]).then(([p, s]) => {
       if (p.success)
         setProducts(
-          p.data.map((m: { _id: string; productId: string; name: string; unit: string; purchasePrice: number; category: string }) => ({
+          p.data.map((m: { _id: string; productId: string; name: string; size?: string; unit: string; purchasePrice: number; category: string }) => ({
             _id: m._id,
             sku: m.productId,
             name: m.name,
+            size: m.size,
             unit: m.unit,
             purchasePrice: m.purchasePrice,
             category: m.category,
@@ -67,9 +70,8 @@ function ProductPicker({
     });
   }, [open, loaded]);
 
-  const q = search.trim().toLowerCase();
   const shown = products.filter(
-    (p) => (!category || p.category === category) && (!q || p.sku.toLowerCase().startsWith(q) || p.name.toLowerCase().startsWith(q))
+    (p) => (!category || p.category === category) && matchesSearch([p.sku, p.name, p.size], search),
   );
   const selectedIds = Object.keys(picked);
   const estimate = selectedIds.reduce((s, id) => s + (Number(picked[id]) || 0) * (products.find((p) => p._id === id)?.purchasePrice ?? 0), 0);
@@ -151,7 +153,10 @@ function ProductPicker({
                   </td>
                   <td className="td">
                     <div className="text-[14px] font-medium text-ink-900">{p.name}</div>
-                    <div className="font-mono text-[11px] text-ink-400">{p.sku}</div>
+                    <div className="font-mono text-[11px] text-ink-400">
+                      {p.sku}
+                      {p.size && <span className="font-sans"> · {p.size}</span>}
+                    </div>
                   </td>
                   <td className="td text-[12px] text-ink-500">{p.category || "—"}</td>
                   <td className="tdn">{p.purchasePrice ? inrRate(p.purchasePrice) : "—"}</td>

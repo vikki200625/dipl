@@ -26,8 +26,9 @@ import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { VendorModal } from "@/components/procurement/vendor-modal";
 import { Modal } from "@/components/ui/modal";
-import { apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { apiFetch, apiFetchAll, apiPost, apiPatch } from "@/hooks/use-api";
 import { inr, inrRate, qtyDual } from "@/lib/format";
+import { matchesSearch } from "@/lib/search";
 import { setNavigationGuard } from "@/lib/unsaved-guard";
 
 /* ── types ── */
@@ -440,7 +441,7 @@ function NewPrimaryOrderForm() {
     if (mode !== "browse") return;
     let cancelled = false;
     queueMicrotask(() => !cancelled && setBrowseLoading(true));
-    apiFetch("/api/materials?limit=200&sort=name").then((j) => {
+    apiFetchAll("/api/materials?sort=name").then((j) => {
       if (cancelled) return;
       if (j.success) setBrowseList(j.data);
       setBrowseLoading(false);
@@ -585,13 +586,10 @@ function NewPrimaryOrderForm() {
     setLines((prev) => prev.map((l) => ({ ...l, billingType: value })));
   }
 
-  const filteredBrowseList = useMemo(() => {
-    if (!browseFilter.trim()) return browseList;
-    const q = browseFilter.trim().toLowerCase();
-    return browseList.filter(
-      (m) => m.name.toLowerCase().startsWith(q) || m.category.toLowerCase().startsWith(q) || m.productId.toLowerCase().startsWith(q)
-    );
-  }, [browseList, browseFilter]);
+  const filteredBrowseList = useMemo(
+    () => browseList.filter((m) => matchesSearch([m.name, m.productId, m.category, m.size, m.make], browseFilter)),
+    [browseList, browseFilter],
+  );
 
   const vendorDone = !!vendorId;
   const materialsDone = lines.length > 0;

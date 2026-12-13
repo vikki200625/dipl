@@ -87,3 +87,39 @@ export function escapeRegex(value: string): string {
 export function prefixRegex(value: string) {
   return { $regex: `^${escapeRegex(value.trim())}`, $options: "i" };
 }
+
+/** Case-insensitive substring matcher — `Equal Tee`, `Tee` and `030` all hit "CPVC Equal Tee" / "CPVC-030". */
+export function containsRegex(value: string) {
+  return { $regex: escapeRegex(value.trim()), $options: "i" };
+}
+
+/**
+ * Contains matcher for product-code fields: an alphanumeric token mixing letters
+ * and digits may omit the separator, so "CPVC030" still hits productId "CPVC-030"
+ * (each character optionally followed by a hyphen). Anything else is plain contains.
+ */
+export function codeContainsRegex(value: string) {
+  const token = value.trim();
+  if (/^[A-Za-z0-9]+$/.test(token) && /[A-Za-z]/.test(token) && /\d/.test(token)) {
+    return { $regex: token.split("").map(escapeRegex).join("-?"), $options: "i" };
+  }
+  return containsRegex(token);
+}
+
+/**
+ * Tokenised contains-filter for search boxes: every whitespace-separated token
+ * must match at least one of `fields` (AND across tokens, OR across fields), so
+ * "CPVC 030", "Equal Tee" and "CPVC Equal Tee 3/4" all narrow correctly instead
+ * of demanding the query be a prefix of one whole field. Returns null for a
+ * blank query. Field names may be dotted (e.g. "mat.name") for aggregations.
+ */
+export function searchCondition(fields: string[], value: string): Record<string, unknown> | null {
+  const tokens = value.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+  const perToken = tokens.map((token) => ({
+    $or: fields.map((field) => ({
+      [field]: field.endsWith("productId") ? codeContainsRegex(token) : containsRegex(token),
+    })),
+  }));
+  return perToken.length === 1 ? perToken[0] : { $and: perToken };
+}

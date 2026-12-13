@@ -2,9 +2,39 @@ import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { Material, BILLING_TYPES } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
-import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams, prefixRegex } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams, searchCondition } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import { allocateMaterialCode } from "@/server/services/material-code";
+
+/** Fields a catalogue search matches against (contains, per token — see searchCondition). */
+const SEARCH_FIELDS = ["name", "productId", "size", "make", "modelNo"];
+
+/**
+ * Relevance rank for a search hit, so the exact code a user typed surfaces first
+ * even inside a `limit=10` dropdown: exact productId > code prefix > exact name >
+ * name prefix > code contains > name contains > size > the rest. Ties break on
+ * productId ascending (CPVC-030 before CPVC-031…), never on creation date.
+ */
+function materialSearchScore(
+  m: { productId?: unknown; name?: unknown; size?: unknown; make?: unknown; modelNo?: unknown },
+  rawQuery: string,
+): number {
+  const q = rawQuery.trim().toLowerCase();
+  const code = String(m.productId ?? "").toLowerCase();
+  const name = String(m.name ?? "").toLowerCase();
+  const size = String(m.size ?? "").toLowerCase();
+  if (code === q || code.replace(/-/g, "") === q.replace(/[\s-]/g, "")) return 1000;
+  if (code.startsWith(q)) return 500;
+  if (name === q) return 400;
+  if (name.startsWith(q)) return 300;
+  if (code.includes(q)) return 250;
+  if (name.includes(q)) return 200;
+  if (size === q) return 150;
+  if (size.includes(q)) return 100;
+  if (String(m.make ?? "").toLowerCase().includes(q)) return 50;
+  if (String(m.modelNo ?? "").toLowerCase().includes(q)) return 40;
+  return 10; // token-by-token match across fields, no single field contains the whole query
+}
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -41,25 +71,34 @@ export async function GET(req: NextRequest) {
   if (params.get("sheet")) filter.sheet = params.get("sheet");
   if (params.get("category")) filter.category = params.get("category");
 
-  if (search.trim()) {
-    const re = prefixRegex(search);
-    filter.$or = [
-      { name: re },
-      { make: re },
-      { modelNo: re },
-      { size: re },
-      { productId: re },
-    ];
-  }
+  // Contains-per-token, not prefix-only: "Equal Tee", "Tee", "030" and
+  // "CPVC 030" must all find CPVC-030 ("CPVC Equal Tee"), which a ^-anchored
+  // regex on any single field never would.
+  const condition = searchCondition(SEARCH_FIELDS, search);
+  if (condition) Object.assign(filter, condition);
 
   const sortObj: Record<string, 1 | -1> = {};
   if (sort.startsWith("-")) sortObj[sort.slice(1)] = -1;
   else sortObj[sort || "productId"] = 1;
 
-  const [data, total] = await Promise.all([
-    Material.find(filter).sort(sortObj).skip(skip).limit(limit).lean(),
-    Material.countDocuments(filter),
-  ]);
+  const searching = condition !== null;
+  const query = Material.find(filter);
+  if (!searching) query.sort(sortObj).skip(skip).limit(limit);
+  const rows = await query.lean();
+
+  let data = rows;
+  let total = rows.length;
+  if (searching) {
+    // Rank every hit, then paginate — sorting/limiting in Mongo first would bury
+    // the exact match (e.g. CPVC-030, one of 137 CPVC-* rows) below the newest 10.
+    data = rows
+      .map((m) => ({ m, score: materialSearchScore(m, search) }))
+      .sort((a, b) => b.score - a.score || String(a.m.productId).localeCompare(String(b.m.productId)))
+      .slice(skip, skip + limit)
+      .map((x) => x.m);
+  } else {
+    total = await Material.countDocuments(filter);
+  }
 
   // Attach inventory info (qty, price, date) from inventory_logs
   const materialIds = data.map((d) => d._id);

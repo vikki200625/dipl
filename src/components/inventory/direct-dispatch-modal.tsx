@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { FormSelect } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inrRate, qtyDual } from "@/lib/format";
+import { matchesSearch } from "@/lib/search";
 
 interface ProjectOption {
   _id: string;
@@ -19,6 +20,7 @@ interface BoqMaterial {
   productId: string; // Material/Product _id — what dispatch actually moves
   sku: string;
   name: string;
+  size?: string;
   unit: string;
   rate: number;
   available: number;
@@ -84,6 +86,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
           _id: string;
           sku: string;
           name: string;
+          size?: string;
           unit: string;
           purchasePrice: number;
           available: number;
@@ -99,6 +102,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
             productId: r.product._id,
             sku: r.product.sku,
             name: r.product.name,
+            size: r.product.size,
             unit: r.product.unit,
             rate: r.product.purchasePrice,
             available: r.product.available,
@@ -112,8 +116,9 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
     };
   }, [projectId]);
 
-  const q = search.trim().toLowerCase();
-  const results = q ? boq.filter((m) => m.name.toLowerCase().startsWith(q) || m.sku.toLowerCase().startsWith(q)) : boq;
+  // Contains per token, not prefix-only: "Equal Tee", "Tee" and "030" must all
+  // find CPVC-030 / "CPVC Equal Tee", which startsWith on a whole field never would.
+  const results = boq.filter((m) => matchesSearch([m.name, m.sku, m.size], search));
 
   async function dispatch() {
     if (!projectId) return setError("Choose a project.");
@@ -156,7 +161,10 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
             {picked ? (
               <div className="field flex items-center justify-between !py-1.5">
                 <div className="min-w-0">
-                  <span className="text-[13px] text-ink-900">{picked.name}</span>
+                  <span className="text-[13px] text-ink-900">
+                    {picked.name}
+                    {picked.size && <span className="text-ink-400"> · {picked.size}</span>}
+                  </span>
                   <span className="ml-2 text-[11px] text-ink-400 tnum">
                     {qtyDual(picked.available, picked.unit, picked.name, picked.countedUnit, picked.countedUnitSize)} available
                   </span>
@@ -203,7 +211,10 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
                         >
                           <div className="min-w-0">
                             <div className="text-[13px] font-medium text-ink-900 truncate">{m.name}</div>
-                            <div className="text-[11.5px] text-ink-400 font-mono">{m.sku}</div>
+                            <div className="text-[11.5px] text-ink-400 font-mono">
+                              {m.sku}
+                              {m.size && <span className="font-sans"> · {m.size}</span>}
+                            </div>
                           </div>
                           <div className="text-right shrink-0 text-[12px]">
                             <div className={clsx("tnum", m.available > 0 ? "text-ink-700" : "text-neg")}>

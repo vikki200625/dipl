@@ -6,8 +6,9 @@ import { Check, Search, Trash2, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
-import { apiFetch, apiPost } from "@/hooks/use-api";
+import { apiFetch, apiFetchAll, apiPost } from "@/hooks/use-api";
 import { inr, inrRate } from "@/lib/format";
+import { matchesSearch } from "@/lib/search";
 
 export interface RequirementMaterial {
   productId: string; // the underlying Material _id (the 393-item catalogue, what dispatch actually moves)
@@ -106,7 +107,7 @@ export function RequirementModal({
 
   useEffect(() => {
     if (!open) return;
-    apiFetch("/api/materials?limit=500").then(
+    apiFetchAll("/api/materials").then(
       (j) =>
         j.success &&
         setCatalog(
@@ -137,10 +138,14 @@ export function RequirementModal({
     }
   }
 
-  const q = search.trim().toLowerCase();
-  const results = q
-    ? materials.filter((m) => !lines.some((l) => l.productId === m.productId) && (m.name.toLowerCase().startsWith(q) || m.sku.toLowerCase().startsWith(q)))
-    : materials.filter((m) => !lines.some((l) => l.productId === m.productId));
+  const results = materials.filter(
+    (m) =>
+      !lines.some((l) => l.productId === m.productId) &&
+      matchesSearch(
+        [m.name, m.sku, m.category, catalog[m.productId]?.size, catalog[m.productId]?.make, catalog[m.productId]?.modelNo],
+        search,
+      ),
+  );
 
   useEffect(() => {
     function onClick(e: MouseEvent) {

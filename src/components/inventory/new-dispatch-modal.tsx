@@ -6,7 +6,7 @@ import { Search, Send, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
-import { apiFetch, apiPost } from "@/hooks/use-api";
+import { apiFetch, apiFetchAll, apiPost } from "@/hooks/use-api";
 import { inrRate, qtyDual, countedUnitOf } from "@/lib/format";
 
 interface ProjectOption {
@@ -25,12 +25,14 @@ interface MaterialOption {
   countedUnitSize?: number;
   available: number; // quantityToDispatch — what's actually left to send out
   purchasePrice: number;
+  billingType?: "billable" | "non-billable"; // catalogue marking — the default for a dispatched line
 }
 
 interface CartItem {
   material: MaterialOption;
   quantity: string;
   entryUnit: "native" | "piece";
+  billingType: "billable" | "non-billable";
   error?: string;
 }
 
@@ -38,7 +40,7 @@ interface Draft {
   projectId: string;
   receiverName: string;
   receiverPhone: string;
-  cart: { material: MaterialOption; quantity: string; entryUnit: "native" | "piece" }[];
+  cart: { material: MaterialOption; quantity: string; entryUnit: "native" | "piece"; billingType?: "billable" | "non-billable" }[];
 }
 
 const DRAFT_KEY = "dispatch-draft-v1";
@@ -98,6 +100,8 @@ export function NewDispatchModal({
   const [receiverPhone, setReceiverPhone] = useState("");
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<MaterialOption[]>([]);
+  /** The exact query `results` belongs to — until a fetch for the current query lands, we're still searching. */
+  const [resultsFor, setResultsFor] = useState("");
   const [highlighted, setHighlighted] = useState(0);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [sending, setSending] = useState(false);
@@ -115,6 +119,7 @@ export function NewDispatchModal({
       setReceiverPhone("");
       setSearch("");
       setResults([]);
+      setResultsFor("");
       setCart([]);
       setError("");
       setConfirmingClose(false);
@@ -128,20 +133,39 @@ export function NewDispatchModal({
   }, [open]);
 
   useEffect(() => {
-    if (!search.trim()) {
+    const query = search.trim();
+    if (!query) {
       queueMicrotask(() => setResults([]));
       return;
     }
+    let cancelled = false;
     const t = setTimeout(() => {
-      apiFetch(`/api/materials?search=${encodeURIComponent(search.trim())}&limit=10`).then((j) => {
-        if (j.success) {
-          setResults(j.data);
-          setHighlighted(0);
-        }
-      });
+      // No result cap: fetch every match (the server ranks exact codes first and
+      // pages at 500, so apiFetchAll walks all pages instead of a fixed limit=10).
+      apiFetchAll(`/api/materials?search=${encodeURIComponent(query)}`)
+        .then((j) => {
+          // A newer keystroke superseded this request while it was in flight —
+          // its (broader) rows must not overwrite the current query's results.
+          if (cancelled) return;
+          setResultsFor(query);
+          if (j.success) {
+            setResults(j.data);
+            setHighlighted(0);
+          } else {
+            setResults([]);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setResultsFor(query);
+        });
     }, 200);
-    return () => clearTimeout(t);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, [search]);
+
+  const searching = search.trim() !== "" && resultsFor !== search.trim();
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -155,7 +179,14 @@ export function NewDispatchModal({
     if (!lockedProjectName) setProjectId(d.projectId);
     setReceiverName(d.receiverName);
     setReceiverPhone(d.receiverPhone);
-    setCart(d.cart.map((it) => ({ ...it, error: undefined })));
+    setCart(
+      d.cart.map((it) => ({
+        ...it,
+        // Drafts saved before per-line billing existed: fall back to the catalogue marking.
+        billingType: it.billingType ?? (it.material.billingType === "non-billable" ? "non-billable" : "billable"),
+        error: undefined,
+      })),
+    );
     setDraftNotice(null);
   }
 
@@ -167,10 +198,11 @@ export function NewDispatchModal({
   function add(m: MaterialOption) {
     setSearch("");
     setResults([]);
+    setResultsFor("");
     setError("");
     setCart((list) => {
       if (list.some((it) => it.material._id === m._id)) return list;
-      return [...list, { material: m, quantity: "", entryUnit: countedUnitOf(m.unit, m.name, m.countedUnit, m.countedUnitSize) ? "piece" : "native" }];
+      return [...list, { material: m, quantity: "", entryUnit: countedUnitOf(m.unit, m.name, m.countedUnit, m.countedUnitSize) ? "piece" : "native", billingType: m.billingType === "non-billable" ? "non-billable" : "billable" }];
     });
   }
 
@@ -180,6 +212,10 @@ export function NewDispatchModal({
 
   function setQuantity(id: string, quantity: string) {
     setCart((list) => list.map((it) => (it.material._id === id ? { ...it, quantity, error: undefined } : it)));
+  }
+
+  function setBilling(id: string, billingType: "billable" | "non-billable") {
+    setCart((list) => list.map((it) => (it.material._id === id ? { ...it, billingType, error: undefined } : it)));
   }
 
   // Switching entry unit converts whatever's already typed, so the number keeps its meaning.
@@ -239,7 +275,7 @@ export function NewDispatchModal({
       projectId,
       receiverName,
       receiverPhone,
-      cart: cart.map(({ material, quantity, entryUnit }) => ({ material, quantity, entryUnit })),
+      cart: cart.map(({ material, quantity, entryUnit, billingType }) => ({ material, quantity, entryUnit, billingType })),
     });
     setConfirmingClose(false);
     onClose();
@@ -272,6 +308,7 @@ export function NewDispatchModal({
       const res = await apiPost(`/api/projects/${projectId}/dispatch`, {
         material: it.material._id,
         quantity: stockQtyFor(it),
+        billingType: it.billingType,
         receiverName: receiverName.trim() || undefined,
         receiverPhone: receiverPhone.trim() || undefined,
       });
@@ -405,6 +442,7 @@ export function NewDispatchModal({
                       <div className="text-[11.5px] text-ink-400">
                         {m.productId}
                         {m.size && ` · ${m.size}`}
+                        {m.billingType === "non-billable" && " · Non-billable"}
                         {already && " · already added"}
                       </div>
                     </div>
@@ -417,7 +455,12 @@ export function NewDispatchModal({
               })}
             </div>
           )}
-          {search.trim() && results.length === 0 && (
+          {searching && results.length === 0 && (
+            <div className="absolute z-10 mt-1 w-full card px-3 py-3 text-center text-[12.5px] text-ink-400 shadow-lg">
+              Searching…
+            </div>
+          )}
+          {search.trim() && !searching && results.length === 0 && (
             <div className="absolute z-10 mt-1 w-full card px-3 py-3 text-center text-[12.5px] text-ink-400 shadow-lg">
               No materials match “{search.trim()}”.
             </div>
@@ -441,6 +484,15 @@ export function NewDispatchModal({
                         · {qtyDual(it.material.available, it.material.unit, it.material.name, it.material.countedUnit, it.material.countedUnitSize)} available
                       </span>
                     </div>
+                    <select
+                      aria-label={`Billing type for ${it.material.name}`}
+                      value={it.billingType}
+                      onChange={(e) => setBilling(it.material._id, e.target.value as "billable" | "non-billable")}
+                      className="field !w-32 !py-1 mt-1 text-[11.5px]"
+                    >
+                      <option value="billable">Billable</option>
+                      <option value="non-billable">Non-billable</option>
+                    </select>
                     {it.error && <p className="mt-1 text-[11.5px] text-neg">{it.error}</p>}
                   </div>
 

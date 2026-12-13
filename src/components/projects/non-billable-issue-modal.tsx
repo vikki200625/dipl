@@ -5,13 +5,15 @@ import { Search, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormTextarea } from "@/components/ui/form-field";
-import { apiFetch, apiPost } from "@/hooks/use-api";
+import { apiFetchAll, apiPost } from "@/hooks/use-api";
 import { inrRate, qtyDual } from "@/lib/format";
+import { matchesSearch } from "@/lib/search";
 
 interface StockMaterial {
   _id: string;
   productId: string;
   name: string;
+  size?: string;
   unit: string;
   category?: string;
   available: number;
@@ -46,7 +48,7 @@ export function NonBillableIssueModal({
 
   useEffect(() => {
     if (!open) return;
-    apiFetch("/api/materials?limit=500&sort=productId").then((j) => j.success && setCatalog(j.data));
+    apiFetchAll("/api/materials?sort=productId").then((j) => j.success && setCatalog(j.data));
   }, [open]);
 
   function reset() {
@@ -61,10 +63,9 @@ export function NonBillableIssueModal({
   }
 
   const hits = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return [];
+    if (!search.trim()) return [];
     return catalog
-      .filter((m) => m.name.toLowerCase().startsWith(q) || m.productId.toLowerCase().startsWith(q))
+      .filter((m) => matchesSearch([m.name, m.productId, m.size], search))
       .slice(0, 30);
   }, [catalog, search]);
 
@@ -138,7 +139,10 @@ export function NonBillableIssueModal({
                   className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-paper-100"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-ink-900">{m.name}</div>
+                    <div className="truncate text-[13px] font-medium text-ink-900">
+                      {m.name}
+                      {m.size && <span className="text-ink-400"> · {m.size}</span>}
+                    </div>
                     <div className="font-mono text-[11.5px] text-ink-400">
                       {m.productId} · {qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} available
                     </div>
@@ -155,7 +159,10 @@ export function NonBillableIssueModal({
 
         {selected && (
           <div className="border border-paper-200 p-3">
-            <div className="text-[13.5px] font-medium text-ink-900">{selected.name}</div>
+            <div className="text-[13.5px] font-medium text-ink-900">
+              {selected.name}
+              {selected.size && <span className="text-ink-400"> · {selected.size}</span>}
+            </div>
             <div className="font-mono text-[11.5px] text-ink-400">
               {selected.productId} ·{" "}
               {qtyDual(selected.available, selected.unit, selected.name, selected.countedUnit, selected.countedUnitSize)} available · cost{" "}

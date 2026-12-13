@@ -133,3 +133,22 @@ export async function apiFetch(url: string) {
   const res = await fetch(url);
   return safeJson(res);
 }
+
+/**
+ * Fetches every page of a paginated list endpoint and returns one
+ * `{ success, data }` result like apiFetch. List endpoints cap `limit`
+ * server-side (500), so a single `limit=500` fetch silently drops every row
+ * past the cap — catalogue pickers that search client-side need all pages.
+ * The URL must not already carry limit/page params; this drives pagination.
+ */
+export async function apiFetchAll(url: string, pageSize = 500) {
+  const sep = url.includes("?") ? "&" : "?";
+  const first = await apiFetch(`${url}${sep}limit=${pageSize}&page=1`);
+  if (first.success === false || !first.data) return first;
+  const pages: number = first.pagination?.pages ?? 1;
+  if (pages <= 1) return first;
+  const rest = await Promise.all(
+    Array.from({ length: pages - 1 }, (_, i) => apiFetch(`${url}${sep}limit=${pageSize}&page=${i + 2}`)),
+  );
+  return { success: true, data: [first, ...rest].flatMap((j) => (j.success ? j.data : [])) };
+}

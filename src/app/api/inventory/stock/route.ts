@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import type { PipelineStage } from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { InventoryLog } from "@/server/models/inventory-log";
-import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams, prefixRegex } from "@/lib/api-utils";
+import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams, searchCondition } from "@/lib/api-utils";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -33,19 +33,11 @@ export async function GET(req: NextRequest) {
     pipeline.push({ $match: { "mat.sheet": params.get("sheet") } });
   }
 
-  // Text search across productId, name, make, size
-  if (search.trim()) {
-    const re = prefixRegex(search);
-    pipeline.push({
-      $match: {
-        $or: [
-          { productId: re },
-          { "mat.name": re },
-          { "mat.make": re },
-          { "mat.size": re },
-        ],
-      },
-    });
+  // Text search across productId, name, make, size — contains per token, so
+  // "Equal Tee" / "030" find CPVC-030 instead of demanding a field prefix.
+  const condition = searchCondition(["productId", "mat.name", "mat.make", "mat.size"], search);
+  if (condition) {
+    pipeline.push({ $match: condition });
   }
 
   // Project into flat shape
