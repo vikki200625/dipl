@@ -16,6 +16,10 @@ const EPS = 1e-6;
 export interface TransferLineInput {
   material: string;
   quantity: number;
+  /** Which nature's balance to move when the source project holds the material
+      as both billable and non-billable. Optional when only one nature exists
+      (and always derived from the catalogue marking for inventory sources). */
+  billingType?: "billable" | "non-billable";
 }
 
 export interface CreateTransferInput {
@@ -81,7 +85,9 @@ async function resolveTransferLines(input: CreateTransferInput, freed: Map<strin
 
   const ids = input.lines.map((l) => l.material);
   if (ids.some((id) => !mongoose.isValidObjectId(id))) throw new TransferError("One of the materials is invalid");
-  if (new Set(ids).size !== ids.length) throw new TransferError("A material can appear only once");
+  const pairKeys = input.lines.map((l) => `${l.material}|${l.billingType ?? ""}`);
+  if (new Set(pairKeys).size !== pairKeys.length)
+    throw new TransferError("A material can appear only once per billing nature");
   if (input.lines.some((l) => !Number.isFinite(l.quantity) || !(l.quantity > 0)))
     throw new TransferError("Every line needs a quantity above zero");
 
@@ -105,15 +111,28 @@ async function resolveTransferLines(input: CreateTransferInput, freed: Map<strin
   let resolved: ResolvedLine[];
   if (input.fromType === "project") {
     const available = await transferableMaterials(input.fromProject!);
-    const byId = new Map(available.map((m) => [m.materialId, m]));
+    const rowsByMaterial = new Map<string, typeof available>();
+    for (const r of available) {
+      const arr = rowsByMaterial.get(r.materialId) ?? [];
+      arr.push(r);
+      rowsByMaterial.set(r.materialId, arr);
+    }
     resolved = input.lines.map((l) => {
       const m = materialById.get(l.material)!;
-      const row = byId.get(l.material);
-      const balance = (row?.balance ?? 0) + (freed.get(l.material) ?? 0);
+      const candidates = rowsByMaterial.get(l.material) ?? [];
+      // The same material can sit at the project as billable AND non-billable
+      // stock; the moves must name which nature they draw from.
+      const row =
+        candidates.find((r) => r.billingType === l.billingType) ??
+        (l.billingType ? undefined : candidates.length === 1 ? candidates[0] : undefined);
+      if (!l.billingType && candidates.length > 1)
+        throw new TransferError(`${m.name} exists at ${fromProject!.name} as both billable and non-billable stock — pick which nature to move`);
+      const nature = (row?.billingType ?? l.billingType ?? "billable") as "billable" | "non-billable";
+      const balance = (row?.balance ?? 0) + (freed.get(`${l.material}|${nature}`) ?? 0);
       if (l.quantity > balance + EPS)
-        throw new TransferError(`Only ${balance} ${m.unit} of ${m.name} available at ${fromProject!.name}`);
+        throw new TransferError(`Only ${balance} ${m.unit} of ${m.name} (${nature === "non-billable" ? "non-billable" : "billable"}) available at ${fromProject!.name}`);
       // Preserve the source row's billing nature on both legs of the transfer.
-      return { materialId: l.material, quantity: l.quantity, rate: row?.rate ?? 0, billingType: row?.billingType === "non-billable" ? "non-billable" : "billable" };
+      return { materialId: l.material, quantity: l.quantity, rate: row?.rate ?? 0, billingType: nature };
     });
   } else {
     const logs = await InventoryLog.find({ material: { $in: ids } }).lean();
@@ -121,10 +140,11 @@ async function resolveTransferLines(input: CreateTransferInput, freed: Map<strin
     resolved = input.lines.map((l) => {
       const m = materialById.get(l.material)!;
       const log = byId.get(l.material);
-      const available = (log?.quantityToDispatch ?? 0) + (freed.get(l.material) ?? 0);
+      const nature: "billable" | "non-billable" = m.billingType === "non-billable" ? "non-billable" : "billable";
+      const available = (log?.quantityToDispatch ?? 0) + (freed.get(`${l.material}|${nature}`) ?? freed.get(l.material) ?? 0);
       if (l.quantity > available + EPS)
         throw new TransferError(`Only ${available} ${m.unit} of ${m.name} available in inventory`);
-      return { materialId: l.material, quantity: l.quantity, rate: log?.purchasePrice ?? 0, billingType: m.billingType === "non-billable" ? "non-billable" : "billable" };
+      return { materialId: l.material, quantity: l.quantity, rate: log?.purchasePrice ?? 0, billingType: nature };
     });
   }
 
@@ -171,7 +191,7 @@ async function writeTransferLines(
   const lines: IStockTransferLine[] = [];
   for (const r of resolved) {
     const m = materialById.get(r.materialId)!;
-    const value = r.quantity * r.rate;
+    const value = Math.round(r.quantity * r.rate * 100) / 100;
 
     if (input.fromType === "project") {
       await ProjectSiteLog.create({
@@ -253,6 +273,7 @@ async function writeTransferLines(
       quantity: r.quantity,
       rate: r.rate,
       value,
+      billingType: r.billingType,
     });
   }
   return { lines, challanNo };
@@ -278,7 +299,7 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
     toType: input.toType,
     toProject: toProject?._id,
     lines,
-    totalValue: lines.reduce((s, l) => s + l.value, 0),
+    totalValue: Math.round(lines.reduce((s, l) => s + l.value, 0) * 100) / 100,
     challanNo,
     senderName: input.senderName,
     senderPhone: input.senderPhone,
@@ -317,7 +338,10 @@ async function assertReversible(transfer: IStockTransfer) {
       const deliveredQty = entries.filter((e) => e.deliveryStatus === "delivered").reduce((s, e) => s + e.quantity, 0);
       if (deliveredQty > EPS) {
         const { materials } = await computeEconomics({ _id: transfer.toProject! });
-        const row = materials.find((m) => m.source === "material" && String(m.productId) === String(line.material));
+        const row =
+          materials.find(
+            (m) => m.source === "material" && String(m.productId) === String(line.material) && m.billingType === (line.billingType ?? "billable"),
+          ) ?? materials.find((m) => m.source === "material" && String(m.productId) === String(line.material));
         const balance = row?.balance ?? 0;
         if (balance < deliveredQty - EPS)
           throw new TransferError(`Can't change this transfer — ${line.name} has already been consumed or moved on at the destination project`);
@@ -393,7 +417,11 @@ export async function updateStockTransfer(id: string, input: CreateTransferInput
     transfer.fromType === input.fromType &&
     (input.fromType === "inventory" || String(transfer.fromProject ?? "") === String(input.fromProject ?? ""));
   const freed = new Map<string, number>();
-  if (sameSource) for (const l of transfer.lines) freed.set(String(l.material), (freed.get(String(l.material)) ?? 0) + l.quantity);
+  if (sameSource)
+    for (const l of transfer.lines) {
+      const k = `${String(l.material)}|${l.billingType ?? "billable"}`;
+      freed.set(k, (freed.get(k) ?? 0) + l.quantity);
+    }
 
   const { materialById, fromProject, toProject, resolved, fromLabel, toLabel } = await resolveTransferLines(input, freed);
 
@@ -409,7 +437,7 @@ export async function updateStockTransfer(id: string, input: CreateTransferInput
     toType: input.toType,
     toProject: toProject?._id,
     lines,
-    totalValue: lines.reduce((s, l) => s + l.value, 0),
+    totalValue: Math.round(lines.reduce((s, l) => s + l.value, 0) * 100) / 100,
     challanNo,
     senderName: input.senderName,
     senderPhone: input.senderPhone,

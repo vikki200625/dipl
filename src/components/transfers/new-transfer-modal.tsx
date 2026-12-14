@@ -27,7 +27,11 @@ interface Line {
   countedUnitSize?: number;
   available: number;
   quantity: string;
+  /** Which nature's balance this line draws from, when the source holds both. */
+  billingType?: "billable" | "non-billable";
 }
+
+const lineKey = (l: { materialId: string; billingType?: string }) => `${l.materialId}|${l.billingType ?? ""}`;
 
 /** A project's own fixed end of the move — set when opened from a project page, so that side can't be changed. */
 export interface LockedParty {
@@ -41,7 +45,7 @@ export interface EditingTransfer {
   fromProject?: { _id: string } | null;
   toType: Party;
   toProject?: { _id: string } | null;
-  lines: { material: string; productId: string; name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number; quantity: number }[];
+  lines: { material: string; productId: string; name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number; quantity: number; billingType?: string }[];
   senderName?: string;
   senderPhone?: string;
   receiverName?: string;
@@ -109,6 +113,7 @@ export function NewTransferModal({
               countedUnitSize: l.countedUnitSize,
               available: l.quantity,
               quantity: String(l.quantity),
+              billingType: l.billingType === "non-billable" ? "non-billable" : l.billingType === "billable" ? "billable" : undefined,
             }))
           : []
       );
@@ -126,9 +131,12 @@ export function NewTransferModal({
   // it's undone, available again only while the form still points at that same from-side.
   const sameSourceAsEditing =
     !!editing && fromType === editing.fromType && (fromType === "inventory" ? true : fromProjectId === (editing.fromProject?._id ?? ""));
-  function freedQty(materialId: string) {
+  function freedQty(materialId: string, billingType?: string) {
     if (!sameSourceAsEditing) return 0;
-    return editing!.lines.filter((l) => l.material === materialId).reduce((s, l) => s + l.quantity, 0);
+    const nature = billingType ?? "billable";
+    return editing!.lines
+      .filter((l) => l.material === materialId && (l.billingType ?? "billable") === nature)
+      .reduce((s, l) => s + l.quantity, 0);
   }
 
   // Live inventory availability for lines an edit inherited that are sourced from inventory —
@@ -155,9 +163,11 @@ export function NewTransferModal({
 
   /** The true cap for a line already on the form: its live balance plus whatever the edit's own undo frees up. */
   function effectiveAvailable(l: Line): number {
-    const freed = freedQty(l.materialId);
+    const freed = freedQty(l.materialId, l.billingType);
     if (fromType === "project") {
-      const match = projectMaterials.find((m) => m.materialId === l.materialId);
+      const match = projectMaterials.find(
+        (m) => m.materialId === l.materialId && (m.billingType ?? "billable") === (l.billingType ?? "billable"),
+      );
       if (match) return match.available + freed;
     } else if (l.materialId in invAvailable) {
       return invAvailable[l.materialId] + freed;
@@ -181,7 +191,7 @@ export function NewTransferModal({
       (j) =>
         j.success &&
         setProjectMaterials(
-          j.data.map((m: { materialId: string; sku: string; name: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number; balance: number }) => ({
+          j.data.map((m: { materialId: string; sku: string; name: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number; balance: number; billingType?: string }) => ({
             materialId: m.materialId,
             productId: m.sku,
             name: m.name,
@@ -191,6 +201,7 @@ export function NewTransferModal({
             countedUnitSize: m.countedUnitSize,
             available: m.balance,
             quantity: "",
+            billingType: m.billingType === "non-billable" ? ("non-billable" as const) : ("billable" as const),
           }))
         )
     );
@@ -205,7 +216,7 @@ export function NewTransferModal({
       apiFetch(`/api/materials?search=${encodeURIComponent(search.trim())}&limit=10`).then((j) => {
         if (j.success)
           setResults(
-            j.data.map((m: { _id: string; productId: string; name: string; size?: string; unit: string; available: number; countedUnit?: string; countedUnitSize?: number }) => ({
+            j.data.map((m: { _id: string; productId: string; name: string; size?: string; unit: string; available: number; countedUnit?: string; countedUnitSize?: number; billingType?: string }) => ({
               materialId: m._id,
               productId: m.productId,
               name: m.name,
@@ -215,6 +226,7 @@ export function NewTransferModal({
               countedUnitSize: m.countedUnitSize,
               available: m.available,
               quantity: "1",
+              billingType: m.billingType === "non-billable" ? ("non-billable" as const) : undefined,
             }))
           );
       });
@@ -231,11 +243,11 @@ export function NewTransferModal({
   }, []);
 
   const projectSearchMatches = search.trim()
-    ? projectMaterials.filter((m) => !lines.some((l) => l.materialId === m.materialId) && m.name.toLowerCase().includes(search.trim().toLowerCase()))
+    ? projectMaterials.filter((m) => !lines.some((l) => lineKey(l) === lineKey(m)) && m.name.toLowerCase().includes(search.trim().toLowerCase()))
     : [];
 
   function addLine(l: Line) {
-    setLines((prev) => (prev.some((x) => x.materialId === l.materialId) ? prev : [...prev, { ...l, quantity: l.quantity || "1" }]));
+    setLines((prev) => (prev.some((x) => lineKey(x) === lineKey(l)) ? prev : [...prev, { ...l, quantity: l.quantity || "1" }]));
     setSearch("");
     setResults([]);
   }
@@ -265,7 +277,7 @@ export function NewTransferModal({
       fromProject: fromType === "project" ? fromProjectId : undefined,
       toType,
       toProject: toType === "project" ? toProjectId : undefined,
-      lines: lines.map((l) => ({ material: l.materialId, quantity: Number(l.quantity) })),
+      lines: lines.map((l) => ({ material: l.materialId, quantity: Number(l.quantity), billingType: l.billingType })),
       senderName: senderName.trim() || undefined,
       senderPhone: senderPhone.trim() || undefined,
       receiverName: receiverName.trim() || undefined,
@@ -382,19 +394,22 @@ export function NewTransferModal({
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
-              {(fromType === "inventory" ? results : projectSearchMatches).filter((m) => !lines.some((l) => l.materialId === m.materialId)).length > 0 && (
+              {(fromType === "inventory" ? results : projectSearchMatches).filter((m) => !lines.some((l) => lineKey(l) === lineKey(m))).length > 0 && (
                 <div className="absolute z-10 mt-1 w-full max-h-72 overflow-y-auto card divide-y divide-paper-200 shadow-lg">
                   {(fromType === "inventory" ? results : projectSearchMatches)
-                    .filter((m) => !lines.some((l) => l.materialId === m.materialId))
+                    .filter((m) => !lines.some((l) => lineKey(l) === lineKey(m)))
                     .map((m) => (
                       <button
-                        key={m.materialId}
+                        key={lineKey(m)}
                         type="button"
                         onClick={() => addLine(m)}
                         className="w-full text-left px-3.5 py-3 flex items-center justify-between gap-4 hover:bg-paper-100 transition-colors"
                       >
                         <div className="min-w-0">
-                          <div className="text-[13.5px] font-medium text-ink-900 truncate">{m.name}</div>
+                          <div className="text-[13.5px] font-medium text-ink-900 truncate">
+                            {m.name}
+                            {m.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
+                          </div>
                           <div className="mt-0.5 text-[11.5px] text-ink-400 font-mono">
                             {m.productId}
                             {m.size && <span className="font-sans"> · {m.size}</span>}
@@ -429,9 +444,12 @@ export function NewTransferModal({
               </thead>
               <tbody>
                 {lines.map((l, i) => (
-                  <tr key={l.materialId}>
+                  <tr key={lineKey(l)}>
                     <td className="px-3 py-2.5">
-                      <div className="text-[13px] font-medium text-ink-900">{l.name}</div>
+                      <div className="text-[13px] font-medium text-ink-900">
+                        {l.name}
+                        {l.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
+                      </div>
                       <div className="text-[11.5px] text-ink-400 font-mono">
                         {l.productId}
                         {l.size && <span className="font-sans"> · {l.size}</span>}

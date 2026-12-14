@@ -167,7 +167,7 @@ export function RequirementModal({
               name: m.name,
               unit: m.unit,
               quantity: "1",
-              rate: String(m.rate || ""),
+              rate: m.rate ? String(Math.round(m.rate * 100) / 100) : "",
               billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
             },
           ]
@@ -216,8 +216,13 @@ export function RequirementModal({
     }
   }
 
+  // Total shown is the client-billable value; free lines contribute nothing to it.
   const total = useMemo(
-    () => lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0),
+    () =>
+      lines.reduce(
+        (s, l) => s + (l.billingType === "non-billable" ? 0 : (Number(l.quantity) || 0) * (Number(l.rate) || 0)),
+        0,
+      ),
     [lines]
   );
 
@@ -230,13 +235,17 @@ export function RequirementModal({
     setSubmitting(true);
     setError("");
     for (const l of lines) {
+      const typedRate = Number(l.rate);
       const res = await apiPost(`/api/projects/${projectId}/dispatch`, {
         material: l.productId,
         quantity: Number(l.quantity),
         requestOnly: true,
         expectedDate,
-        // Each line carries its own billing nature; non-billable lines are zero-rated.
+        // Each line carries its own billing nature. A typed rate on a billable
+        // line is honoured as the fallback price; non-billable lines take their
+        // real stock cost server-side (they just aren't charged to the client).
         billingType: l.billingType,
+        ...(l.billingType === "billable" && l.rate.trim() !== "" && Number.isFinite(typedRate) ? { rate: typedRate } : {}),
       });
       if (res.success === false) {
         setSubmitting(false);
@@ -358,7 +367,7 @@ export function RequirementModal({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-[13px] font-medium text-ink-900">Additional materials</div>
-                <p className="text-[11.5px] text-ink-500">Added as non-billable by default — no rate, so no cost is booked. Can be changed per line.</p>
+                <p className="text-[11.5px] text-ink-500">Added as non-billable by default — DIPL&apos;s cost, not charged to the client. Can be changed per line.</p>
               </div>
               <button type="button" onClick={() => setExtraOpen((o) => !o)} className="btn-ghost !px-2.5 !py-1 !text-[12px]">
                 {extraOpen ? "Hide" : "Add additional material"}
@@ -468,7 +477,11 @@ export function RequirementModal({
                       <div className="text-right">
                         <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">Amount</span>
                         <div className="tnum py-2 text-[13px] font-medium text-ink-900">
-                          {inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
+                          {l.billingType === "non-billable" ? (
+                            <span className="text-ink-400">Free</span>
+                          ) : (
+                            inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))
+                          )}
                         </div>
                       </div>
                     </div>
@@ -539,7 +552,11 @@ export function RequirementModal({
                             )}
                           </td>
                           <td className="px-2 py-1.5 text-right tnum text-[12.5px] font-medium">
-                            {inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
+                            {l.billingType === "non-billable" ? (
+                              <span className="text-ink-400">Free</span>
+                            ) : (
+                              inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))
+                            )}
                           </td>
                           <td className="px-1 py-1.5 text-center">
                             <button type="button" onClick={() => removeLine(i)} className="p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>

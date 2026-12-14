@@ -140,10 +140,11 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
     },
     // Old rows without a snapshot fall back to the catalogue price; new rows
     // keep the rate stored on the movement (now the weighted average).
-    { $addFields: { displayRate: { $ifNull: ["$rate", "$catalogPrice"] } } },
+    // Rounded so float dust never reaches the page (rates 4dp, money 2dp).
+    { $addFields: { displayRate: { $round: [{ $ifNull: ["$rate", "$catalogPrice"] }, 4] } } },
     {
       $addFields: {
-        displayValue: { $ifNull: ["$value", { $multiply: ["$quantity", "$displayRate"] }] },
+        displayValue: { $round: [{ $ifNull: ["$value", { $multiply: ["$quantity", "$displayRate"] }] }, 2] },
       },
     },
     ...(Object.keys(match).length ? [{ $match: match } as PipelineStage] : []),

@@ -54,8 +54,11 @@ export interface ProjectEconomics {
   materialAllocated: number;
   materialConsumed: number;
   materialReturned: number;
-  /** DIPL's cost of non-billable material issued to site — not charged to the client. */
+  /** DIPL's cost of non-billable material CONSUMED at site — not charged to the client.
+      Same consumed basis as materialConsumed, so billable = materialConsumed − nonBillableCost. */
   nonBillableCost: number;
+  /** DIPL's cost of non-billable material ALLOCATED (delivered) to site, consumed or not. */
+  nonBillableAllocated: number;
   atSite: number;
   labour: number;
   other: number;
@@ -104,6 +107,10 @@ interface MaterialAcc {
 // billed on one requirement and supplied free on another, so those stay separate.
 const materialKey = (projectId: string, code: string, billingType: "billable" | "non-billable" = "billable") =>
   `${projectId}\u0000${code}\u0000${billingType}`;
+
+/** Money to 2dp, quantities to 4dp — kills float dust (e.g. 229.52999999999997) at the source. */
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /**
  * Build material rows from BOTH old ProjectMaterial AND new ProjectSiteLog collections,
@@ -200,9 +207,22 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
           project: "$project",
           material: "$material",
           productId: "$productId",
-          // Legacy rows have no billingType but do have `complimentary`; those were
-          // migrated, but keep the fallback so old data still classifies correctly.
-          billingType: { $cond: [{ $eq: ["$billingType", "non-billable"] }, "non-billable", "billable"] },
+          // Legacy rows may have no billingType but do have `complimentary`.
+          // Precedence (same as supply-register/GRN-excel): an explicit billingType
+          // wins; only when it is absent does complimentary decide.
+          billingType: {
+            $cond: [
+              { $eq: ["$billingType", "non-billable"] },
+              "non-billable",
+              {
+                $cond: [
+                  { $and: [{ $eq: [{ $ifNull: ["$billingType", ""] }, ""] }, { $eq: ["$complimentary", true] }] },
+                  "non-billable",
+                  "billable",
+                ],
+              },
+            ],
+          },
         },
         rate: { $first: "$rate" },
         referenceNo: { $first: "$referenceNo" },
@@ -352,12 +372,15 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
       byBand.set(key, cur);
     }
     const priceBreakdown = [...byBand.values()]
-      .map((b) => ({
-        rate: b.rate,
-        quantity: b.quantity,
-        value: b.quantity * b.rate,
-        ...(b.date ? { date: b.date } : {}),
-      }))
+      .map((b) => {
+        const quantity = r4(b.quantity);
+        return {
+          rate: b.rate,
+          quantity,
+          value: r2(quantity * b.rate),
+          ...(b.date ? { date: b.date } : {}),
+        };
+      })
       .sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0) || a.rate - b.rate);
     const bandQty = priceBreakdown.reduce((s, b) => s + b.quantity, 0);
 
@@ -372,9 +395,13 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     const { bands: _bands, ...row } = acc;
     return {
       ...row,
+      planned: r4(row.planned),
+      allocated: r4(row.allocated),
+      consumed: r4(row.consumed),
+      returned: r4(row.returned),
       rate,
-      balance,
-      balanceValue: balance * rate,
+      balance: r4(balance),
+      balanceValue: r2(balance * rate),
       priceBreakdown,
     };
   });
@@ -420,18 +447,20 @@ export async function computeEconomics(filter: Record<string, unknown> = {}) {
 
     const progress = p.progress ?? 0;
     const pct = progress / 100;
-    const contractValue = b ? b.supply + b.install : p.budget ?? 0;
-    const earned = contractValue * pct;
-    const materialConsumed = mine.reduce((s, r) => s + r.consumed * r.rate, 0);
-    const nonBillableCost = mine
-      .filter((r) => r.billingType === "non-billable")
-      .reduce((s, r) => s + r.allocated * r.rate, 0);
-    const labour = costOf("labour");
-    const other = costOf("transport") + costOf("overhead") + costOf("other");
-    const totalCost = materialConsumed + labour + other;
-    const contribution = earned - totalCost;
-    const materialEarned = (b?.supply ?? 0) * pct;
-    const labourEarned = (b?.install ?? 0) * pct;
+    const boqSupply = r2(b?.supply ?? 0);
+    const boqInstall = r2(b?.install ?? 0);
+    const contractValue = r2(b ? boqSupply + boqInstall : p.budget ?? 0);
+    const earned = r2(contractValue * pct);
+    const materialConsumed = r2(mine.reduce((s, r) => s + r.consumed * r.rate, 0));
+    const nonBillableRows = mine.filter((r) => r.billingType === "non-billable");
+    const nonBillableCost = r2(nonBillableRows.reduce((s, r) => s + r.consumed * r.rate, 0));
+    const nonBillableAllocated = r2(nonBillableRows.reduce((s, r) => s + r.allocated * r.rate, 0));
+    const labour = r2(costOf("labour"));
+    const other = r2(costOf("transport") + costOf("overhead") + costOf("other"));
+    const totalCost = r2(materialConsumed + labour + other);
+    const contribution = r2(earned - totalCost);
+    const materialEarned = r2(boqSupply * pct);
+    const labourEarned = r2(boqInstall * pct);
 
     return {
       id,
@@ -442,11 +471,12 @@ export async function computeEconomics(filter: Record<string, unknown> = {}) {
       progress,
       contractValue,
       earned,
-      materialAllocated: mine.reduce((s, r) => s + r.allocated * r.rate, 0),
+      materialAllocated: r2(mine.reduce((s, r) => s + r.allocated * r.rate, 0)),
       materialConsumed,
       nonBillableCost,
-      materialReturned: mine.reduce((s, r) => s + r.returned * r.rate, 0),
-      atSite: mine.reduce((s, r) => s + r.balanceValue, 0),
+      nonBillableAllocated,
+      materialReturned: r2(mine.reduce((s, r) => s + r.returned * r.rate, 0)),
+      atSite: r2(mine.reduce((s, r) => s + r.balanceValue, 0)),
       labour,
       other,
       totalCost,
@@ -454,12 +484,12 @@ export async function computeEconomics(filter: Record<string, unknown> = {}) {
       margin: earned > 0 ? contribution / earned : null,
       boq: {
         lines: b?.lines ?? 0,
-        supply: b?.supply ?? 0,
-        install: b?.install ?? 0,
+        supply: boqSupply,
+        install: boqInstall,
         materialEarned,
-        materialVariance: b && earned > 0 ? materialConsumed - materialEarned : null,
+        materialVariance: b && earned > 0 ? r2(materialConsumed - materialEarned) : null,
         labourEarned,
-        labourVariance: b && earned > 0 ? labour - labourEarned : null,
+        labourVariance: b && earned > 0 ? r2(labour - labourEarned) : null,
       },
     };
   });

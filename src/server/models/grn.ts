@@ -2,9 +2,10 @@ import mongoose, { Schema, type Document } from "mongoose";
 
 /**
  * Goods received note — a challan summary of material received at a project site.
- * Each GRN takes the project's delivered dispatch days that no earlier GRN covers,
- * so a project's GRNs run 1st, 2nd, 3rd … The quantities are not copied here:
- * they are read live from the delivered dispatches for the listed days.
+ * Exactly ONE GRN per project (sequence 1): generating again appends the newly
+ * delivered days to its `days` list rather than creating a per-day GRN. The
+ * quantities are not copied here: they are read live from the delivered
+ * dispatches for the listed days.
  */
 export interface IGrn extends Document {
   grnNo: string;

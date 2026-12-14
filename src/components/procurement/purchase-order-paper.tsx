@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { PO_LETTERHEAD } from "@/config/brand";
+import { qty } from "@/lib/format";
 import { rupeesInWords } from "@/lib/number-words";
 
 export interface PurchaseOrderLine {
@@ -205,8 +206,8 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
                 <td className={`${cell} text-center`}>{l ? `${l.name}${l.make ? ` / ${l.make}` : ""}` : ""}</td>
                 <td className={`${cell} text-center`}>{l?.size}</td>
                 <td className={`${cell} text-center`}>{l?.unit}</td>
-                <td className={`${cell} text-center`}>{l?.quantity}</td>
-                <td className={`${cell} text-center`}>{l?.rate}</td>
+                <td className={`${cell} text-center`}>{l ? qty(l.quantity) : ""}</td>
+                <td className={`${cell} text-center`}>{l ? money(l.rate) : ""}</td>
                 <td className={`${cell} text-right`}>{l ? money(l.amount) : ""}</td>
               </tr>
             );

@@ -12,6 +12,8 @@ import mongoose, { Schema, type Document } from "mongoose";
  */
 export type TransferParty = "project" | "inventory";
 
+import { BILLING_TYPES, type BillingType } from "./material";
+
 export interface IStockTransferLine {
   material: mongoose.Types.ObjectId;
   productId: string;
@@ -24,6 +26,8 @@ export interface IStockTransferLine {
   quantity: number;
   rate: number;
   value: number;
+  /** Billing nature of the moved stock, as resolved from the source row. */
+  billingType?: BillingType;
 }
 
 export interface IStockTransfer extends Document {
@@ -60,6 +64,7 @@ const StockTransferLineSchema = new Schema<IStockTransferLine>(
     quantity: { type: Number, required: true, min: 0 },
     rate: { type: Number, required: true, default: 0, min: 0 },
     value: { type: Number, required: true, default: 0, min: 0 },
+    billingType: { type: String, enum: BILLING_TYPES, default: "billable" },
   },
   { _id: false }
 );

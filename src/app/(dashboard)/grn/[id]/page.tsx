@@ -155,7 +155,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                 {s.project.projectId}
               </Link>
               {s.project.customer ? ` · ${s.project.customer.companyName}` : ""} · Generated {shortDate(g.createdAt)}
-              {g.createdBy ? ` by ${g.createdBy.name}` : ""} · {visibleItems.length} item{visibleItems.length === 1 ? "" : "s"}, {visibleTotal.toLocaleString("en-IN")} qty received
+              {g.createdBy ? ` by ${g.createdBy.name}` : ""} · {visibleItems.length} item{visibleItems.length === 1 ? "" : "s"}, {fmtNum(visibleTotal)} qty received
             </p>
           </div>
 
@@ -230,11 +230,11 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                       <td className={`${cell} text-center`}>{item.unit}</td>
                       {s.columns.map((c) => (
                         <td key={c.day} className={`${cell} text-center`}>
-                          {item.byDay[c.day] ?? ""}
+                          {item.byDay[c.day] != null && fmtNum(item.byDay[c.day])}
                         </td>
                       ))}
-                      <td className={`${yellow} text-center`}>{item.total}</td>
-                      <td className={`${yellow} text-center`}>{item.cumulative}</td>
+                      <td className={`${yellow} text-center`}>{fmtNum(item.total)}</td>
+                      <td className={`${yellow} text-center`}>{fmtNum(item.cumulative)}</td>
                       <td className={`${cell} text-[11px]`}>{item.remark}</td>
                     </tr>
                     {filter === "all" && (i === visibleItems.length - 1 || visibleItems[i + 1].billingType !== item.billingType) && (
@@ -246,16 +246,18 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                         <td className={head} />
                         {s.columns.map((c) => (
                           <td key={c.day} className={`${head} text-center`}>
-                            {visibleItems
-                              .filter((it) => it.billingType === item.billingType)
-                              .reduce((sum, it) => sum + (it.byDay[c.day] ?? 0), 0)}
+                            {fmtNum(
+                              visibleItems
+                                .filter((it) => it.billingType === item.billingType)
+                                .reduce((sum, it) => sum + (it.byDay[c.day] ?? 0), 0),
+                            )}
                           </td>
                         ))}
                         <td className={`${yellow} text-center`}>
-                          {visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.total, 0)}
+                          {fmtNum(visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.total, 0))}
                         </td>
                         <td className={`${yellow} text-center`}>
-                          {visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.cumulative, 0)}
+                          {fmtNum(visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.cumulative, 0))}
                         </td>
                         <td className={head} />
                       </tr>
@@ -268,11 +270,11 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <td className={head} />
                   {s.columns.map((c) => (
                     <td key={c.day} className={`${head} text-center`}>
-                      {dayTotal(c.day)}
+                      {fmtNum(dayTotal(c.day))}
                     </td>
                   ))}
-                  <td className={`${yellow} text-center font-bold`}>{filter === "all" ? s.total : visibleTotal}</td>
-                  <td className={`${yellow} text-center font-bold`}>{filter === "all" ? s.cumulativeTotal : visibleCumulative}</td>
+                  <td className={`${yellow} text-center font-bold`}>{fmtNum(filter === "all" ? s.total : visibleTotal)}</td>
+                  <td className={`${yellow} text-center font-bold`}>{fmtNum(filter === "all" ? s.cumulativeTotal : visibleCumulative)}</td>
                   <td className={head}>
                     {filter === "all"
                       ? `Billable ${fmtNum(s.billableTotal)} · Non-billable ${fmtNum(s.nonBillableTotal)}`

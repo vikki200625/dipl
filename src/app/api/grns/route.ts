@@ -76,7 +76,7 @@ export async function GET() {
       return {
         ...g,
         lines: s.reduce((n: number, x: DayGroup | undefined) => n + (x?.lines ?? 0), 0),
-        quantity: s.reduce((n: number, x: DayGroup | undefined) => n + (x?.quantity ?? 0), 0),
+        quantity: Math.round(s.reduce((n: number, x: DayGroup | undefined) => n + (x?.quantity ?? 0), 0) * 10000) / 10000,
       };
     }),
     pending: pending
@@ -94,7 +94,12 @@ export async function GET() {
   });
 }
 
-/** Generates the project's next GRN, covering every delivered day no earlier GRN has. */
+/**
+ * Adds every not-yet-covered delivered day to the project's GRN.
+ * There is exactly ONE GRN per project: the first generation creates it
+ * (sequence 1); later generations append their fresh days to it instead of
+ * minting a new GRN per day-batch.
+ */
 export async function POST(req: NextRequest) {
   await connectDB();
   const user = await getAuthenticatedUser();
@@ -107,23 +112,40 @@ export async function POST(req: NextRequest) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const [days, earlier] = await Promise.all([
       grnActivityDays(body.project),
-      Grn.find({ project: body.project }).select("days sequence").lean<{ days: string[]; sequence: number }[]>(),
+      Grn.find({ project: body.project }).select("grnNo days sequence").lean<{ _id: mongoose.Types.ObjectId; grnNo: string; days: string[]; sequence: number }[]>(),
     ]);
     const covered = new Set(earlier.flatMap((g) => g.days));
     const fresh = days.filter((d) => !covered.has(d));
     if (fresh.length === 0)
       return errorResponse("Everything received by (or transferred out of) this project is already on a GRN", "NOTHING_RECEIVED", 400);
 
-    const sequence = Math.max(0, ...earlier.map((g) => g.sequence)) + 1;
+    const survivor = [...earlier].sort((a, b) => a.sequence - b.sequence)[0];
+    if (survivor) {
+      // Append to the project's single GRN, guarded on the days we just read so
+      // a concurrent generation retries instead of dropping its days.
+      const union = [...new Set([...survivor.days, ...fresh])].sort();
+      const res = await Grn.updateOne({ _id: survivor._id, days: survivor.days }, { $set: { days: union } });
+      if (res.modifiedCount !== 1) continue;
+      await createAuditLog({
+        userId: user.id,
+        action: "update",
+        module: "grns",
+        recordId: survivor._id.toString(),
+        newValue: { grnNo: survivor.grnNo, project: body.project, addedDays: fresh, days: union },
+      });
+      const doc = await Grn.findById(survivor._id).lean();
+      return successResponse(doc, 201);
+    }
+
     const grnNo = await nextGrnNo();
     try {
-      const doc = await Grn.create({ grnNo, project: body.project, sequence, days: fresh, createdBy: user.id });
+      const doc = await Grn.create({ grnNo, project: body.project, sequence: 1, days: fresh, createdBy: user.id });
       await createAuditLog({
         userId: user.id,
         action: "create",
         module: "grns",
         recordId: doc._id.toString(),
-        newValue: { grnNo, project: body.project, sequence, days: fresh },
+        newValue: { grnNo, project: body.project, sequence: 1, days: fresh },
       });
       return successResponse(doc, 201);
     } catch (err) {

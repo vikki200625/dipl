@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
-import { FileText, Truck } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, Truck } from "lucide-react";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
@@ -111,6 +111,9 @@ export default function IncomingOrdersPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<IncomingOrder[] | null>(null);
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
+  // Per-vehicle items pager: at most 5 items shown, paging through the rest.
+  const VEHICLE_PAGE_SIZE = 5;
+  const [vehicleItemPages, setVehicleItemPages] = useState<Record<string, number>>({});
   const [invoiceCheckOrder, setInvoiceCheckOrder] = useState<IncomingOrder | null>(null);
   const [receiveOrder, setReceiveOrder] = useState<IncomingOrder | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -210,15 +213,50 @@ export default function IncomingOrdersPage() {
                       <td className="tdn text-ink-500">{inr(v.materialValue)}</td>
                       <td className="td">
                         <div className="max-w-[280px] space-y-0.5">
-                          {v.items.slice(0, 4).map((it, i) => (
-                            <div key={`${it.sku}-${i}`} className="text-[11.5px] text-ink-600 truncate">
-                              {qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)} · {it.name}
-                            </div>
-                          ))}
-                          {v.items.length > 4 && (
-                            <div className="text-[11px] text-ink-400">+{v.items.length - 4} more</div>
-                          )}
-                          {v.items.length === 0 && <span className="text-ink-400">—</span>}
+                          {(() => {
+                            const pages = Math.max(1, Math.ceil(v.items.length / VEHICLE_PAGE_SIZE));
+                            const page = Math.min(vehicleItemPages[v.challanNo] ?? 0, pages - 1);
+                            const start = page * VEHICLE_PAGE_SIZE;
+                            return (
+                              <>
+                                {v.items.slice(start, start + VEHICLE_PAGE_SIZE).map((it, i) => (
+                                  <div key={`${it.sku}-${start + i}`} className="text-[11.5px] text-ink-600 truncate">
+                                    {qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)} · {it.name}
+                                  </div>
+                                ))}
+                                {pages > 1 && (
+                                  <div className="flex items-center gap-1 pt-0.5 text-[11px] text-ink-500">
+                                    <button
+                                      type="button"
+                                      disabled={page === 0}
+                                      onClick={() =>
+                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.max(0, page - 1) }))
+                                      }
+                                      className="rounded border border-paper-300 px-1 py-0.5 leading-none disabled:opacity-40"
+                                      aria-label="Previous items"
+                                    >
+                                      <ChevronLeft className="h-3 w-3" />
+                                    </button>
+                                    <span className="tnum">
+                                      {page + 1}/{pages} · {v.items.length} items
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={page >= pages - 1}
+                                      onClick={() =>
+                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.min(pages - 1, page + 1) }))
+                                      }
+                                      className="rounded border border-paper-300 px-1 py-0.5 leading-none disabled:opacity-40"
+                                      aria-label="Next items"
+                                    >
+                                      <ChevronRight className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                )}
+                                {v.items.length === 0 && <span className="text-ink-400">—</span>}
+                              </>
+                            );
+                          })()}
                         </div>
                       </td>
                       <td className="td whitespace-nowrap text-[12px] text-ink-500">{shortDate(v.dispatchDate)}</td>

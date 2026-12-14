@@ -69,7 +69,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       type: "dispatch",
       quantity,
       rate,
-      value: quantity * rate,
+      value: Math.round(quantity * rate * 100) / 100,
       priceBands: bands.map((b) => ({ ...b, date: now })),
       billingType: "non-billable",
       complimentary: true,

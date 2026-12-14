@@ -47,6 +47,7 @@ interface ReceiptLine {
 }
 
 const EPS = 1e-6;
+const r2 = (n: number) => Math.round(n * 100) / 100;
 const remainingOf = (l: Pick<IPrimaryOrderLine, "quantity" | "receivedQty">) =>
   Math.max(0, (l.quantity ?? 0) - (l.receivedQty ?? 0));
 
@@ -174,7 +175,7 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         if (existing) {
           const newQty = existing.quantity + line.quantity;
           const newToDispatch = existing.quantityToDispatch + line.quantity;
-          const newTotalValue = existing.totalValue + line.quantity * line.rate;
+          const newTotalValue = r2(existing.totalValue + line.quantity * line.rate);
           const weightedPrice = newQty > 0 ? newTotalValue / newQty : line.rate;
           await InventoryLog.updateOne(
             { _id: existing._id },
@@ -196,7 +197,7 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
             quantity: line.quantity,
             quantityToDispatch: line.quantity,
             purchasePrice: line.rate,
-            totalValue: line.quantity * line.rate,
+            totalValue: r2(line.quantity * line.rate),
             addedAt: now,
           });
         }
@@ -218,9 +219,9 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         type: "dispatch" as const,
         quantity: line.quantity,
         rate: line.rate,
-        value: line.quantity * line.rate,
+        value: r2(line.quantity * line.rate),
         priceBands: [
-          { rate: line.rate, quantity: line.quantity, value: line.quantity * line.rate, referenceNo: order.orderNo },
+          { rate: line.rate, quantity: line.quantity, value: r2(line.quantity * line.rate), referenceNo: order.orderNo },
         ],
         billingType: line.billingType,
         complimentary: line.billingType === "non-billable",

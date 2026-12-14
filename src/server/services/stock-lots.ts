@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import { StockLot } from "@/server/models/stock-lot";
 import type { IPriceBand } from "@/server/models/project-site-log";
 
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
 interface ReceiveLotInput {
   material: mongoose.Types.ObjectId | string;
   productId: string;
@@ -59,7 +61,7 @@ export async function consumeLots(
     bands.push({
       rate: lot.rate,
       quantity: take,
-      value: take * lot.rate,
+      value: r2(take * lot.rate),
       lot: lot._id,
       ...(lot.referenceNo ? { referenceNo: lot.referenceNo } : {}),
     });
@@ -67,7 +69,7 @@ export async function consumeLots(
   }
 
   if (need > 0.000001) {
-    bands.push({ rate: fallbackRate, quantity: need, value: need * fallbackRate });
+    bands.push({ rate: fallbackRate, quantity: need, value: r2(need * fallbackRate) });
   }
   return bands;
 }

@@ -9,18 +9,19 @@ const EPS = 1e-6;
 
 /** Takes `takeQty` off the front of a set of price bands (FIFO), splitting the band it lands in. */
 function splitPriceBands(bands: IPriceBand[], takeQty: number, fallbackRate: number): { taken: IPriceBand[]; left: IPriceBand[] } {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
   if (!bands || bands.length === 0) {
-    return { taken: takeQty > EPS ? [{ rate: fallbackRate, quantity: takeQty, value: takeQty * fallbackRate }] : [], left: [] };
+    return { taken: takeQty > EPS ? [{ rate: fallbackRate, quantity: takeQty, value: r2(takeQty * fallbackRate) }] : [], left: [] };
   }
   let remaining = takeQty;
   const taken: IPriceBand[] = [];
   const left: IPriceBand[] = [];
   for (const b of bands) {
     const take = remaining > EPS ? Math.min(b.quantity, remaining) : 0;
-    if (take > EPS) taken.push({ ...b, quantity: take, value: take * b.rate });
+    if (take > EPS) taken.push({ ...b, quantity: take, value: r2(take * b.rate) });
     remaining -= take;
     const rest = b.quantity - take;
-    if (rest > EPS) left.push({ ...b, quantity: rest, value: rest * b.rate });
+    if (rest > EPS) left.push({ ...b, quantity: rest, value: r2(rest * b.rate) });
   }
   return { taken, left };
 }
@@ -124,9 +125,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   // part that did arrive staying stuck as pending (if we'd left it alone).
   const { taken, left } = splitPriceBands(priceBands, arrivedQty, existing.rate);
   const arrivedRate = weightedRate(taken, existing.rate);
-  const arrivedValue = taken.reduce((s, b) => s + b.value, 0);
+  const arrivedValue = Math.round(taken.reduce((s, b) => s + b.value, 0) * 100) / 100;
   const shortRate = weightedRate(left, existing.rate);
-  const shortValue = left.reduce((s, b) => s + b.value, 0);
+  const shortValue = Math.round(left.reduce((s, b) => s + b.value, 0) * 100) / 100;
   const shortNote = [
     `Short delivery: ${arrivedQty} of ${fullQty} confirmed arrived on ${deliveredAt.toISOString().slice(0, 10)}; ${shortfallQty} still outstanding.`,
     note,

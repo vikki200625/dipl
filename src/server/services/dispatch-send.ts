@@ -47,13 +47,13 @@ export async function markDispatchInTransit(id: string, userId: string): Promise
   // Only now, after the claim and the stock decrement both succeeded, draw down price
   // lots — this is the one irreversible step, so it runs last and only once per entry.
   // Reserved requirements already had their lots consumed when raised.
-  if (!entry.reserved && !(entry.priceBands?.length ?? 0) && entry.billingType !== "non-billable") {
+  if (!entry.reserved && !(entry.priceBands?.length ?? 0)) {
     const bands = await consumeLots(entry.material, entry.quantity, entry.rate);
     if (bands.length) {
       const rate = weightedRate(bands, entry.rate);
       await ProjectSiteLog.updateOne(
         { _id: entry._id },
-        { $set: { priceBands: bands, rate, value: entry.quantity * rate } }
+        { $set: { priceBands: bands, rate, value: Math.round(entry.quantity * rate * 100) / 100 } }
       );
     }
   }

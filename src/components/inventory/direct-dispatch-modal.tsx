@@ -26,6 +26,7 @@ interface BoqMaterial {
   available: number;
   countedUnit?: string;
   countedUnitSize?: number;
+  billingType?: "billable" | "non-billable";
 }
 
 /**
@@ -42,6 +43,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<BoqMaterial | null>(null);
   const [quantity, setQuantity] = useState("");
+  const [billingType, setBillingType] = useState<"billable" | "non-billable">("billable");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
@@ -68,6 +70,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
   if (projectId !== boqForProject) {
     setBoqForProject(projectId);
     setPicked(null);
+    setBillingType("billable");
     setSearch("");
     setError("");
     setBoq([]);
@@ -93,6 +96,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
           source: string;
           countedUnit?: string;
           countedUnitSize?: number;
+          billingType?: string;
         };
       };
       setBoq(
@@ -108,6 +112,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
             available: r.product.available,
             countedUnit: r.product.countedUnit,
             countedUnitSize: r.product.countedUnitSize,
+            billingType: r.product.billingType === "non-billable" ? "non-billable" : "billable",
           }))
       );
     });
@@ -128,7 +133,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
 
     setSending(true);
     setError("");
-    const res = await apiPost(`/api/projects/${projectId}/dispatch`, { material: picked.productId, quantity: qtyNum });
+    const res = await apiPost(`/api/projects/${projectId}/dispatch`, { material: picked.productId, quantity: qtyNum, billingType });
     setSending(false);
     if (res.success === false) {
       setError(res.error?.message ?? "Could not dispatch the material.");
@@ -204,6 +209,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
                           type="button"
                           onClick={() => {
                             setPicked(m);
+                            setBillingType(m.billingType === "non-billable" ? "non-billable" : "billable");
                             setQuantity("");
                             setError("");
                           }}
@@ -233,17 +239,27 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
         )}
 
         {picked && (
-          <div className="relative w-32">
-            <div className="label mb-1.5">Quantity</div>
-            <input
-              type="number"
-              min={0}
-              placeholder={picked.unit}
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="field text-right"
-              autoFocus
-            />
+          <div className="flex gap-4">
+            <div className="relative w-32">
+              <div className="label mb-1.5">Quantity</div>
+              <input
+                type="number"
+                min={0}
+                placeholder={picked.unit}
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                className="field text-right"
+                autoFocus
+              />
+            </div>
+            <FormSelect
+              label="Billing"
+              value={billingType}
+              onChange={(e) => setBillingType(e.target.value as "billable" | "non-billable")}
+            >
+              <option value="billable">Billable</option>
+              <option value="non-billable">Non-billable</option>
+            </FormSelect>
           </div>
         )}
 

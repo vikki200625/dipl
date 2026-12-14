@@ -25,6 +25,7 @@ interface TransferLine {
   quantity: number;
   rate: number;
   value: number;
+  billingType?: "billable" | "non-billable";
 }
 
 interface ProjectRef {
@@ -225,7 +226,11 @@ export function TransferDocument({ transferId }: { transferId: string }) {
                       <tr key={l.material}>
                         <td className="td text-ink-400">{i + 1}</td>
                         <td className="td">
-                          <div className="font-medium text-ink-900">{l.name}{l.make ? ` / ${l.make}` : ""}</div>
+                          <div className="font-medium text-ink-900">
+                            {l.name}
+                            {l.make ? ` / ${l.make}` : ""}
+                            {l.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
+                          </div>
                           <div className="font-mono text-[11.5px] text-ink-400">
                             {l.productId}
                             {l.size && ` · ${l.size}`}
@@ -353,6 +358,7 @@ export function TransferDocument({ transferId }: { transferId: string }) {
               countedUnit: l.countedUnit,
               countedUnitSize: l.countedUnitSize,
               quantity: l.quantity,
+              billingType: l.billingType,
             })),
             senderName: t.senderName,
             senderPhone: t.senderPhone,

@@ -19,9 +19,11 @@ import { computeEconomics, SITE_MOVES } from "@/server/services/project-economic
  */
 const SENT_DISPATCH = ["in_transit", "delivered"] as const;
 
-/** Row identity shared with computeEconomics' materialKey: catalogue code + billing nature. */
-const materialRankKey = (sku: string, billingType?: string) =>
-  `${sku}|${billingType === "non-billable" ? "non-billable" : "billable"}`;
+/** Row identity shared with computeEconomics' materialKey: catalogue code + billing nature.
+    Explicit billingType wins; legacy rows without it fall back to `complimentary`
+    (same precedence as computeEconomics). */
+const materialRankKey = (sku: string, billingType?: string, complimentary?: boolean) =>
+  `${sku}|${billingType ? (billingType === "non-billable" ? "non-billable" : "billable") : complimentary ? "non-billable" : "billable"}`;
 
 /**
  * Rank each material+billing row by where it first appears in the project's
@@ -39,7 +41,7 @@ async function challanSequenceRanks(oid: mongoose.Types.ObjectId) {
       .sort({ dispatchDate: 1, challanNo: 1 })
       .lean(),
     ProjectSiteLog.find({ project: oid, type: "dispatch", deliveryStatus: { $in: SENT_DISPATCH } })
-      .select("productId billingType source stockTransferNo date")
+      .select("productId billingType complimentary source stockTransferNo date")
       .sort({ date: 1, _id: 1 })
       .lean(),
   ]);
@@ -48,7 +50,7 @@ async function challanSequenceRanks(oid: mongoose.Types.ObjectId) {
   const claimed = new Set<string>();
   const claim = (log: (typeof logs)[number]) => {
     claimed.add(String(log._id));
-    const key = materialRankKey(log.productId, log.billingType);
+    const key = materialRankKey(log.productId, log.billingType, log.complimentary);
     if (!ranks.has(key)) ranks.set(key, ranks.size);
   };
   // Mirrors sourceFilter() in services/challan.ts: legacy rows may lack `source`.

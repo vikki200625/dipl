@@ -40,13 +40,14 @@ interface Summary {
 interface ShortageRow {
   _id: string;
   project?: { _id: string; projectId: string; name: string };
-  material?: { size?: string; countedUnit?: string; countedUnitSize?: number };
+  material?: { _id: string; size?: string; countedUnit?: string; countedUnitSize?: number };
   productId: string;
   name: string;
   unit: string;
   requiredQty: number;
   availableQty: number;
   quantity: number;
+  billingType?: "billable" | "non-billable";
   createdAt: string;
 }
 
@@ -276,6 +277,7 @@ export default function ProcurementPage() {
                         <div className="font-medium text-ink-900">
                           {s.name}
                           {s.material?.size && <span className="text-ink-400"> · {s.material.size}</span>}
+                          {s.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
                         </div>
                         <div className="font-mono text-[11px] text-ink-400">{s.productId}</div>
                       </td>
@@ -296,7 +298,18 @@ export default function ProcurementPage() {
                         {canCreate && s.project && (
                           <>
                             <Link
-                              href={`/procurement/new?destination=project&project=${s.project._id}`}
+                              href={`/procurement/new?destination=project&project=${s.project._id}&restock=${encodeURIComponent(
+                                JSON.stringify([
+                                  {
+                                    material: s.material?._id,
+                                    productId: s.productId,
+                                    name: s.name,
+                                    unit: s.unit,
+                                    quantity: s.quantity,
+                                    billingType: s.billingType,
+                                  },
+                                ]),
+                              )}`}
                               className="link text-[12.5px]"
                             >
                               Raise PO

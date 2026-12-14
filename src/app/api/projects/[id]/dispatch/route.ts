@@ -81,9 +81,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const log = await InventoryLog.findOne({ material: material._id });
   const available = log?.quantityToDispatch ?? 0;
-  // Non-billable material is always zero-rated — a client-supplied rate is ignored.
+  // The rate is DIPL's real cost either way: billing nature decides whether the
+  // client is charged, never what the stock cost. Lots are drawn down below for
+  // billable and non-billable alike so lot balances and price bands stay true.
   const typedRate = body.rate === undefined || body.rate === null || body.rate === "" ? NaN : Number(body.rate);
-  const rate = nonBillable ? 0 : Number.isFinite(typedRate) && typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
+  const rate = Number.isFinite(typedRate) && typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
 
   if (!requestOnly) {
     // Direct dispatch must never exceed what inventory actually has on hand.
@@ -126,8 +128,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // requirement is raised. Draw down price lots at that moment and keep the
     // bands on the entry so the project can show each purchase price separately.
     const stockMoves = !requestOnly || reserve > 0;
-    const bands =
-      nonBillable || !stockMoves || entryQty <= 0 ? [] : await consumeLots(material._id, entryQty, rate);
+    const bands = !stockMoves || entryQty <= 0 ? [] : await consumeLots(material._id, entryQty, rate);
     const effectiveRate = bands.length ? weightedRate(bands, rate) : rate;
 
     const entry = await ProjectSiteLog.create({
@@ -137,7 +138,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       type: "dispatch",
       quantity: entryQty,
       rate: effectiveRate,
-      value: entryQty * effectiveRate,
+      value: Math.round(entryQty * effectiveRate * 100) / 100,
       priceBands: bands,
       date: new Date(),
       deliveryStatus: requestOnly ? "requested" : "in_transit",
@@ -179,6 +180,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         requiredQty: quantity,
         availableQty: reserve,
         quantity: shortQty,
+        billingType,
         expectedDate: body.expectedDate ? new Date(body.expectedDate) : undefined,
         createdBy: user.id,
       });

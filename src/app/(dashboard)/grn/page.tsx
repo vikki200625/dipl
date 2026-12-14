@@ -106,7 +106,7 @@ export default function GrnPage() {
                       <td className="td whitespace-nowrap">{dayRange(p.from, p.to)}</td>
                       <td className="tdn">{p.days.length}</td>
                       <td className="tdn">{p.lines}</td>
-                      <td className="tdn">{p.quantity.toLocaleString("en-IN")}</td>
+                      <td className="tdn">{p.quantity.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</td>
                       <td className="td text-right">
                         {canGenerate && (
                           <Button size="sm" variant="secondary" onClick={() => generate(p)} disabled={busy === p.projectId}>
@@ -155,7 +155,7 @@ export default function GrnPage() {
                         {dayRange(g.days[0], g.days[g.days.length - 1])} · {g.days.length} day{g.days.length === 1 ? "" : "s"}
                       </td>
                       <td className="tdn">{g.lines}</td>
-                      <td className="tdn">{g.quantity.toLocaleString("en-IN")}</td>
+                      <td className="tdn">{g.quantity.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</td>
                       <td className="td whitespace-nowrap">{shortDate(g.createdAt)}</td>
                       <td className="td text-right">
                         <Link href={`/grn/${g._id}`} className="link text-[12.5px] inline-flex items-center gap-1">

@@ -29,6 +29,9 @@ export interface GrnColumn {
   total: number;
 }
 
+/** Quantities to 4dp — kills float dust (e.g. 1194.6399999999999) in totals and Excel cells. */
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
 export interface GrnItem {
   materialId: string;
   /** Catalogue code (e.g. INV345-01) so rows can be matched to the supply register. */
@@ -263,7 +266,10 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
     const day = dayOf(l.date);
     const materialId = String(l.material._id);
     const billingType = billingOf(l);
-    if (!inCumulative || inCumulative.has(day)) cumulative.set(materialId, (cumulative.get(materialId) ?? 0) + l.quantity);
+    if (!inCumulative || inCumulative.has(day)) {
+      const k = `${materialId}|${billingType}`;
+      cumulative.set(k, (cumulative.get(k) ?? 0) + l.quantity);
+    }
     if (inThis && !inThis.has(day)) continue;
 
     const generatedChallan = challanByDay.get(day) ?? null;
@@ -294,14 +300,17 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
     const material = l.material;
     const day = dayOf(l.date);
     const materialId = String(l.material._id);
-    if (inScope(day, inCumulative, cumulativeRange)) cumulative.set(materialId, (cumulative.get(materialId) ?? 0) - l.quantity);
-    if (!inScope(day, inThis, thisRange)) continue;
-
     // A transfer-out log is written as billable whatever the goods originally
     // were — net it against the row the material was actually received under
     // at this project (its billable row if it has one, else its non-billable).
     const billingType: "billable" | "non-billable" =
       items.has(`${materialId}|billable`) || !items.has(`${materialId}|non-billable`) ? "billable" : "non-billable";
+
+    if (inScope(day, inCumulative, cumulativeRange)) {
+      const k = `${materialId}|${billingType}`;
+      cumulative.set(k, (cumulative.get(k) ?? 0) - l.quantity);
+    }
+    if (!inScope(day, inThis, thisRange)) continue;
 
     let col = columns.get(day);
     if (!col) {
@@ -324,23 +333,25 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
   const rows: GrnItem[] = [...items.values()]
     .map(({ remarks, ...item }) => ({
       ...item,
-      cumulative: cumulative.get(item.materialId) ?? item.total,
+      byDay: Object.fromEntries(Object.entries(item.byDay).map(([d, q]) => [d, r4(q)])),
+      total: r4(item.total),
+      cumulative: r4(cumulative.get(`${item.materialId}|${item.billingType}`) ?? item.total),
       remark: [...remarks].join(" / "),
     }))
     .sort((a, b) =>
       a.billingType.localeCompare(b.billingType) ||
       a.category.localeCompare(b.category) ||
       a.description.localeCompare(b.description));
-  const cols = [...columns.values()].sort((a, b) => a.day.localeCompare(b.day));
+  const cols = [...columns.values()].sort((a, b) => a.day.localeCompare(b.day)).map((c) => ({ ...c, total: r4(c.total) }));
 
   return {
     project: { ...project, _id: String(project._id) },
     columns: cols,
     items: rows,
-    total: cols.reduce((s, c) => s + c.total, 0),
-    cumulativeTotal: rows.reduce((s, r) => s + r.cumulative, 0),
-    billableTotal: rows.filter((r) => r.billingType === "billable").reduce((s, r) => s + r.total, 0),
-    nonBillableTotal: rows.filter((r) => r.billingType === "non-billable").reduce((s, r) => s + r.total, 0),
+    total: r4(cols.reduce((s, c) => s + c.total, 0)),
+    cumulativeTotal: r4(rows.reduce((s, r) => s + r.cumulative, 0)),
+    billableTotal: r4(rows.filter((r) => r.billingType === "billable").reduce((s, r) => s + r.total, 0)),
+    nonBillableTotal: r4(rows.filter((r) => r.billingType === "non-billable").reduce((s, r) => s + r.total, 0)),
     includesNonBillable: rows.some((r) => r.billingType === "non-billable"),
   } satisfies GrnSummary;
 }

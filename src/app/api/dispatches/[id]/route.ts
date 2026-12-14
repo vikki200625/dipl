@@ -37,7 +37,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (existing.deliveryStatus === "delivered" && Math.abs(rate - existing.rate) > 1e-6 && !reason)
     return errorResponse("Add a reason for the rate change", "VALIDATION_ERROR", 400);
 
-  const value = existing.quantity * rate;
+  const value = Math.round(existing.quantity * rate * 100) / 100;
   const entry = await ProjectSiteLog.findOneAndUpdate(
     { _id: id, type: "dispatch" },
     {

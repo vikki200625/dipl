@@ -14,6 +14,9 @@ export interface IMaterialShortage extends Document {
   requiredQty: number;                // what the project asked for
   availableQty: number;               // what inventory could give at that moment (reserved for the project)
   quantity: number;                   // requiredQty − availableQty — what has to be procured
+  /** Billing nature resolved when the requirement was raised — the PO raised from
+      this shortage should keep it instead of re-deriving from the catalogue. */
+  billingType?: "billable" | "non-billable";
   status: "open" | "ordered" | "fulfilled";
   expectedDate?: Date;                // when the project needs this material by
   createdBy?: mongoose.Types.ObjectId;
@@ -31,6 +34,7 @@ const MaterialShortageSchema = new Schema<IMaterialShortage>(
     requiredQty: { type: Number, required: true, min: 0 },
     availableQty: { type: Number, required: true, min: 0, default: 0 },
     quantity: { type: Number, required: true, min: 0 },
+    billingType: { type: String, enum: ["billable", "non-billable"] },
     status: { type: String, enum: ["open", "ordered", "fulfilled"], default: "open" },
     expectedDate: { type: Date },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },

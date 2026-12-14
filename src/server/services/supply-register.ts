@@ -79,10 +79,10 @@ export async function getSupplyRegister(projectId: string): Promise<SupplyRegist
       description: descriptionOf(l.material),
       unit: (l.material?.unit || "Nos").toUpperCase(),
       billingType,
-      quantity: l.quantity,
+      quantity: Math.round((l.quantity || 0) * 10000) / 10000,
       // Non-billable still has a real cost — DIPL pays it, the customer doesn't.
-      rate: l.rate || 0,
-      value: l.value || 0,
+      rate: Math.round((l.rate || 0) * 10000) / 10000,
+      value: Math.round((l.value || 0) * 100) / 100,
       referenceNo: l.referenceNo,
       note: l.note,
       raisedBy: l.createdBy?.name,
@@ -97,10 +97,10 @@ export async function getSupplyRegister(projectId: string): Promise<SupplyRegist
     billable,
     nonBillable,
     totals: {
-      billableQty: billable.reduce((s, r) => s + r.quantity, 0),
-      nonBillableQty: nonBillable.reduce((s, r) => s + r.quantity, 0),
-      billableValue: billable.reduce((s, r) => s + r.value, 0),
-      nonBillableValue: nonBillable.reduce((s, r) => s + r.value, 0),
+      billableQty: Math.round(billable.reduce((s, r) => s + r.quantity, 0) * 10000) / 10000,
+      nonBillableQty: Math.round(nonBillable.reduce((s, r) => s + r.quantity, 0) * 10000) / 10000,
+      billableValue: Math.round(billable.reduce((s, r) => s + r.value, 0) * 100) / 100,
+      nonBillableValue: Math.round(nonBillable.reduce((s, r) => s + r.value, 0) * 100) / 100,
       lines: rows.length,
     },
   };

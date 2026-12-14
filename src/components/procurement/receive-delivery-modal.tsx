@@ -19,6 +19,7 @@ export interface ReceiveLine {
   receivedQty?: number;
   rate?: number;
   amount?: number;
+  billingType?: "billable" | "non-billable";
 }
 
 export interface ReceiveOrder {
@@ -170,6 +171,7 @@ function ReceiveDeliveryModalInner({
                 <tr key={r.key} className={r.balance === 0 ? "opacity-50" : undefined}>
                   <td className="px-2 py-1.5 text-[13px] text-ink-900">
                     {r.l.name}
+                    {r.l.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
                     {r.l.size && <span className="text-ink-400"> · {r.l.size}</span>}
                     {r.l.productId && <span className="block font-mono text-[11px] text-ink-400">{r.l.productId}</span>}
                   </td>

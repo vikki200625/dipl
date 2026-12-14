@@ -14,12 +14,19 @@
  * Dry-run by default. Write with:
  *   TARGET_URI='mongodb+srv://…/firesafe' TARGET_DB=firesafe \
  *     npx tsx src/scripts/merge-local-operations.ts --apply --confirm=firesafe
+ *
+ * --include-dream-home also copies the Dream Home project and its documents,
+ * mapping the local DH project onto the live DH project (matched by name —
+ * the live copy has projectId=null). DH POs/challans whose business number
+ * already exists live as a DIFFERENT document are renumbered to the next
+ * free number instead of overwriting the live document.
  */
 import path from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { MongoClient, ObjectId, type Db, type Document } from "mongodb";
 
 const APPLY = process.argv.includes("--apply");
+const INCLUDE_DH = process.argv.includes("--include-dream-home");
 const CONFIRM = process.argv.find((a) => a.startsWith("--confirm="))?.slice("--confirm=".length) ?? "";
 const SOURCE_URI = process.env.SOURCE_URI ?? "mongodb://127.0.0.1:27017";
 const SOURCE_DB = process.env.SOURCE_DB ?? "dipl_local";
@@ -75,8 +82,8 @@ async function main() {
   const [
     srcMaterials, dstMaterials, dstCategories,
     srcProjects, srcPos, srcChallans, srcGrns, srcSiteLogs, srcLots, srcLogs,
-    srcUsers, srcVendors, srcCustomers, srcEmployees,
-    dstUsers, dstVendors, dstCustomers, dstEmployees,
+    srcUsers, srcVendors, srcCustomers, srcEmployees, srcCounters,
+    dstUsers, dstVendors, dstCustomers, dstEmployees, dstCounters,
   ] = await Promise.all([
     load(src, "materials"), load(dst, "materials"), load(dst, "categories"),
     load(src, "projects"), load(src, "primaryorders"), load(src, "challans"),
@@ -99,27 +106,67 @@ async function main() {
     (dstByKey.get(k) ?? dstByKey.set(k, []).get(k)!).push(m);
   }
   const dstByLoose = new Map<string, Document[]>();
+  const dstByContent = new Map<string, Document[]>();
+  const dstByLooseNoCat = new Map<string, Document[]>();
+  const looseNoCatKey = (d: Document) => [norm(d.name), norm(d.size), norm(d.unit ?? "Nos")].join("|");
   for (const m of dstMaterials) {
     const k = looseKey(m);
     (dstByLoose.get(k) ?? dstByLoose.set(k, []).get(k)!).push(m);
+    const ck = keyOf(m, false);
+    (dstByContent.get(ck) ?? dstByContent.set(ck, []).get(ck)!).push(m);
+    const lk = looseNoCatKey(m);
+    (dstByLooseNoCat.get(lk) ?? dstByLooseNoCat.set(lk, []).get(lk)!).push(m);
   }
 
+  /* Resolution order: exact content (with, then without, category) first.
+     productId alone is NOT trusted first: the catalogue merge renumbers
+     colliding local items (e.g. local CPVC-001 is a different item from live
+     CPVC-001), so a productId-first match can silently pick the wrong item. */
   const matMap = new Map<string, { dst: Document | null; excluded: boolean }>();
   for (const m of srcMaterials) {
-    let hit = dstByPid.get(String(m.productId)) ?? null;
+    const pick = (cands: Document[]): Document | null => {
+      if (!cands.length) return null;
+      if (cands.length === 1) return cands[0];
+      const byPid = cands.find((x) => String(x.productId) === String(m.productId));
+      if (byPid) return byPid;
+      const code = catCode.get(norm(m.category)) ?? "";
+      const chosen =
+        (code ? cands.find((x) => String(x.productId).startsWith(`${code}-`)) : undefined) ??
+        [...cands].sort(byId)[0];
+      warnings.push(`Ambiguous live match for ${m.productId}; chose ${chosen.productId}`);
+      return chosen;
+    };
+    let hit: Document | null = null;
+    let how = "";
+    hit = pick(dstByKey.get(keyOf(m, true)) ?? []);
+    if (hit) how = "content+category";
     if (!hit) {
-      const same = dstByKey.get(keyOf(m, true)) ?? [];
-      if (same.length === 1) hit = same[0];
-      else if (same.length > 1) {
-        const code = catCode.get(norm(m.category)) ?? "";
-        hit = same.find((x) => String(x.productId).startsWith(`${code}-`)) ?? [...same].sort(byId)[0];
-        warnings.push(`Ambiguous live match for ${m.productId}; chose ${hit.productId}`);
+      hit = pick(dstByContent.get(keyOf(m, false)) ?? []);
+      if (hit) how = "content";
+    }
+    if (!hit) {
+      const byPid = dstByPid.get(String(m.productId));
+      if (byPid && norm(byPid.name).replace(/\s+/g, "") === norm(m.name).replace(/\s+/g, "")) {
+        hit = byPid;
+        how = "productId+name";
       }
     }
     if (!hit) {
-      const loose = dstByLoose.get(looseKey(m)) ?? [];
-      if (loose.length === 1) hit = loose[0];
+      hit = pick(dstByLoose.get(looseKey(m)) ?? []);
+      if (hit) how = "loose+category";
     }
+    if (!hit) {
+      hit = pick(dstByLooseNoCat.get(looseNoCatKey(m)) ?? []);
+      if (hit) how = "loose";
+    }
+    if (!hit) {
+      hit = dstByPid.get(String(m.productId)) ?? null;
+      if (hit) {
+        how = "productId-only FALLBACK";
+        warnings.push(`ProductId-only fallback for ${m.productId} "${m.name}" -> live "${hit.name}" (${hit.productId})`);
+      }
+    }
+    if (hit) tally(`material resolved: ${how}`);
     matMap.set(String(m._id), { dst: hit, excluded: !hit && isQa(m.productId) });
     if (!hit && !isQa(m.productId)) throw new Error(`No live match for material ${m.productId} "${m.name}"`);
   }
@@ -147,11 +194,12 @@ async function main() {
     (v.gst ? dstVendors.find((d) => norm(d.gst) === norm(v.gst)) : undefined);
   const liveEmployee = (e: Document) => dstEmployees.find((d) => norm(d.name) === norm(e.name));
 
-  const projects = srcProjects.filter((p) => String(p._id) !== DREAM_HOME);
-  const pos = srcPos.filter((d) => String(d.project ?? "") !== DREAM_HOME);
-  const challans = srcChallans.filter((d) => String(d.project ?? "") !== DREAM_HOME);
-  const grns = srcGrns.filter((d) => String(d.project ?? "") !== DREAM_HOME);
-  const siteLogs = srcSiteLogs.filter((d) => String(d.project ?? "") !== DREAM_HOME);
+  const notDh = (projectRef: unknown) => INCLUDE_DH || String(projectRef ?? "") !== DREAM_HOME;
+  const projects = srcProjects.filter((p) => INCLUDE_DH || String(p._id) !== DREAM_HOME);
+  const pos = srcPos.filter((d) => notDh(d.project));
+  const challans = srcChallans.filter((d) => notDh(d.project));
+  const grns = srcGrns.filter((d) => notDh(d.project));
+  const siteLogs = srcSiteLogs.filter((d) => notDh(d.project));
   const lots = srcLots.filter((l) => !resolveMaterial(l.material, l.productId).excluded);
   const logs = srcLogs.filter((l) => !resolveMaterial(l.material, l.productId).excluded);
 
@@ -196,6 +244,42 @@ async function main() {
 
   const employeeRef = (ref: unknown) => (ref ? employeeMap.get(String(ref))?._id ?? null : null);
 
+  /* ── natural-key _id remapping ──
+     The same project/PO/challan/GRN can exist live under a different _id.
+     Upserting by local _id would create a duplicate business document, so a
+     planned doc whose natural key already exists live adopts the live _id
+     (updated in place), and every reference to the local _id is remapped. */
+  const [liveProjects, livePos, liveChallans, liveGrns] = await Promise.all([
+    load(dst, "projects"), load(dst, "primaryorders"), load(dst, "challans"), load(dst, "grns"),
+  ]);
+  const liveProjectByPid = new Map(liveProjects.filter((p) => p.projectId).map((p) => [String(p.projectId), p]));
+  const livePoByOrderNo = new Map(livePos.filter((p) => p.orderNo).map((p) => [String(p.orderNo), p]));
+  const liveChallanByNo = new Map(liveChallans.map((c) => [String(c.challanNo), c]));
+  const liveGrnByNo = new Map(liveGrns.map((g) => [String(g.grnNo), g]));
+  const finalProjectId = (localId: unknown) => {
+    const lp = srcProjects.find((p) => String(p._id) === String(localId));
+    let hit = lp?.projectId ? liveProjectByPid.get(String(lp.projectId)) : undefined;
+    if (!hit && lp && String(lp._id) === DREAM_HOME) {
+      // Live DH has projectId=null and a shorter name — match by name prefix.
+      hit = liveProjects.find((q) => {
+        const a = norm(lp.name), b = norm(q.name);
+        return a && b && (a.startsWith(b) || b.startsWith(a));
+      });
+    }
+    return hit?._id ?? localId;
+  };
+  const finalPoId = (localId: unknown) => {
+    const lp = srcPos.find((p) => String(p._id) === String(localId));
+    const hit = lp?.orderNo ? livePoByOrderNo.get(String(lp.orderNo)) : undefined;
+    return hit?._id ?? localId;
+  };
+  const adoptLiveId = (copy: Document, finalId: unknown, label: string) => {
+    if (finalId && String(finalId) !== String(copy._id)) {
+      copy._id = finalId;
+      tally(label);
+    }
+  };
+
   for (const p of projects) {
     const copy: Document = {
       ...p,
@@ -208,8 +292,18 @@ async function main() {
     };
     if (!copy.customer) delete copy.customer;
     for (const f of ["projectManager", "projectEngineer"]) if (!copy[f]) delete copy[f];
+    adoptLiveId(copy, finalProjectId(p._id), "projects remapped to live _id");
     pushPlan(plans, "projects", copy);
   }
+
+  /* PO renumbering for orderNo collisions with a different live document
+     (e.g. local DH PO-0005 vs the unrelated live PO-0005). */
+  const poNum = (n: unknown) => {
+    const m = /^PO-(\d+)$/.exec(String(n ?? ""));
+    return m ? Number(m[1]) : 0;
+  };
+  let nextPoNum = Math.max(0, ...livePos.map((p) => poNum(p.orderNo)), ...srcPos.map((p) => poNum(p.orderNo)));
+  const poRenumber: Record<string, string> = {};
 
   for (const p of pos) {
     const copy: Document = {
@@ -223,22 +317,98 @@ async function main() {
       deliveredBy: mapUser(p.deliveredBy),
     };
     if (!copy.vendor) delete copy.vendor;
-    delete copy.invoiceId; // vendor invoices are not part of this pass
+    if (copy.project) copy.project = finalProjectId(copy.project);
+    delete copy.invoiceId; // vendor invoices are not part of this pass (patched in by push-local-remaining)
+    const livePo = p.orderNo ? livePoByOrderNo.get(String(p.orderNo)) : undefined;
+    const poCollides = !!livePo && String(livePo._id) !== String(p._id);
+    const poSameProject = !!livePo && String(livePo.project ?? "") === String(copy.project ?? "");
+    const ownLivePo = livePos.find((x) => String(x._id) === String(p._id));
+    if (ownLivePo) {
+      copy.orderNo = ownLivePo.orderNo; // already pushed (possibly renumbered): keep its live number
+    } else if (poCollides && (String(p.project ?? "") === DREAM_HOME || !poSameProject)) {
+      const newNo = `PO-${String(++nextPoNum).padStart(4, "0")}`;
+      poRenumber[String(p.orderNo)] = newNo;
+      copy.orderNo = newNo;
+      warnings.push(`PO renumbered (orderNo collision live): ${p.orderNo} -> ${newNo}`);
+      tally("primaryorders renumbered (collision)");
+    } else {
+      adoptLiveId(copy, finalPoId(p._id), "primaryorders remapped to live _id");
+    }
     pushPlan(plans, "primaryorders", copy);
   }
 
   const challanRenumber: Record<string, string> = { "CH-0004": "CH-0009" };
+  const chNum = (n: unknown) => {
+    const m = /^CH-(\d+)$/.exec(String(n ?? ""));
+    return m ? Number(m[1]) : 0;
+  };
+  let nextChNum = Math.max(
+    0,
+    ...liveChallans.map((c) => chNum(c.challanNo)),
+    ...srcChallans.map((c) => chNum(c.challanNo)),
+    Number(dstCounters.find((c) => String(c._id) === "challan")?.seq ?? 0),
+    9,
+  );
+  const dhChallanRenumber: Record<string, string> = {};
   for (const c of challans) {
-    pushPlan(plans, "challans", {
+    const finalNo = challanRenumber[String(c.challanNo)] ?? c.challanNo;
+    const copy: Document = {
       ...c,
-      challanNo: challanRenumber[String(c.challanNo)] ?? c.challanNo,
+      challanNo: finalNo,
       createdBy: mapUser(c.createdBy),
-    });
+    };
+    if (copy.project) copy.project = finalProjectId(copy.project);
+    const liveCh = liveChallanByNo.get(String(finalNo));
+    const chCollides = !!liveCh && String(liveCh._id) !== String(c._id);
+    const chSameProject = !!liveCh && String(liveCh.project ?? "") === String(copy.project ?? "");
+    const ownLiveCh = liveChallans.find((x) => String(x._id) === String(c._id));
+    if (ownLiveCh) {
+      copy.challanNo = ownLiveCh.challanNo; // already pushed (possibly renumbered): keep its live number
+    } else if (chCollides && (String(c.project ?? "") === DREAM_HOME || !chSameProject)) {
+      const newNo = `CH-${String(++nextChNum).padStart(4, "0")}`;
+      dhChallanRenumber[String(c.challanNo)] = newNo;
+      copy.challanNo = newNo;
+      warnings.push(`Challan renumbered (challanNo collision live): ${c.challanNo} -> ${newNo}`);
+      tally("challans renumbered (collision)");
+    } else {
+      adoptLiveId(copy, liveCh?._id, "challans remapped to live _id");
+    }
+    pushPlan(plans, "challans", copy);
     if (challanRenumber[String(c.challanNo)]) tally("challans renumbered");
   }
 
+  /* GRN (project, sequence) is unique live: a planned GRN whose sequence is
+     already taken under the final project by a different document gets the
+     next free sequence for that project. Already-pushed docs keep their
+     live sequence so reruns are idempotent. */
+  const liveGrnById = new Map(liveGrns.map((g) => [String(g._id), g]));
+  const grnSeqOwners = new Map<string, Map<number, string>>();
+  const seqOwnersFor = (pid: string) => {
+    if (!grnSeqOwners.has(pid)) {
+      const m = new Map<number, string>();
+      for (const lg of liveGrns) {
+        if (String(lg.project ?? "") === pid && lg.sequence != null) m.set(Number(lg.sequence), String(lg._id));
+      }
+      grnSeqOwners.set(pid, m);
+    }
+    return grnSeqOwners.get(pid)!;
+  };
   for (const g of grns) {
-    pushPlan(plans, "grns", { ...g, createdBy: mapUser(g.createdBy) });
+    const copy: Document = { ...g, createdBy: mapUser(g.createdBy) };
+    if (copy.project) copy.project = finalProjectId(copy.project);
+    adoptLiveId(copy, liveGrnByNo.get(String(g.grnNo))?._id, "grns remapped to live _id");
+    const owners = seqOwnersFor(String(copy.project ?? ""));
+    const ownLive = liveGrnById.get(String(copy._id));
+    if (ownLive && ownLive.sequence != null) {
+      copy.sequence = ownLive.sequence;
+    } else if (copy.sequence != null && owners.has(Number(copy.sequence))) {
+      const nextSeq = Math.max(0, ...owners.keys()) + 1;
+      warnings.push(`GRN sequence renumbered (project+sequence collision live): ${g.grnNo} seq ${copy.sequence} -> ${nextSeq}`);
+      tally("grns sequence renumbered (collision)");
+      copy.sequence = nextSeq;
+    }
+    if (copy.sequence != null) owners.set(Number(copy.sequence), String(copy._id));
+    pushPlan(plans, "grns", copy);
   }
 
   for (const s of siteLogs) {
@@ -252,7 +422,8 @@ async function main() {
       deliveredBy: mapUser(s.deliveredBy),
     };
     if (!copy.vendor) delete copy.vendor;
-    delete copy.deliveryReceipt; // delivery receipts are not part of this pass
+    if (copy.project) copy.project = finalProjectId(copy.project);
+    delete copy.deliveryReceipt; // delivery receipts are not part of this pass (all local ones are Dream-Home linked)
     pushPlan(plans, "projectsitelogs", copy);
   }
 
@@ -403,7 +574,9 @@ async function main() {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `merge-ops-${TARGET_DB}-${stamp}-${APPLY ? "applied" : "dryrun"}.json`);
   writeFileSync(file, JSON.stringify({
-    source: SOURCE_DB, target: TARGET_DB, applied: APPLY,
+    source: SOURCE_DB, target: TARGET_DB, applied: APPLY, includeDreamHome: INCLUDE_DH,
+    poRenumber, dhChallanRenumber,
+    sourceCounters: srcCounters.length, targetCounters: dstCounters.length,
     excluded, counts: Object.fromEntries(counts), warnings,
     plans: Object.fromEntries(Object.entries(plans).map(([k, v]) => [k, v.map((d) => ({ _id: d._id, label: d.challanNo ?? d.grnNo ?? d.orderNo ?? d.projectId ?? d.productId ?? d.vendorName ?? d.companyName ?? d.name }))])),
     logUpdates: logUpdates.map((u) => ({ _id: u._id, productId: u.set.productId, quantity: u.set.quantity, dispatch: u.set.quantityToDispatch })),
