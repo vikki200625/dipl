@@ -111,8 +111,8 @@ export default function IncomingOrdersPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<IncomingOrder[] | null>(null);
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
-  // Per-vehicle items pager: at most 5 items shown, paging through the rest.
-  const VEHICLE_PAGE_SIZE = 5;
+  // Per-vehicle items pager: at most 3 items shown, paging through the rest.
+  const VEHICLE_PAGE_SIZE = 3;
   const [vehicleItemPages, setVehicleItemPages] = useState<Record<string, number>>({});
   const [invoiceCheckOrder, setInvoiceCheckOrder] = useState<IncomingOrder | null>(null);
   const [receiveOrder, setReceiveOrder] = useState<IncomingOrder | null>(null);
