@@ -198,6 +198,12 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
                   </p>
                 )}
 
+                {search.trim() && boq.length > 0 && (
+                  <p className="mt-1.5 text-[12px] text-ink-400 tnum">
+                    {results.length} of {boq.length} materials match “{search.trim()}”
+                  </p>
+                )}
+
                 {!loadingBoq && boq.length > 0 && (
                   <div className="mt-1 max-h-64 overflow-y-auto card divide-y divide-paper-200">
                     {results.length === 0 ? (

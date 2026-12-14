@@ -220,6 +220,7 @@ function NewPrimaryOrderForm() {
   const [mode, setMode] = useState<"browse" | "search">("search");
   const [searchInput, setSearchInput] = useState("");
   const [searchResults, setSearchResults] = useState<MaterialOption[]>([]);
+  const [searchTotal, setSearchTotal] = useState(0);
   const [highlighted, setHighlighted] = useState(0);
   const [browseList, setBrowseList] = useState<MaterialOption[]>([]);
   const [browseLoading, setBrowseLoading] = useState(false);
@@ -459,9 +460,13 @@ function NewPrimaryOrderForm() {
       return;
     }
     const t = setTimeout(() => {
-      apiFetch(`/api/materials?search=${encodeURIComponent(searchInput.trim())}&limit=15`).then((j) => {
+      // Contains-match (server-side, per token): "c" or "reducer" must surface
+      // every catalogue item containing it — fetch a deep ranked page (exact
+      // code first) and show the total; Browse-all lists the remainder.
+      apiFetch(`/api/materials?search=${encodeURIComponent(searchInput.trim())}&limit=100`).then((j) => {
         if (j.success) {
           setSearchResults(j.data);
+          setSearchTotal(j.pagination?.total ?? j.data.length);
           setHighlighted(0);
         }
       });
@@ -876,7 +881,7 @@ function NewPrimaryOrderForm() {
               </button>
             )}
             {searchResults.length > 0 && (
-              <div className="absolute z-10 mt-1 w-full max-h-72 overflow-y-auto card divide-y divide-paper-200 shadow-lg">
+              <div className="absolute z-10 mt-1 w-full max-h-96 overflow-y-auto card divide-y divide-paper-200 shadow-lg">
                 {searchResults.map((m, i) => (
                   <button
                     key={m._id}
@@ -900,6 +905,26 @@ function NewPrimaryOrderForm() {
                     </div>
                   </button>
                 ))}
+                <div className="px-3 py-2 bg-paper-100 text-[12px] text-ink-500 flex items-center justify-between gap-2">
+                  <span className="tnum">
+                    {searchTotal} match{searchTotal === 1 ? "" : "es"} for “{searchInput.trim()}”
+                    {searchTotal > searchResults.length ? ` — showing first ${searchResults.length}` : ""}
+                  </span>
+                  {searchTotal > searchResults.length && (
+                    <button
+                      type="button"
+                      className="shrink-0 font-medium text-ink-900 underline underline-offset-2 hover:text-ink-600"
+                      onClick={() => {
+                        setBrowseFilter(searchInput.trim());
+                        setMode("browse");
+                        setSearchResults([]);
+                        setSearchTotal(0);
+                      }}
+                    >
+                      Browse all matches
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             {searchInput.trim() && searchResults.length === 0 && (
@@ -922,6 +947,11 @@ function NewPrimaryOrderForm() {
                 className="field !pl-8"
               />
             </div>
+            {browseFilter.trim() && !browseLoading && (
+              <p className="mb-1.5 text-[12px] text-ink-400 tnum">
+                {filteredBrowseList.length} material{filteredBrowseList.length === 1 ? "" : "s"} match “{browseFilter.trim()}”
+              </p>
+            )}
             <div className="max-h-96 overflow-y-auto border border-paper-200 divide-y divide-paper-200">
               {browseLoading ? (
                 <div className="p-6 text-center text-[13px] text-ink-400">Loading catalogue…</div>

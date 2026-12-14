@@ -73,7 +73,7 @@ export default function InventoryStockPage() {
   const actionsRef = useRef<HTMLDivElement>(null);
 
   const extra = useMemo(() => {
-    const p: Record<string, string> = { sort: "productId", limit: "50" };
+    const p: Record<string, string> = { sort: "productId", limit: "100" };
     if (sheet) p.sheet = sheet;
     return p;
   }, [sheet]);

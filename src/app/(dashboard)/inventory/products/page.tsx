@@ -83,7 +83,7 @@ export default function MaterialCataloguePage() {
   const [categories, setCategories] = useState<string[]>([]);
 
   const extra = useMemo(() => {
-    const p: Record<string, string> = { sort: "productId", limit: "50" };
+    const p: Record<string, string> = { sort: "productId", limit: "100" };
     if (sheet) p.sheet = sheet;
     return p;
   }, [sheet]);
