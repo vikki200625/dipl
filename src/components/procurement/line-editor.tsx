@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, Trash2 } from "lucide-react";
-import { inr } from "@/lib/format";
+import { inrExact } from "@/lib/format";
 
 export interface SkuOption {
   _id: string;
@@ -19,6 +19,8 @@ export interface LineDraft {
   gstPercent: string;
   /** The PO line this invoice line bills, when capturing against a logistics order. */
   primaryOrderLine?: string;
+  /** Size carried from the PO line, shown even before/if the SKU list lacks this material. */
+  size?: string;
 }
 
 export const blankLine = (): LineDraft => ({ product: "", quantity: "", rate: "", gstPercent: "18" });
@@ -73,7 +75,10 @@ export function LineEditor({
                       value={l.product}
                       onChange={(e) => {
                         const np = products.find((x) => x._id === e.target.value);
-                        update(i, { product: e.target.value, rate: l.rate || (np?.purchasePrice ? String(np.purchasePrice) : "") });
+                        update(i, {
+                          product: e.target.value,
+                          rate: l.rate || (np?.purchasePrice ? String(Math.round(np.purchasePrice * 100) / 100) : ""),
+                        });
                       }}
                     >
                       <option value="">Select SKU</option>
@@ -84,7 +89,7 @@ export function LineEditor({
                         </option>
                       ))}
                     </select>
-                    {p?.size && <div className="mt-1 text-[11px] text-ink-400">Size: {p.size}</div>}
+                    {(p?.size || l.size) && <div className="mt-1 text-[11px] text-ink-400">Size: {p?.size || l.size}</div>}
                   </td>
                   <td className="px-2 py-1.5">
                     <input
@@ -122,7 +127,7 @@ export function LineEditor({
                     </td>
                   )}
                   <td className="px-2 py-1.5 text-right tnum text-[13px]">
-                    {inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
+                    {inrExact((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
                   </td>
                   <td className="px-1 py-1.5 text-center">
                     <button
@@ -148,11 +153,11 @@ export function LineEditor({
         <div className="text-right text-[13px] tnum space-y-0.5">
           {withGst && (
             <>
-              <div className="text-ink-500">Taxable {inr(t.taxable)}</div>
-              <div className="text-ink-500">GST {inr(t.gst)}</div>
+              <div className="text-ink-500">Taxable {inrExact(t.taxable)}</div>
+              <div className="text-ink-500">GST {inrExact(t.gst)}</div>
             </>
           )}
-          <div className="font-semibold text-ink-900">Total {inr(t.total)}</div>
+          <div className="font-semibold text-ink-900">Total {inrExact(t.total)}</div>
         </div>
       </div>
     </div>

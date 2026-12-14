@@ -86,7 +86,14 @@ export async function POST(req: NextRequest) {
   if (!mongoose.isValidObjectId(body.warehouse) && !primaryOrderId)
     return errorResponse("Choose the receiving warehouse", "VALIDATION_ERROR", 400);
 
-  const lines = (Array.isArray(body.lines) ? body.lines : []).map(
+  const mapped: Array<{
+    product: string | undefined;
+    itemModel: string;
+    quantity: number;
+    rate: number;
+    gstPercent: number;
+    primaryOrderLine: string | undefined;
+  }> = (Array.isArray(body.lines) ? body.lines : []).map(
     (l: { product?: string; quantity?: unknown; rate?: unknown; gstPercent?: unknown; primaryOrderLine?: unknown }) => ({
       product: l.product,
       // Logistics-linked invoices are keyed to the real Material catalogue; standalone ones to Product.
@@ -98,6 +105,15 @@ export async function POST(req: NextRequest) {
       primaryOrderLine: typeof l.primaryOrderLine === "string" && l.primaryOrderLine ? l.primaryOrderLine : undefined,
     })
   );
+  // Zero quantity = none of this item arrived on this bill: drop the line so it
+  // stays pending on the PO (remaining-to-bill is recomputed from stored lines).
+  const lines = mapped.filter((l) => !(Number.isFinite(l.quantity) && l.quantity === 0));
+  if (mapped.length > 0 && lines.length === 0)
+    return errorResponse(
+      "At least one item with quantity above zero is required — zero-quantity items stay pending on the PO",
+      "VALIDATION_ERROR",
+      400,
+    );
   // For stock-posting invoices every line needs a valid SKU; logistics-linked invoices may omit lines.
   const badLine = (l: { product?: string; quantity: number; rate: number; gstPercent: number }) =>
     !mongoose.isValidObjectId(l.product) ||
@@ -117,8 +133,8 @@ export async function POST(req: NextRequest) {
   if (lines.length) {
     // Logistics-linked invoices are keyed to the real Material catalogue; standalone ones to Product.
     const itemModel = primaryOrderId ? Material : Product;
-    const itemCount = await itemModel.countDocuments({ _id: { $in: lines.map((l: { product: string }) => l.product) } });
-    if (itemCount !== new Set(lines.map((l: { product: string }) => l.product)).size)
+    const itemCount = await itemModel.countDocuments({ _id: { $in: lines.map((l: { product?: string }) => l.product) } });
+    if (itemCount !== new Set(lines.map((l: { product?: string }) => l.product)).size)
       return errorResponse("One or more items no longer exist", "VALIDATION_ERROR", 400);
   }
 

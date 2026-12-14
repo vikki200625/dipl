@@ -14,7 +14,7 @@ import { Chip, StatusBadge } from "@/components/ui/status-badge";
 import { LineEditor, blankLine, lineTotals, type LineDraft, type SkuOption } from "@/components/procurement/line-editor";
 import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, inrRate, inrShort, qty, shortDate } from "@/lib/format";
+import { inr, inrExact, inrRate, inrShort, qty, shortDate } from "@/lib/format";
 
 interface Invoice {
   _id: string;
@@ -211,6 +211,7 @@ function CaptureModal({
             _id: l.product!._id,
             sku: l.product!.sku,
             name: l.product!.name,
+            size: l.product!.size,
             unit: l.product!.unit,
           }))
       )
@@ -233,6 +234,7 @@ function CaptureModal({
         rate: String(l.rate),
         gstPercent: String(l.gstPercent),
         primaryOrderLine: l.primaryOrderLine,
+        size: l.product?.size,
       }))
     );
   }
@@ -267,6 +269,7 @@ function CaptureModal({
         quantity: String(l.quantity ?? ""),
         rate: l.rate ? String(l.rate) : "",
         gstPercent: "18",
+        size: l.size,
       }));
       fallbackSkus = raw
         .filter((l) => l.material)
@@ -300,9 +303,10 @@ function CaptureModal({
             .map((l) => ({
               product: refId(l.material),
               quantity: String(l.quantity ?? ""),
-              rate: l.rate ? String(l.rate) : "",
+              rate: l.rate ? String(Math.round(Number(l.rate) * 100) / 100) : "",
               gstPercent: "18",
               primaryOrderLine: (l as { lineId?: string }).lineId || undefined,
+              size: l.size,
             }))
         : fallbackLines;
       const skus: SkuOption[] = orderLines.length
@@ -410,9 +414,10 @@ function CaptureModal({
         outstanding.map((l) => ({
           product: refId(l.product),
           quantity: String(qtyFor(l as OpenPoLine & { _remaining?: number })),
-          rate: String(l.rate),
+          rate: String(Math.round(l.rate * 100) / 100),
           gstPercent: "18",
           primaryOrderLine: l.lineId || undefined,
+          size: l.size,
         }))
       );
     }
@@ -421,20 +426,28 @@ function CaptureModal({
   async function save(post: boolean) {
     setSaving(true);
     setError("");
+    // A zero quantity means "not received/invoiced this time" — the line is
+    // dropped from this bill and stays pending on the PO (remaining-to-bill
+    // is recomputed from stored invoice lines next time the PO is picked).
+    const kept = lines
+      .filter((l) => l.product && Number(l.quantity) > 0)
+      .map((l) => ({
+        product: l.product,
+        quantity: Number(l.quantity),
+        rate: Number(l.rate),
+        gstPercent: Number(l.gstPercent),
+        primaryOrderLine: l.primaryOrderLine || undefined,
+      }));
+    if (!kept.length) {
+      setSaving(false);
+      return setError("Enter a quantity above zero for at least one item — zero-quantity items stay pending on the PO.");
+    }
     const body = {
       ...form,
       purchaseOrder: form.purchaseOrder || undefined,
       receivedAt: form.receivedAt || undefined,
       post,
-      lines: lines
-        .filter((l) => l.product)
-        .map((l) => ({
-          product: l.product,
-          quantity: Number(l.quantity),
-          rate: Number(l.rate),
-          gstPercent: Number(l.gstPercent),
-          primaryOrderLine: l.primaryOrderLine || undefined,
-        })),
+      lines: kept,
     };
     const res = editing ? await apiPatch(`/api/invoices/${editing._id}`, body) : await apiPost("/api/invoices", body);
     setSaving(false);
@@ -505,7 +518,7 @@ function CaptureModal({
       <FormTextarea label="Notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="mt-4" />
       <div className="mt-4 border-l-4 border-ink-900 bg-paper-100 px-4 py-3 text-[12.5px] leading-relaxed text-ink-600">
         The rate on the bill becomes the cost of every unit it brings in. Check each line against the printed bill —
-        nothing enters stock until you confirm. Stock value to be added: <span className="tnum font-semibold text-ink-900">{inr(t.taxable)}</span>.
+        nothing enters stock until you confirm. Stock value to be added: <span className="tnum font-semibold text-ink-900">{inrExact(t.taxable)}</span>.
       </div>
       {error && <p className="mt-3 text-[13px] text-neg">{error}</p>}
       <div className="mt-5 flex flex-wrap justify-end gap-2">
@@ -588,7 +601,7 @@ function ReviewModal({
                     <td className="tdn">{qty(l.quantity, l.product?.unit)}</td>
                     <td className="tdn">{inrRate(l.rate)}</td>
                     <td className="tdn text-ink-500">{l.gstPercent}%</td>
-                    <td className="tdn font-medium">{inr(l.quantity * l.rate)}</td>
+                    <td className="tdn font-medium">{inrExact(l.quantity * l.rate)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -598,14 +611,14 @@ function ReviewModal({
                     Taxable · GST
                   </td>
                   <td className="tdn">
-                    {inr(invoice.taxable)} · {inr(invoice.gst)}
+                    {inrExact(invoice.taxable)} · {inrExact(invoice.gst)}
                   </td>
                 </tr>
                 <tr>
                   <td className="td font-semibold" colSpan={4}>
                     Total
                   </td>
-                  <td className="tdn font-semibold">{inr(invoice.total)}</td>
+                  <td className="tdn font-semibold">{inrExact(invoice.total)}</td>
                 </tr>
               </tfoot>
             </table>

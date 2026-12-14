@@ -38,13 +38,15 @@ async function editStandalone(invoice: InstanceType<typeof VendorInvoice>, body:
   }
   if (!mongoose.isValidObjectId(body.warehouse)) return errorResponse("Choose the receiving warehouse", "VALIDATION_ERROR", 400);
 
-  const lines = (Array.isArray(body.lines) ? body.lines : []).map((l: RawLine) => ({
+  const mapped = (Array.isArray(body.lines) ? body.lines : []).map((l: RawLine) => ({
     product: l.product,
     itemModel: "Product" as const,
     quantity: Number(l.quantity),
     rate: Number(l.rate),
     gstPercent: l.gstPercent === undefined || l.gstPercent === "" ? 18 : Number(l.gstPercent),
   }));
+  // Zero quantity = not received on this bill: drop it; it stays pending.
+  const lines = mapped.filter((l) => !(Number.isFinite(l.quantity) && l.quantity === 0));
   if (lines.length === 0 || lines.some(badLine))
     return errorResponse("Every line needs a SKU, a finite quantity above zero, a finite rate and GST between 0 and 28%", "VALIDATION_ERROR", 400);
 
@@ -72,7 +74,7 @@ async function editStandalone(invoice: InstanceType<typeof VendorInvoice>, body:
  * go stale.
  */
 async function editLogisticsLinked(invoice: InstanceType<typeof VendorInvoice>, body: Record<string, unknown>) {
-  const lines = (Array.isArray(body.lines) ? body.lines : []).map((l: RawLine) => ({
+  const mapped = (Array.isArray(body.lines) ? body.lines : []).map((l: RawLine) => ({
     product: l.product,
     itemModel: "Material" as const,
     quantity: Number(l.quantity),
@@ -80,6 +82,8 @@ async function editLogisticsLinked(invoice: InstanceType<typeof VendorInvoice>, 
     gstPercent: l.gstPercent === undefined || l.gstPercent === "" ? 18 : Number(l.gstPercent),
     primaryOrderLine: typeof l.primaryOrderLine === "string" && l.primaryOrderLine ? l.primaryOrderLine : undefined,
   }));
+  // Zero quantity = not received on this bill: drop it; it stays pending on the PO.
+  const lines = mapped.filter((l) => !(Number.isFinite(l.quantity) && l.quantity === 0));
   if (lines.some(badLine))
     return errorResponse("Every line needs an item, a finite quantity above zero, a finite rate and GST between 0 and 28%", "VALIDATION_ERROR", 400);
 

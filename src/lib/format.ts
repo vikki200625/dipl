@@ -9,6 +9,12 @@ export function inrRate(n: number) {
   return (n < 0 ? "−₹" : "₹") + formatted;
 }
 
+/** Money at exact 2dp (887.80 stays 887.80) — for invoice lines/totals where the paisa must match the bill. */
+export function inrExact(n: number) {
+  const formatted = Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (n < 0 ? "−₹" : "₹") + formatted;
+}
+
 export function inrShort(n: number) {
   const abs = Math.abs(n);
   const sign = n < 0 ? "−" : "";
