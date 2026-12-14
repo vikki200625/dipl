@@ -7,6 +7,7 @@ import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { DeliveryReceipt } from "@/server/models/delivery-receipt";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { r2 } from "@/lib/format";
 import { canManageDeletes, softDelete } from "@/server/services/recycle";
 import { Site } from "@/server/models/site";
 
@@ -165,11 +166,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       productId: mat?.productId ?? "",
       name: mat?.name ?? "",
       make: mat?.make ?? "",
+      size: mat?.size ?? "",
       unit: mat?.unit ?? "Nos",
       quantity,
       receivedQty: 0,
-      rate,
-      amount: quantity * rate,
+      rate: r2(rate),
+      amount: r2(quantity * rate),
       billingType,
     };
   });
@@ -191,12 +193,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return errorResponse("Every line needs a material, a finite quantity above zero and a finite rate", "VALIDATION_ERROR", 400);
 
   const previous = order.toObject();
-  const totalAmount = lines.reduce((sum: number, l: { amount: number }) => sum + l.amount, 0);
+  const totalAmount = r2(lines.reduce((sum: number, l: { amount: number }) => sum + l.amount, 0));
 
   order.vendor = body.vendor;
   order.lines = lines;
   order.totalAmount = totalAmount;
-  order.freight = Math.max(0, Number.isFinite(Number(body.freight)) ? Number(body.freight) : 0);
+  order.freight = r2(Math.max(0, Number.isFinite(Number(body.freight)) ? Number(body.freight) : 0));
   order.gstPercent = Math.min(
     28,
     Math.max(0, body.gstPercent === "" || body.gstPercent == null || !Number.isFinite(Number(body.gstPercent)) ? 18 : Number(body.gstPercent))

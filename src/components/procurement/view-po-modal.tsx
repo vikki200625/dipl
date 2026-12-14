@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, inrRate, qtyDual, shortDate } from "@/lib/format";
+import { inrExact, inrRate, qtyDual, shortDate } from "@/lib/format";
 import {
   PurchaseOrderPaper,
   PurchaseOrderPrintStyle,
@@ -69,7 +69,7 @@ export function ViewPoModal({ orderId, onClose }: { orderId: string | null; onCl
               </div>
               <div className="border border-paper-200 bg-paper-100/60 px-3 py-2.5">
                 <div className="text-[11px] uppercase tracking-wider text-ink-400">Value</div>
-                <div className="tnum mt-0.5 text-[15px] font-medium text-ink-900">{inr(grand)}</div>
+                <div className="tnum mt-0.5 text-[15px] font-medium text-ink-900">{inrExact(grand)}</div>
               </div>
               <div className="border border-paper-200 bg-paper-100/60 px-3 py-2.5">
                 <div className="text-[11px] uppercase tracking-wider text-ink-400">Expected</div>
@@ -105,18 +105,18 @@ export function ViewPoModal({ orderId, onClose }: { orderId: string | null; onCl
                       </td>
                       <td className="tdn">{qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
                       <td className="tdn">{inrRate(l.rate)}</td>
-                      <td className="tdn font-medium">{inr(l.amount)}</td>
+                      <td className="tdn font-medium">{inrExact(l.amount)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               <div className="flex flex-col gap-1 border-t border-paper-200 px-3 py-2.5 text-[12.5px] text-ink-600">
-                <div className="flex justify-between"><span>Subtotal</span><span className="tnum">{inr(subtotal)}</span></div>
-                <div className="flex justify-between"><span>Freight</span><span className="tnum">{inr(freight)}</span></div>
-                <div className="flex justify-between"><span>Taxable value</span><span className="tnum">{inr(taxable)}</span></div>
-                <div className="flex justify-between"><span>{`SGST ${gstPercent / 2}% + CGST ${gstPercent / 2}%`}</span><span className="tnum">{inr(half * 2)}</span></div>
+                <div className="flex justify-between"><span>Subtotal</span><span className="tnum">{inrExact(subtotal)}</span></div>
+                <div className="flex justify-between"><span>Freight</span><span className="tnum">{inrExact(freight)}</span></div>
+                <div className="flex justify-between"><span>Taxable value</span><span className="tnum">{inrExact(taxable)}</span></div>
+                <div className="flex justify-between"><span>{`SGST ${gstPercent / 2}% + CGST ${gstPercent / 2}%`}</span><span className="tnum">{inrExact(half * 2)}</span></div>
                 <div className="flex justify-between border-t border-paper-200 pt-1.5 text-[13px] font-semibold text-ink-900">
-                  <span>Grand total</span><span className="tnum">{inr(grand)}</span>
+                  <span>Grand total</span><span className="tnum">{inrExact(grand)}</span>
                 </div>
               </div>
             </div>

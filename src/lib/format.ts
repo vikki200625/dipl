@@ -1,3 +1,6 @@
+/** Money to 2dp — kills float dust (e.g. 203853.59999999998) at the source, before storage/display. */
+export const r2 = (n: number) => Math.round(n * 100) / 100;
+
 export function inr(n: number) {
   const v = Math.round(n);
   return (v < 0 ? "−₹" : "₹") + Math.abs(v).toLocaleString("en-IN");

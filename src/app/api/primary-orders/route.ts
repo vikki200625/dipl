@@ -13,6 +13,7 @@ import {
   prefixRegex,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { r2 } from "@/lib/format";
 import { nextOrderNo } from "@/server/services/order-no";
 
 export async function GET(req: NextRequest) {
@@ -129,8 +130,8 @@ export async function POST(req: NextRequest) {
       unit: mat?.unit ?? "Nos",
       quantity,
       receivedQty: 0,
-      rate,
-      amount: quantity * rate,
+      rate: r2(rate),
+      amount: r2(quantity * rate),
       billingType,
     };
   });
@@ -156,7 +157,7 @@ export async function POST(req: NextRequest) {
   )
     return errorResponse("Every line needs a material, a finite quantity above zero and a finite rate", "VALIDATION_ERROR", 400);
 
-  const totalAmount = lines.reduce((s: number, l: { amount: number }) => s + l.amount, 0);
+  const totalAmount = r2(lines.reduce((s: number, l: { amount: number }) => s + l.amount, 0));
 
   // Allocate from a persistent atomic counter so deleted orders and concurrent
   // requests can never produce a duplicate number.
@@ -172,7 +173,7 @@ export async function POST(req: NextRequest) {
       vendor: body.vendor,
       lines,
       totalAmount,
-      freight: Math.max(0, Number.isFinite(Number(body.freight)) ? Number(body.freight) : 0),
+      freight: r2(Math.max(0, Number.isFinite(Number(body.freight)) ? Number(body.freight) : 0)),
       gstPercent: Math.min(
         28,
         Math.max(0, body.gstPercent === "" || body.gstPercent == null || !Number.isFinite(Number(body.gstPercent)) ? 18 : Number(body.gstPercent))

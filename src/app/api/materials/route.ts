@@ -157,7 +157,7 @@ export async function POST(req: NextRequest) {
       return errorResponse("Billing type must be billable or non-billable", "VALIDATION_ERROR", 400);
 
     const qtyNum = Number(quantity) || 0;
-    const priceNum = Number(purchasePrice) || 0;
+    const priceNum = Math.round((Number(purchasePrice) || 0) * 100) / 100;
     if (!Number.isFinite(qtyNum) || qtyNum < 0) return errorResponse("Quantity cannot be negative", "VALIDATION_ERROR", 400);
     if (!Number.isFinite(priceNum) || priceNum < 0) return errorResponse("Purchase price cannot be negative", "VALIDATION_ERROR", 400);
 
@@ -186,7 +186,7 @@ export async function POST(req: NextRequest) {
       quantity: qtyNum,
       quantityToDispatch: qtyNum,
       purchasePrice: priceNum,
-      totalValue: qtyNum * priceNum,
+      totalValue: Math.round(qtyNum * priceNum * 100) / 100,
       addedAt: new Date(),
     });
 

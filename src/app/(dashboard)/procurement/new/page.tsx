@@ -27,7 +27,7 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { VendorModal } from "@/components/procurement/vendor-modal";
 import { Modal } from "@/components/ui/modal";
 import { apiFetch, apiFetchAll, apiPost, apiPatch } from "@/hooks/use-api";
-import { inr, inrRate, qtyDual } from "@/lib/format";
+import { inrExact, inrRate, qtyDual, r2 } from "@/lib/format";
 import { matchesSearch } from "@/lib/search";
 import { setNavigationGuard } from "@/lib/unsaved-guard";
 
@@ -57,6 +57,7 @@ interface MaterialOption {
   countedUnitSize?: number;
   quantity: number;
   purchasePrice: number;
+  mrp?: number;
 }
 
 interface ProjectOption {
@@ -534,7 +535,8 @@ function NewPrimaryOrderForm() {
           name: m.name + (m.size ? ` · ${m.size}` : ""),
           unit: m.unit,
           quantity: "1",
-          rate: m.purchasePrice ? String(m.purchasePrice) : "",
+          // Prefill at exact 2dp: last purchase price if we have one, else the list MRP.
+          rate: m.purchasePrice || m.mrp ? String(r2(m.purchasePrice || m.mrp || 0)) : "",
           // Starts from the material's own billing tag; can be changed per line below.
           billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
         },
@@ -571,16 +573,18 @@ function NewPrimaryOrderForm() {
   }
 
   const total = useMemo(
-    () => lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0),
+    () => r2(lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0)),
     [lines]
   );
 
   // The PO's own flag is just a summary: a mixed order stays billable.
   const billingType = lines.length > 0 && lines.every((l) => l.billingType === "non-billable") ? "non-billable" : "billable";
-  const billableTotal = lines
-    .filter((l) => l.billingType !== "non-billable")
-    .reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0);
-  const nonBillableTotal = total - billableTotal;
+  const billableTotal = r2(
+    lines
+      .filter((l) => l.billingType !== "non-billable")
+      .reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0)
+  );
+  const nonBillableTotal = r2(total - billableTotal);
 
   function setAllBilling(value: "billable" | "non-billable") {
     setLines((prev) => prev.map((l) => ({ ...l, billingType: value })));
@@ -892,7 +896,7 @@ function NewPrimaryOrderForm() {
                     </div>
                     <div className="text-right shrink-0 text-[12px]">
                       <div className="tnum text-ink-700">{qtyDual(m.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock</div>
-                      <div className="tnum text-ink-500">{m.purchasePrice ? inrRate(m.purchasePrice) : "no rate"}</div>
+                      <div className="tnum text-ink-500">{m.purchasePrice ? inrRate(m.purchasePrice) : m.mrp ? `MRP ${inrRate(m.mrp)}` : "no rate"}</div>
                     </div>
                   </button>
                 ))}
@@ -1022,7 +1026,7 @@ function NewPrimaryOrderForm() {
                         />
                       </td>
                       <td className="px-2 py-1.5 text-right tnum text-[13px] font-medium">
-                        {inr((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
+                        {inrExact((Number(l.quantity) || 0) * (Number(l.rate) || 0))}
                       </td>
                       <td className="px-1 py-1.5 text-center">
                         <button
@@ -1044,10 +1048,10 @@ function NewPrimaryOrderForm() {
                 Clear all
               </button>
               <div className="text-right">
-                <span className="font-semibold text-ink-900 tnum">Total {inr(total)}</span>
+                <span className="font-semibold text-ink-900 tnum">Total {inrExact(total)}</span>
                 {nonBillableTotal > 0 && (
                   <div className="text-[11.5px] text-ink-400 tnum">
-                    Billable {inr(billableTotal)} · DIPL cost {inr(nonBillableTotal)}
+                    Billable {inrExact(billableTotal)} · DIPL cost {inrExact(nonBillableTotal)}
                   </div>
                 )}
               </div>
@@ -1179,7 +1183,7 @@ function NewPrimaryOrderForm() {
           <div className="text-[13px] text-ink-600">
             {lines.length > 0 ? (
               <>
-                <span className="font-semibold text-ink-900 tnum">{inr(total)}</span>
+                <span className="font-semibold text-ink-900 tnum">{inrExact(total)}</span>
                 <span className="text-ink-400"> · {lines.length} item{lines.length === 1 ? "" : "s"}</span>
                 {vendor && <span className="text-ink-400"> · {vendor.vendorName}</span>}
               </>

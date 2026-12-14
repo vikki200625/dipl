@@ -11,7 +11,7 @@ import { apiFetch } from "@/hooks/use-api";
 import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { DeleteButton } from "@/components/recycle/delete-button";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { inr, inrRate, qtyDual, shortDate } from "@/lib/format";
+import { inrExact, inrRate, qtyDual, shortDate } from "@/lib/format";
 import { rupeesInWords } from "@/lib/number-words";
 import {
   PurchaseOrderPaper,
@@ -62,7 +62,7 @@ function TotalRow({ label, value, strong }: { label: string; value: number; stro
   return (
     <div className={strong ? "flex justify-between border-t border-paper-300 pt-3 text-[15px] font-semibold text-ink-900" : "flex justify-between text-[13px] text-ink-600"}>
       <span>{label}</span>
-      <span className="tnum">{inr(value)}</span>
+      <span className="tnum">{inrExact(value)}</span>
     </div>
   );
 }
@@ -170,7 +170,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <KpiCard title="Grand total" value={inr(grand)} subtitle={`incl. ${gstPercent}% GST`} />
+              <KpiCard title="Grand total" value={inrExact(grand)} subtitle={`incl. ${gstPercent}% GST`} />
               <KpiCard title="Items" value={o.lines.length} subtitle={`${o.lines.reduce((s, l) => s + l.quantity, 0)} units ordered`} />
               <KpiCard title="Expected delivery" value={shortDate(o.expectedDate)} />
               <KpiCard title="Delivering to" value={toInventory ? "Inventory" : o.project?.projectId ?? "Project"} subtitle={toInventory ? "Warehouse" : o.project?.name} />
@@ -233,7 +233,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                               </td>
                               <td className="td text-[12px] text-ink-500">{l.unit}</td>
                               <td className="tdn">{inrRate(l.rate)}</td>
-                              <td className="tdn font-medium">{inr(l.amount)}</td>
+                              <td className="tdn font-medium">{inrExact(l.amount)}</td>
                             </tr>
                           );
                         })}
@@ -264,7 +264,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                     <div>
                       <h2 className="font-serif text-[20px] text-ink-900">Invoices against this PO</h2>
                       <p className="text-[12px] text-ink-400 mt-0.5">
-                        {inr(o.invoices?.reduce((s, i) => s + (i.total ?? 0), 0) ?? 0)} billed of {inr(grand)} PO value
+                        {inrExact(o.invoices?.reduce((s, i) => s + (i.total ?? 0), 0) ?? 0)} billed of {inrExact(grand)} PO value
                       </p>
                     </div>
                     <Link href="/invoices" className="link text-[12.5px] whitespace-nowrap">
@@ -296,9 +296,9 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                               <td className="td text-[12px]">{i.challanNumber || "—"}</td>
                               <td className="td text-[12px]">{i.receivedBy || "—"}</td>
                               <td className="td tnum whitespace-nowrap">{i.receivedAt ? shortDate(i.receivedAt) : "—"}</td>
-                              <td className="tdn">{inr(i.taxable ?? 0)}</td>
-                              <td className="tdn">{inr(i.gst ?? 0)}</td>
-                              <td className="tdn font-medium">{inr(i.total ?? 0)}</td>
+                              <td className="tdn">{inrExact(i.taxable ?? 0)}</td>
+                              <td className="tdn">{inrExact(i.gst ?? 0)}</td>
+                              <td className="tdn font-medium">{inrExact(i.total ?? 0)}</td>
                             </tr>
                           ))}
                         </tbody>

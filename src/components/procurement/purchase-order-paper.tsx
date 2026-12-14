@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { qty } from "@/lib/format";
+import { qty, r2 } from "@/lib/format";
 import { rupeesInWords } from "@/lib/number-words";
 
 export interface PurchaseOrderLine {
@@ -78,12 +78,13 @@ function PaperRow({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export function purchaseOrderTotals(o: PurchaseOrder) {
-  const subtotal = o.lines.reduce((s, l) => s + l.amount, 0);
-  const freight = o.freight ?? 0;
-  const taxable = subtotal + freight;
+  // Every component rounded to 2dp so the printed figures add up exactly.
+  const subtotal = r2(o.lines.reduce((s, l) => s + l.amount, 0));
+  const freight = r2(o.freight ?? 0);
+  const taxable = r2(subtotal + freight);
   const gstPercent = o.gstPercent ?? 18;
-  const half = (taxable * gstPercent) / 200;
-  const grand = taxable + half * 2;
+  const half = r2((taxable * gstPercent) / 200);
+  const grand = r2(taxable + half * 2);
   return { subtotal, freight, taxable, gstPercent, half, grand };
 }
 

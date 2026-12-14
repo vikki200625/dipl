@@ -25,6 +25,7 @@ export interface IMaterial extends Document {
   /** How many `unit` make up one `countedUnit` — e.g. 6 (Mtr per Nos). Required for `countedUnit` to mean anything. */
   countedUnitSize?: number;
   size?: string;             // primary human-readable size string
+  mrp?: number;              // list/ex-factory rate (₹) from the supplier price list — used to prefill PO line rates
   specs: Record<string, string | number>;  // flexible key-value (sizeMM, sizeInch, zone, hp, flow, pressure …)
   sheet: string;             // source sheet name in the workbook
   srNo?: number;
@@ -47,6 +48,7 @@ const MaterialSchema = new Schema<IMaterial>(
     countedUnit: { type: String, trim: true },
     countedUnitSize: { type: Number, min: 0 },
     size: { type: String, trim: true, default: "" },
+    mrp: { type: Number, min: 0, default: 0 },
     specs: { type: Schema.Types.Mixed, default: {} },
     sheet: { type: String, trim: true },
     srNo: { type: Number },
