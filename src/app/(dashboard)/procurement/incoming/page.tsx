@@ -111,8 +111,11 @@ export default function IncomingOrdersPage() {
   const router = useRouter();
   const [orders, setOrders] = useState<IncomingOrder[] | null>(null);
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
-  // Per-vehicle items pager: at most 3 items shown, paging through the rest.
-  const VEHICLE_PAGE_SIZE = 3;
+  // Vehicles list pager: 3 vehicle rows per page (not every vehicle in one long table).
+  const VEHICLES_PAGE_SIZE = 3;
+  const [vehiclePage, setVehiclePage] = useState(0);
+  // Per-vehicle items pager: at most 5 items shown in a row, paging through the rest.
+  const VEHICLE_ITEMS_PAGE_SIZE = 5;
   const [vehicleItemPages, setVehicleItemPages] = useState<Record<string, number>>({});
   const [invoiceCheckOrder, setInvoiceCheckOrder] = useState<IncomingOrder | null>(null);
   const [receiveOrder, setReceiveOrder] = useState<IncomingOrder | null>(null);
@@ -162,6 +165,14 @@ export default function IncomingOrdersPage() {
   const billableValue = orders.reduce((s, o) => s + splitValue(o).billable, 0);
   const nonBillableValue = orders.reduce((s, o) => s + splitValue(o).free, 0);
 
+  // Vehicles table: 3 vehicle rows per page, paged client-side.
+  const vehiclePagesCount = Math.max(1, Math.ceil(vehicles.length / VEHICLES_PAGE_SIZE));
+  const pagedVehiclePage = Math.min(vehiclePage, vehiclePagesCount - 1);
+  const pagedVehicles = vehicles.slice(
+    pagedVehiclePage * VEHICLES_PAGE_SIZE,
+    pagedVehiclePage * VEHICLES_PAGE_SIZE + VEHICLES_PAGE_SIZE,
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -202,7 +213,7 @@ export default function IncomingOrdersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {vehicles.map((v) => (
+                  {pagedVehicles.map((v) => (
                     <tr key={v.challanNo} className="hover:bg-paper-100/60 transition-colors">
                       <td className="td">
                         <div className="font-medium text-ink-900">{v.vehicleNumber || "—"}</div>
@@ -214,12 +225,12 @@ export default function IncomingOrdersPage() {
                       <td className="td">
                         <div className="max-w-[280px] space-y-0.5">
                           {(() => {
-                            const pages = Math.max(1, Math.ceil(v.items.length / VEHICLE_PAGE_SIZE));
+                            const pages = Math.max(1, Math.ceil(v.items.length / VEHICLE_ITEMS_PAGE_SIZE));
                             const page = Math.min(vehicleItemPages[v.challanNo] ?? 0, pages - 1);
-                            const start = page * VEHICLE_PAGE_SIZE;
+                            const start = page * VEHICLE_ITEMS_PAGE_SIZE;
                             return (
                               <>
-                                {v.items.slice(start, start + VEHICLE_PAGE_SIZE).map((it, i) => (
+                                {v.items.slice(start, start + VEHICLE_ITEMS_PAGE_SIZE).map((it, i) => (
                                   <div key={`${it.sku}-${start + i}`} className="text-[11.5px] text-ink-600 truncate">
                                     {qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)} · {it.name}
                                   </div>
@@ -267,6 +278,31 @@ export default function IncomingOrdersPage() {
                 </tbody>
               </table>
             </div>
+            {vehiclePagesCount > 1 && (
+              <div className="flex items-center justify-between gap-2 border-t border-paper-200 px-3 py-2 text-[12px] text-ink-500">
+                <button
+                  type="button"
+                  disabled={pagedVehiclePage === 0}
+                  onClick={() => setVehiclePage(Math.max(0, pagedVehiclePage - 1))}
+                  className="rounded border border-paper-300 px-2 py-1 leading-none disabled:opacity-40"
+                  aria-label="Previous vehicles"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="tnum">
+                  Page {pagedVehiclePage + 1} of {vehiclePagesCount} · {vehicles.length} vehicles
+                </span>
+                <button
+                  type="button"
+                  disabled={pagedVehiclePage >= vehiclePagesCount - 1}
+                  onClick={() => setVehiclePage(Math.min(vehiclePagesCount - 1, pagedVehiclePage + 1))}
+                  className="rounded border border-paper-300 px-2 py-1 leading-none disabled:opacity-40"
+                  aria-label="Next vehicles"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>
