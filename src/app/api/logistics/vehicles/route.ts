@@ -17,6 +17,7 @@ interface VehicleItem {
 }
 
 interface VehicleRow {
+  _id: string;
   challanNo: string;
   vehicleNumber?: string;
   transportMode: string;
@@ -105,6 +106,7 @@ export async function GET() {
       value: l.value ?? 0,
     }));
     return {
+      _id: String(c._id),
       challanNo: c.challanNo,
       vehicleNumber: c.vehicleNumber,
       transportMode: c.transportMode,

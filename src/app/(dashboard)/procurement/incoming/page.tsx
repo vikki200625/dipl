@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ReceiveDeliveryModal, type ReceiveOrder } from "@/components/procurement/receive-delivery-modal";
 import { ViewPoModal } from "@/components/procurement/view-po-modal";
+import { VehicleDetailModal } from "@/components/challans/vehicle-detail-modal";
 import { apiFetch } from "@/hooks/use-api";
 import { inr, qtyDual, shortDate } from "@/lib/format";
 
@@ -62,6 +63,7 @@ interface VehicleItem {
 }
 
 interface VehicleRow {
+  _id: string;
   challanNo: string;
   vehicleNumber?: string;
   transportMode: string;
@@ -117,6 +119,7 @@ export default function IncomingOrdersPage() {
   // Per-vehicle items pager: at most 5 items shown in a row, paging through the rest.
   const VEHICLE_ITEMS_PAGE_SIZE = 5;
   const [vehicleItemPages, setVehicleItemPages] = useState<Record<string, number>>({});
+  const [selectedVehicle, setSelectedVehicle] = useState<VehicleRow | null>(null);
   const [invoiceCheckOrder, setInvoiceCheckOrder] = useState<IncomingOrder | null>(null);
   const [receiveOrder, setReceiveOrder] = useState<IncomingOrder | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -214,7 +217,12 @@ export default function IncomingOrdersPage() {
                 </thead>
                 <tbody>
                   {pagedVehicles.map((v) => (
-                    <tr key={v.challanNo} className="hover:bg-paper-100/60 transition-colors">
+                    <tr
+                      key={v.challanNo}
+                      className="hover:bg-paper-100/60 transition-colors cursor-pointer"
+                      title="Click to view details"
+                      onClick={() => setSelectedVehicle(v)}
+                    >
                       <td className="td">
                         <div className="font-medium text-ink-900">{v.vehicleNumber || "—"}</div>
                         <div className="font-mono text-[11px] text-ink-400">{v.challanNo}</div>
@@ -240,9 +248,10 @@ export default function IncomingOrdersPage() {
                                     <button
                                       type="button"
                                       disabled={page === 0}
-                                      onClick={() =>
-                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.max(0, page - 1) }))
-                                      }
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.max(0, page - 1) }));
+                                      }}
                                       className="rounded border border-paper-300 px-1 py-0.5 leading-none disabled:opacity-40"
                                       aria-label="Previous items"
                                     >
@@ -254,9 +263,10 @@ export default function IncomingOrdersPage() {
                                     <button
                                       type="button"
                                       disabled={page >= pages - 1}
-                                      onClick={() =>
-                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.min(pages - 1, page + 1) }))
-                                      }
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.min(pages - 1, page + 1) }));
+                                      }}
                                       className="rounded border border-paper-300 px-1 py-0.5 leading-none disabled:opacity-40"
                                       aria-label="Next items"
                                     >
@@ -306,6 +316,17 @@ export default function IncomingOrdersPage() {
           </div>
         )}
       </section>
+
+      {selectedVehicle && (
+        <VehicleDetailModal
+          vehicle={selectedVehicle}
+          onClose={() => setSelectedVehicle(null)}
+          onUpdated={(u) => {
+            setVehicles((prev) => prev.map((x) => (x._id === selectedVehicle._id ? { ...x, ...u } : x)));
+            setSelectedVehicle((prev) => (prev ? { ...prev, ...u } : prev));
+          }}
+        />
+      )}
 
       {orders.length === 0 ? (
         <EmptyState icon={Truck} title="Nothing on order right now" description="Every placed order has already been delivered." />
