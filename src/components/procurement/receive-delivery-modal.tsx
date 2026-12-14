@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { FormInput } from "@/components/ui/form-field";
-import { apiPost } from "@/hooks/use-api";
+import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inr, shortDate } from "@/lib/format";
 
 export interface ReceiveLine {
@@ -88,6 +88,46 @@ function ReceiveDeliveryModalInner({
   sendingLabel?: string;
 }) {
   const [receiveNow, setReceiveNow] = useState<Record<string, string>>(() => initReceiving(order));
+  const [invoicedByLine, setInvoicedByLine] = useState<Record<string, number>>({});
+  const [invoicedByMaterial, setInvoicedByMaterial] = useState<Record<string, number>>({});
+  const invoicePrefillRef = useRef(false);
+
+  // Prefill "Receiving now" from the captured invoice(s) for this order: what
+  // the vendor billed per line (summed across invoices), capped at what's
+  // still outstanding. Lines with no invoice keep the full-balance default.
+  useEffect(() => {
+    if (invoicePrefillRef.current) return;
+    invoicePrefillRef.current = true;
+    apiFetch(`/api/invoices?primaryOrder=${order._id}&limit=100`)
+      .then((j) => {
+        if (!j.success || !Array.isArray(j.data)) return;
+        const byLine: Record<string, number> = {};
+        const byMaterial: Record<string, number> = {};
+        for (const inv of j.data) {
+          for (const l of inv.lines ?? []) {
+            const qty = Number(l.quantity) || 0;
+            if (!(qty > 0)) continue;
+            if (l.primaryOrderLine) byLine[String(l.primaryOrderLine)] = (byLine[String(l.primaryOrderLine)] ?? 0) + qty;
+            const pid = typeof l.product === "object" && l.product !== null ? String(l.product._id ?? "") : String(l.product ?? "");
+            if (pid) byMaterial[pid] = (byMaterial[pid] ?? 0) + qty;
+          }
+        }
+        if (Object.keys(byLine).length === 0 && Object.keys(byMaterial).length === 0) return;
+        setInvoicedByLine(byLine);
+        setInvoicedByMaterial(byMaterial);
+        setReceiveNow((prev) => {
+          const next = { ...prev };
+          order.lines.forEach((l, i) => {
+            const key = keyOf(l, i);
+            const balance = Math.max(0, (l.quantity ?? 0) - (l.receivedQty ?? 0));
+            const invoiced = (l.lineId ? byLine[l.lineId] : undefined) ?? (l.material ? byMaterial[l.material] : undefined);
+            if (invoiced != null) next[key] = String(Math.min(balance, Math.max(0, invoiced - (l.receivedQty ?? 0))));
+          });
+          return next;
+        });
+      })
+      .catch(() => {});
+  }, [order]);
   const [challanNumber, setChallanNumber] = useState("");
   const [receivedBy, setReceivedBy] = useState("");
   const [receivedAt, setReceivedAt] = useState(todayStr());
@@ -105,6 +145,38 @@ function ReceiveDeliveryModalInner({
       return { l, key, ordered, received, balance, now };
     });
   }, [order, receiveNow]);
+
+  const invoicedFor = (r: (typeof rows)[number]) =>
+    (r.l.lineId ? invoicedByLine[r.l.lineId] : undefined) ?? (r.l.material ? invoicedByMaterial[r.l.material] : undefined);
+  /** What this delivery should receive if it exactly matches the bill balance for the line. */
+  const expectedFromInvoice = (r: (typeof rows)[number]) => {
+    const invoiced = invoicedFor(r);
+    if (invoiced == null) return null;
+    return Math.min(r.balance, Math.max(0, invoiced - r.received));
+  };
+  const anyInvoiced = rows.some((r) => expectedFromInvoice(r) != null);
+
+  /** Nothing is missing — receive the full outstanding balance on every line in one click. */
+  function receiveAll() {
+    setReceiveNow((prev) => {
+      const next = { ...prev };
+      rows.forEach((r) => {
+        next[r.key] = String(r.balance);
+      });
+      return next;
+    });
+  }
+
+  /** Back to the captured-invoice quantities (where an invoice covers the line). */
+  function useInvoicedQuantities() {
+    setReceiveNow((prev) => {
+      const next = { ...prev };
+      rows.forEach((r) => {
+        next[r.key] = String(expectedFromInvoice(r) ?? r.balance);
+      });
+      return next;
+    });
+  }
 
   const receivingTotal = rows.reduce((s, r) => s + (Number.isFinite(r.now) ? r.now : 0), 0);
   const isPartial = rows.some((r) => r.balance > 0 && (Number(receiveNow[r.key] ?? 0) || 0) < r.balance);
@@ -154,6 +226,20 @@ function ReceiveDeliveryModalInner({
             : " What arrives now is added to inventory."}
         </p>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={receiveAll}>
+            Receive all — full outstanding
+          </Button>
+          {anyInvoiced && (
+            <Button size="sm" variant="secondary" onClick={useInvoicedQuantities}>
+              Use invoiced quantities
+            </Button>
+          )}
+          {anyInvoiced && (
+            <span className="text-[12px] text-ink-400">Prefilled from the captured invoice — adjust a line if less arrived.</span>
+          )}
+        </div>
+
         <div className="border border-paper-200 overflow-x-auto">
           <table className="w-full min-w-[560px]">
             <thead>
@@ -174,6 +260,18 @@ function ReceiveDeliveryModalInner({
                     {r.l.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
                     {r.l.size && <span className="text-ink-400"> · {r.l.size}</span>}
                     {r.l.productId && <span className="block font-mono text-[11px] text-ink-400">{r.l.productId}</span>}
+                    {(() => {
+                      const exp = expectedFromInvoice(r);
+                      if (exp == null || r.balance === 0) return null;
+                      const now = Number(receiveNow[r.key] ?? 0);
+                      if (Math.abs(now - exp) < 1e-6) return null;
+                      return (
+                        <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-warn">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          {now < exp ? `Billed balance ${exp} — receiving less (short delivery?)` : `More than billed balance ${exp}`}
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td className="px-2 py-1.5 text-right tnum text-[13px]">{r.ordered}</td>
                   <td className="px-2 py-1.5 text-right tnum text-[13px] text-ink-500">{r.received}</td>

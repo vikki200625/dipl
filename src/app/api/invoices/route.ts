@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
   const { page, limit, skip } = parsePaginationParams(params);
   const filter: Record<string, unknown> = {};
   if (params.get("status") === "draft" || params.get("status") === "posted") filter.status = params.get("status");
+  if (params.get("primaryOrder") && mongoose.isValidObjectId(params.get("primaryOrder"))) filter.primaryOrder = params.get("primaryOrder");
 
   const [data, total] = await Promise.all([
     VendorInvoice.find(filter)
