@@ -26,7 +26,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     .populate("createdBy", "name")
     .lean<Record<string, unknown> & {
       project?: { _id: unknown } | null;
-      lines?: Array<{ material?: unknown; make?: string; countedUnit?: string; countedUnitSize?: number }>;
+      lines?: Array<{ material?: unknown; name?: string; size?: string; make?: string; countedUnit?: string; countedUnitSize?: number }>;
     }>();
   if (!order) return errorResponse("Order not found", "NOT_FOUND", 404);
 
@@ -42,24 +42,27 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     DeliveryReceipt.find({ primaryOrder: id })
       .select("_id receivedAt receivedBy challanNumber invoice lines")
       .sort({ receivedAt: 1, createdAt: 1 })
-      .lean<{ lines?: { material?: unknown; name: string; quantity: number; unit: string; countedUnit?: string; countedUnitSize?: number }[] }[]>(),
+      .lean<{ lines?: { material?: unknown; name: string; size?: string; quantity: number; unit: string; countedUnit?: string; countedUnitSize?: number }[] }[]>(),
   ]);
 
   // Older orders stored no make; look it up from the catalogue so the PO can print "Name / Make".
-  // Counted-unit info is never stored on the order (or a receipt) itself — it's always read
-  // live off the material, so an edit to it is reflected on every past PO and delivery too.
+  // Name, size and counted-unit info are always read live off the material (the stored
+  // line copies are only fallbacks for deleted items), so an edit in Inventory is
+  // reflected on every past PO, receipt, project-material view and GRN immediately.
   const materialIds = [
     ...(order.lines ?? []).map((l) => l.material),
     ...receipts.flatMap((r) => (r.lines ?? []).map((l) => l.material)),
   ].filter((m) => m != null && mongoose.isValidObjectId(String(m)));
   if (materialIds.length > 0) {
-    const mats = await Material.find({ _id: { $in: materialIds } }).select("make countedUnit countedUnitSize").lean();
+    const mats = await Material.find({ _id: { $in: materialIds } }).select("name size make countedUnit countedUnitSize").lean();
     const matMap = new Map(mats.map((m) => [String(m._id), m]));
     if (order.lines) {
       order.lines = order.lines.map((l) => {
         const m = matMap.get(String(l.material));
         return {
           ...l,
+          name: m?.name || l.name,
+          size: m?.size ?? l.size,
           make: (l.make && l.make.trim()) || m?.make || "",
           countedUnit: m?.countedUnit,
           countedUnitSize: m?.countedUnitSize,
@@ -69,7 +72,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     for (const r of receipts) {
       r.lines = (r.lines ?? []).map((l) => {
         const m = matMap.get(String(l.material));
-        return { ...l, countedUnit: m?.countedUnit, countedUnitSize: m?.countedUnitSize };
+        return { ...l, name: m?.name || l.name, size: m?.size ?? l.size, countedUnit: m?.countedUnit, countedUnitSize: m?.countedUnitSize };
       });
     }
   }
