@@ -10,6 +10,7 @@ import { apiFetch } from "@/hooks/use-api";
 import { ordinal, shortDate } from "@/lib/format";
 
 interface Column {
+  key: string;
   day: string;
   challanNo: string | null;
   total: number;
@@ -20,7 +21,7 @@ interface Item {
   unit: string;
   billingType: "billable" | "non-billable";
   referenceNo?: string;
-  byDay: Record<string, number>;
+  byColumn: Record<string, number>;
   total: number;
   cumulative: number;
   remark: string;
@@ -72,7 +73,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
   const visibleItems = s ? (filter === "all" ? s.items : s.items.filter((it) => it.billingType === filter)) : [];
   const visibleTotal = visibleItems.reduce((sum, it) => sum + it.total, 0);
   const visibleCumulative = visibleItems.reduce((sum, it) => sum + it.cumulative, 0);
-  const dayTotal = (day: string) => visibleItems.reduce((sum, it) => sum + (it.byDay[day] ?? 0), 0);
+  const columnTotal = (key: string) => visibleItems.reduce((sum, it) => sum + (it.byColumn[key] ?? 0), 0);
 
   function downloadExcel() {
     const a = document.createElement("a");
@@ -189,7 +190,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <th className={`${cell} text-left`}>Challan No :</th>
                   <th className={cell} />
                   {s.columns.map((c) => (
-                    <th key={c.day} className={`${cell} font-mono`}>
+                    <th key={c.key} className={`${cell} font-mono`}>
                       {c.challanNo ?? "—"}
                     </th>
                   ))}
@@ -199,7 +200,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <th className={`${cell} text-left`}>Challan Date :</th>
                   <th className={cell} />
                   {s.columns.map((c) => (
-                    <th key={c.day} className={`${cell} whitespace-nowrap`}>
+                    <th key={c.key} className={`${cell} whitespace-nowrap`}>
                       {paperDate(c.day)}
                     </th>
                   ))}
@@ -229,8 +230,8 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                       <td className={cell}>{item.description}</td>
                       <td className={`${cell} text-center`}>{item.unit}</td>
                       {s.columns.map((c) => (
-                        <td key={c.day} className={`${cell} text-center`}>
-                          {item.byDay[c.day] != null && fmtNum(item.byDay[c.day])}
+                        <td key={c.key} className={`${cell} text-center`}>
+                          {item.byColumn[c.key] != null && fmtNum(item.byColumn[c.key])}
                         </td>
                       ))}
                       <td className={`${yellow} text-center`}>{fmtNum(item.total)}</td>
@@ -245,11 +246,11 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                         </td>
                         <td className={head} />
                         {s.columns.map((c) => (
-                          <td key={c.day} className={`${head} text-center`}>
+                          <td key={c.key} className={`${head} text-center`}>
                             {fmtNum(
                               visibleItems
                                 .filter((it) => it.billingType === item.billingType)
-                                .reduce((sum, it) => sum + (it.byDay[c.day] ?? 0), 0),
+                                .reduce((sum, it) => sum + (it.byColumn[c.key] ?? 0), 0),
                             )}
                           </td>
                         ))}
@@ -269,8 +270,8 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <td className={head}>TOTAL MATERIAL RECEIVED</td>
                   <td className={head} />
                   {s.columns.map((c) => (
-                    <td key={c.day} className={`${head} text-center`}>
-                      {fmtNum(dayTotal(c.day))}
+                    <td key={c.key} className={`${head} text-center`}>
+                      {fmtNum(columnTotal(c.key))}
                     </td>
                   ))}
                   <td className={`${yellow} text-center font-bold`}>{fmtNum(filter === "all" ? s.total : visibleTotal)}</td>

@@ -6,6 +6,7 @@ import { PurchaseOrder } from "@/server/models/purchase-order";
 import { PrimaryOrder } from "@/server/models/primary-order";
 import { Product } from "@/server/models/product";
 import { Material } from "@/server/models/material";
+import { Challan } from "@/server/models/challan";
 import {
   getAuthenticatedUser,
   errorResponse,
@@ -80,6 +81,19 @@ export async function POST(req: NextRequest) {
         return errorResponse("That purchase order belongs to a different supplier", "VALIDATION_ERROR", 400);
       if (primary.status === "cancelled") return errorResponse("That purchase order is cancelled", "VALIDATION_ERROR", 400);
       primaryOrderId = body.purchaseOrder;
+    }
+  }
+
+  // Challan number: the entered supplier challan wins; when none was entered on a
+  // logistics invoice, automatically pick up the generated challan number for the
+  // project's delivery day (receivedAt), so downstream GRN/receipt labels carry it.
+  let challanNumber = typeof body.challanNumber === "string" ? body.challanNumber.trim() || undefined : undefined;
+  if (!challanNumber && primaryOrderId) {
+    const po = await PrimaryOrder.findById(primaryOrderId).select("project").lean<{ project?: unknown }>();
+    if (po?.project) {
+      const receivedDay = (body.receivedAt ? new Date(String(body.receivedAt)) : new Date()).toISOString().slice(0, 10);
+      const gens = await Challan.find({ project: po.project, dispatchDate: receivedDay }).select("challanNo source").lean<{ challanNo: string; source?: string }[]>();
+      challanNumber = (gens.find((g) => g.source === "vendor") ?? gens[0])?.challanNo || undefined;
     }
   }
 
@@ -172,7 +186,7 @@ export async function POST(req: NextRequest) {
       purchaseOrder: purchaseOrderId,
       primaryOrder: primaryOrderId,
       warehouse: body.warehouse || undefined,
-      challanNumber: typeof body.challanNumber === "string" ? body.challanNumber.trim() || undefined : undefined,
+      challanNumber,
       receivedBy: typeof body.receivedBy === "string" ? body.receivedBy.trim() || undefined : undefined,
       receivedAt: body.receivedAt ? new Date(String(body.receivedAt)) : undefined,
       date: body.date ? new Date(body.date) : new Date(),

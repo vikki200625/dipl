@@ -13,8 +13,11 @@ import "@/server/models/customer";
 
 /**
  * GRN (goods received note) for a project, laid out as a challan summary:
- * one column per dispatch day (labelled with that day's challan number when one
- * has been generated), one row per material, totals across and down.
+ * one column per challan/delivery lot (never merged by day — two lots on the
+ * same day get separate columns with only their own goods), one row per
+ * material, totals across and down. A column's label is the supplier challan
+ * entered on its invoice/receipt when there is one, otherwise the generated
+ * challan number for that lot — never both.
  *
  * Only "delivered" dispatches count toward what the site has received, and
  * "returned" logs (stock transferred out of this project to another project or
@@ -24,6 +27,8 @@ import "@/server/models/customer";
  */
 
 export interface GrnColumn {
+  /** Stable column identity: receipt:<id> | transfer:<stockTransferNo> | challan:<challanNo> | supplier:<refs>@<day> | day:<day> */
+  key: string;
   day: string; // yyyy-mm-dd (UTC)
   challanNo: string | null;
   total: number;
@@ -42,7 +47,7 @@ export interface GrnItem {
   /** A GRN records quantities only — prices never appear on it. */
   billingType: "billable" | "non-billable";
   referenceNo?: string;
-  byDay: Record<string, number>;
+  byColumn: Record<string, number>;
   total: number;
   cumulative: number; // received from the 1st GRN up to this one
   remark: string;
@@ -72,6 +77,8 @@ interface ReceivedLine {
   deliveryReceipt?: string | mongoose.Types.ObjectId | null;
   /** Stock transfer number when this movement came from a stock transfer. */
   stockTransferNo?: string;
+  /** Dispatch source ("vendor" | "inventory") — picks the generated challan for the day when no supplier challan was entered. */
+  source?: string;
 }
 
 export const dayOf = (d: Date) => new Date(d).toISOString().slice(0, 10);
@@ -115,20 +122,33 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
   const [lines, returnLines, challans, transferChallans] = await Promise.all([
     ProjectSiteLog.find({ project: projectId, type: "dispatch", deliveryStatus: "delivered" })
       .populate("material", "name size make unit category")
-      .select("material productId quantity date note billingType referenceNo complimentary deliveryReceipt stockTransferNo")
+      .select("material productId quantity date note billingType referenceNo complimentary deliveryReceipt stockTransferNo source")
       .sort({ date: 1, _id: 1 })
       .lean<ReceivedLine[]>(),
     // Stock moved OUT of this project (transferred to another project or back
     // to inventory) — written as "returned" logs by the transfer flow.
     ProjectSiteLog.find({ project: projectId, type: "returned" })
       .populate("material", "name size make unit category")
-      .select("material productId quantity date note billingType referenceNo complimentary stockTransferNo")
+      .select("material productId quantity date note billingType referenceNo complimentary stockTransferNo source")
       .sort({ date: 1, _id: 1 })
       .lean<ReceivedLine[]>(),
-    Challan.find({ project: projectId }).select("challanNo dispatchDate stockTransferNo").lean<{ challanNo: string; dispatchDate: string; stockTransferNo?: string }[]>(),
+    Challan.find({ project: projectId }).select("challanNo dispatchDate source stockTransferNo").lean<{ challanNo: string; dispatchDate: string; source?: string; stockTransferNo?: string }[]>(),
     Challan.find({ project: projectId, stockTransferNo: { $exists: true } }).select("challanNo stockTransferNo").lean<{ challanNo: string; stockTransferNo: string }[]>(),
   ]);
-  const challanByDay = new Map(challans.map((c) => [c.dispatchDate, c.challanNo]));
+  // Generated challans by day (+source): the fallback label for a lot whose
+  // invoice/receipt carries no entered supplier challan.
+  const generatedByDaySource = new Map<string, string>();
+  const generatedByDay = new Map<string, string[]>();
+  for (const c of challans) {
+    generatedByDaySource.set(`${c.dispatchDate}|${c.source ?? ""}`, c.challanNo);
+    const arr = generatedByDay.get(c.dispatchDate) ?? [];
+    if (!arr.includes(c.challanNo)) arr.push(c.challanNo);
+    generatedByDay.set(c.dispatchDate, arr);
+  }
+  const generatedFor = (day: string, source?: string): string | null => {
+    if (source && generatedByDaySource.has(`${day}|${source}`)) return generatedByDaySource.get(`${day}|${source}`) ?? null;
+    return generatedByDay.get(day)?.[0] ?? null;
+  };
   // Transfer challans: stockTransferNo → challanNo (one-to-one)
   const transferChallanByTransferNo = new Map(transferChallans.map((c) => [c.stockTransferNo!, c.challanNo]));
 
@@ -184,33 +204,26 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
     challansByOrderNo.set(orderNo, list);
   }
 
-  const supplierChallansByDay = new Map<string, string[]>();
-  for (const l of lines) {
+  /**
+   * The GRN column a dispatch belongs to — per challan/lot, never merged by
+   * day. Label precedence: entered supplier challan (receipt/invoice) wins;
+   * the generated challan number is only the fallback when none was entered.
+   */
+  const columnFor = (l: ReceivedLine): { key: string; day: string; label: string | null } => {
     const day = dayOf(l.date);
-    const dayList = supplierChallansByDay.get(day) ?? [];
-
-    // Transfer challan: exact one-to-one via stockTransferNo
     if (l.stockTransferNo) {
-      const c = transferChallanByTransferNo.get(l.stockTransferNo);
-      if (c && !dayList.includes(c)) dayList.push(c);
-      supplierChallansByDay.set(day, dayList);
-      continue;
+      return { key: `transfer:${l.stockTransferNo}`, day, label: transferChallanByTransferNo.get(l.stockTransferNo) ?? null };
     }
-
     if (l.deliveryReceipt) {
-      // This lot knows exactly which delivery/invoice it came on.
-      const c = receiptChallanById.get(String(l.deliveryReceipt));
-      if (c && !dayList.includes(c)) dayList.push(c);
-      supplierChallansByDay.set(day, dayList);
-      continue;
+      const supplier = receiptChallanById.get(String(l.deliveryReceipt)) ?? null;
+      return { key: `receipt:${String(l.deliveryReceipt)}`, day, label: supplier ?? generatedFor(day, l.source) };
     }
-    // Older dispatches without a receipt link: attach any challan on the PO (previous behaviour).
-    if (!l.referenceNo) continue;
-    const list = challansByOrderNo.get(l.referenceNo);
-    if (!list?.length) continue;
-    for (const c of list) if (!dayList.includes(c)) dayList.push(c);
-    supplierChallansByDay.set(day, dayList);
-  }
+    const supplierList = l.referenceNo ? challansByOrderNo.get(l.referenceNo) : undefined;
+    const generated = generatedFor(day, l.source);
+    if (supplierList?.length) return { key: `supplier:${supplierList.join("|")}@${day}`, day, label: supplierList.join(" / ") };
+    if (generated) return { key: `challan:${generated}`, day, label: generated };
+    return { key: `day:${day}`, day, label: null };
+  };
 
   const inThis = opts.days ? new Set(opts.days) : null;
   const inCumulative = opts.cumulativeDays ? new Set(opts.cumulativeDays) : inThis;
@@ -250,7 +263,7 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
       category: m.category ?? "",
       billingType,
       referenceNo: l.referenceNo,
-      byDay: {},
+      byColumn: {},
       total: 0,
       cumulative: 0,
       remark: "",
@@ -272,29 +285,26 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
     }
     if (inThis && !inThis.has(day)) continue;
 
-    const generatedChallan = challanByDay.get(day) ?? null;
-    const supplierChallan = (supplierChallansByDay.get(day) ?? []).join(" / ") || null;
-    // Deduplicate: if both are the same (e.g., transfer challan picked up twice), keep one
-    const uniqueChallans = [generatedChallan, supplierChallan].filter(Boolean);
-    const deduped = [...new Set(uniqueChallans)];
-    const col = columns.get(day) ?? {
+    const { key: columnKey, label } = columnFor(l);
+    const col = columns.get(columnKey) ?? {
+      key: columnKey,
       day,
-      challanNo: deduped.join(" / ") || null,
+      challanNo: label,
       total: 0,
     };
     col.total += l.quantity;
-    columns.set(day, col);
+    columns.set(columnKey, col);
 
     const item = ensureItem(l, material, billingType);
-    item.byDay[day] = (item.byDay[day] ?? 0) + l.quantity;
+    item.byColumn[columnKey] = (item.byColumn[columnKey] ?? 0) + l.quantity;
     item.total += l.quantity;
     if (l.referenceNo) item.remarks.add(l.referenceNo);
     if (l.note) item.remarks.add(l.note);
   }
 
-  // Transfers out of this project: subtract, day by day, so the item's received
-  // quantity decreases and the minus is visible on the day it left.
-  const returnOnlyDays = new Set<string>();
+  // Transfers out of this project: subtract, in the transfer's own challan
+  // column, so the item's received quantity decreases and the minus is
+  // visible under that challan.
   for (const l of returnLines) {
     if (!l.material || !(l.quantity > 0)) continue;
     const material = l.material;
@@ -312,19 +322,18 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
     }
     if (!inScope(day, inThis, thisRange)) continue;
 
-    let col = columns.get(day);
-    if (!col) {
-      col = { day, challanNo: l.stockTransferNo ?? l.referenceNo ?? null, total: 0 };
-      columns.set(day, col);
-      returnOnlyDays.add(day);
-    } else if (returnOnlyDays.has(day)) {
-      const label = l.stockTransferNo ?? l.referenceNo;
-      if (label && !(col.challanNo ?? "").includes(label)) col.challanNo = col.challanNo ? `${col.challanNo} / ${label}` : label;
-    }
+    const { key: columnKey, label } = columnFor(l);
+    const col = columns.get(columnKey) ?? {
+      key: columnKey,
+      day,
+      challanNo: label ?? l.stockTransferNo ?? l.referenceNo ?? null,
+      total: 0,
+    };
     col.total -= l.quantity;
+    columns.set(columnKey, col);
 
     const item = ensureItem(l, material, billingType);
-    item.byDay[day] = (item.byDay[day] ?? 0) - l.quantity;
+    item.byColumn[columnKey] = (item.byColumn[columnKey] ?? 0) - l.quantity;
     item.total -= l.quantity;
     if (l.referenceNo) item.remarks.add(l.referenceNo);
     if (l.note) item.remarks.add(l.note);
@@ -333,7 +342,7 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
   const rows: GrnItem[] = [...items.values()]
     .map(({ remarks, ...item }) => ({
       ...item,
-      byDay: Object.fromEntries(Object.entries(item.byDay).map(([d, q]) => [d, r4(q)])),
+      byColumn: Object.fromEntries(Object.entries(item.byColumn).map(([k, q]) => [k, r4(q)])),
       total: r4(item.total),
       cumulative: r4(cumulative.get(`${item.materialId}|${item.billingType}`) ?? item.total),
       remark: [...remarks].join(" / "),
@@ -342,7 +351,9 @@ export async function getGrnSummary(projectId: string, opts: { days?: string[]; 
       a.billingType.localeCompare(b.billingType) ||
       a.category.localeCompare(b.category) ||
       a.description.localeCompare(b.description));
-  const cols = [...columns.values()].sort((a, b) => a.day.localeCompare(b.day)).map((c) => ({ ...c, total: r4(c.total) }));
+  const cols = [...columns.values()]
+    .sort((a, b) => a.day.localeCompare(b.day) || (a.challanNo ?? "").localeCompare(b.challanNo ?? "") || a.key.localeCompare(b.key))
+    .map((c) => ({ ...c, total: r4(c.total) }));
 
   return {
     project: { ...project, _id: String(project._id) },
@@ -494,7 +505,7 @@ function buildGrnSheet(
     seq++;
     const r = sheet.addRow([seq, item.description, item.unit]);
     cols.forEach((col, i) => {
-      const q = item.byDay[col.day];
+      const q = item.byColumn[col.key];
       if (q) r.getCell(firstQty + i).value = q;
     });
     r.getCell(totalCol).value = item.total;
@@ -507,7 +518,7 @@ function buildGrnSheet(
     r.height = 30;
   }
 
-  const byDayTotal = (col: GrnColumn) => items.reduce((s, it) => s + (it.byDay[col.day] ?? 0), 0);
+  const byColumnTotal = (col: GrnColumn) => items.reduce((s, it) => s + (it.byColumn[col.key] ?? 0), 0);
   const grandTotal = items.reduce((s, it) => s + it.total, 0);
   const grandCumulative = items.reduce((s, it) => s + it.cumulative, 0);
 
@@ -525,7 +536,7 @@ function buildGrnSheet(
       const rows = items.filter((it) => it.billingType === type);
       if (rows.length === 0) return;
       const r = sheet.addRow(["", label, ""]);
-      cols.forEach((col, i) => (r.getCell(firstQty + i).value = rows.reduce((s, it) => s + (it.byDay[col.day] ?? 0), 0)));
+      cols.forEach((col, i) => (r.getCell(firstQty + i).value = rows.reduce((s, it) => s + (it.byColumn[col.key] ?? 0), 0)));
       r.getCell(totalCol).value = rows.reduce((s, it) => s + it.total, 0);
       if (grn) r.getCell(cumulativeCol).value = rows.reduce((s, it) => s + it.cumulative, 0);
       for (let c = 1; c <= remarkCol; c++) styleCell(r.getCell(c), TOTAL_FILL, c === 2 ? "left" : "center");
@@ -540,7 +551,7 @@ function buildGrnSheet(
     filter === "all" ? "TOTAL MATERIAL RECEIVED" : `TOTAL ${filter.toUpperCase()} MATERIAL RECEIVED`,
     "",
   ]);
-  cols.forEach((col, i) => (totals.getCell(firstQty + i).value = filter === "all" ? col.total : byDayTotal(col)));
+  cols.forEach((col, i) => (totals.getCell(firstQty + i).value = filter === "all" ? col.total : byColumnTotal(col)));
   totals.getCell(totalCol).value = filter === "all" ? summary.total : grandTotal;
   if (grn) totals.getCell(cumulativeCol).value = filter === "all" ? summary.cumulativeTotal : grandCumulative;
   totals.getCell(remarkCol).value =
