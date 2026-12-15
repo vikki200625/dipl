@@ -35,7 +35,13 @@ interface LotInfo {
   lines: number;
   quantity: number;
   usedByGrnNo: string | null;
+  usedByGrnId: string | null;
   inThisGRN: boolean;
+}
+interface ProjectGrnRef {
+  _id: string;
+  grnNo: string;
+  sequence: number;
 }
 interface Grn {
   _id: string;
@@ -44,6 +50,7 @@ interface Grn {
   days: string[];
   lots?: string[];
   allLots?: LotInfo[];
+  projectGrns?: ProjectGrnRef[];
   createdAt: string;
   createdBy?: { name: string } | null;
   summary: {
@@ -71,7 +78,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
   const [filter, setFilter] = useState<"all" | "billable" | "non-billable">("all");
   const canCustomize = usePermission("goods_receipt.create");
   const [customizing, setCustomizing] = useState(false);
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [savingCustom, setSavingCustom] = useState(false);
   const [customError, setCustomError] = useState("");
 
@@ -116,24 +123,38 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
 
   function openCustomize() {
     if (!g) return;
-    setSelectedKeys((g.allLots ?? []).filter((l) => l.inThisGRN).map((l) => l.key));
+    const init: Record<string, string> = {};
+    for (const l of g.allLots ?? []) init[l.key] = l.usedByGrnId ?? "";
+    setAssignments(init);
     setCustomError("");
     setCustomizing(true);
   }
 
   async function saveCustomize() {
-    if (!g) return;
+    if (!g || !s) return;
     setSavingCustom(true);
     setCustomError("");
-    const res = await apiPatch(`/api/grns/${g._id}`, { lots: selectedKeys });
-    if (res.success === false) {
+    const changedAssignments: Record<string, string | null> = {};
+    for (const l of g.allLots ?? []) {
+      const next = assignments[l.key] ?? "";
+      const current = l.usedByGrnId ?? "";
+      if (next !== current) changedAssignments[l.key] = next === "" ? null : next;
+    }
+    if (Object.keys(changedAssignments).length === 0) {
       setSavingCustom(false);
-      return setCustomError(res.error?.message ?? "Could not save this GRN.");
+      return setCustomizing(false);
+    }
+    const res = await apiPatch("/api/grns", { project: s.project._id, assignments: changedAssignments });
+    setSavingCustom(false);
+    if (res.success === false) return setCustomError(res.error?.message ?? "Could not save the GRN arrangement.");
+    const deletedIds: string[] = res.data?.deletedIds ?? [];
+    setCustomizing(false);
+    if (deletedIds.includes(g._id)) {
+      router.push("/grn");
+      return;
     }
     const fresh = await apiFetch(`/api/grns/${g._id}`);
-    setSavingCustom(false);
     if (fresh.success) setState({ id, grn: fresh.data });
-    setCustomizing(false);
   }
 
   return (
@@ -332,38 +353,39 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
         </>
       )}
 
-      {g && customizing && (
-        <Modal open onClose={() => !savingCustom && setCustomizing(false)} title={`Customize ${g.grnNo} — ${ordinal(g.sequence).toUpperCase()} GRN`} maxWidth="max-w-2xl">
+      {g && s && customizing && (
+        <Modal open onClose={() => !savingCustom && setCustomizing(false)} title={`Customize GRNs — ${s.project.name}`} maxWidth="max-w-2xl">
           <div className="space-y-4">
             <p className="text-[13px] text-ink-500">
-              Tick the challans this GRN should carry — any dates, any order. Untick to shrink this GRN (the challan returns to the pool for a later GRN); challans
-              already on another GRN are locked — remove them there first.
+              Assign each challan to a GRN below — GRN-1, GRN-2, GRN-3… — to a brand-new GRN, or leave it off every GRN. Any dates, any order; saving
+              rearranges all GRNs at once (a GRN left with no challans is removed).
             </p>
             <div className="max-h-80 divide-y divide-paper-200 overflow-y-auto border border-paper-200">
-              {(g.allLots ?? []).map((lot) => {
-                const lockedByOther = !!lot.usedByGrnNo && lot.usedByGrnNo !== g.grnNo;
-                const checked = selectedKeys.includes(lot.key);
-                return (
-                  <label key={lot.key} className={`flex items-center gap-3 px-3 py-2 ${lockedByOther ? "opacity-50" : "cursor-pointer hover:bg-paper-100"}`}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={lockedByOther}
-                      onChange={(e) =>
-                        setSelectedKeys((prev) => (e.target.checked ? [...prev, lot.key] : prev.filter((k) => k !== lot.key)))
-                      }
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-ink-900">{lot.challanNo ?? "—"}</span>
-                      <span className="block text-[11.5px] text-ink-400">
-                        {shortDate(lot.day)} · {lot.lines} item{lot.lines === 1 ? "" : "s"}
-                        {lot.usedByGrnNo ? ` · on ${lot.usedByGrnNo}` : " · not on any GRN"}
-                      </span>
+              {(g.allLots ?? []).map((lot) => (
+                <div key={lot.key} className="flex items-center gap-3 px-3 py-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium text-ink-900">{lot.challanNo ?? "—"}</span>
+                    <span className="block text-[11.5px] text-ink-400">
+                      {shortDate(lot.day)} · {lot.lines} item{lot.lines === 1 ? "" : "s"} · currently {lot.usedByGrnNo ?? "no GRN"}
                     </span>
-                    <span className="tnum text-[13px]">{fmtNum(lot.quantity)}</span>
-                  </label>
-                );
-              })}
+                  </span>
+                  <span className="tnum text-[13px]">{fmtNum(lot.quantity)}</span>
+                  <select
+                    className="field !w-44 !py-1.5 !text-[12.5px]"
+                    value={assignments[lot.key] ?? ""}
+                    onChange={(e) => setAssignments((prev) => ({ ...prev, [lot.key]: e.target.value }))}
+                    aria-label={`GRN for challan ${lot.challanNo ?? lot.day}`}
+                  >
+                    <option value="">Not on any GRN</option>
+                    {(g.projectGrns ?? []).map((pg) => (
+                      <option key={pg._id} value={pg._id}>
+                        {ordinal(pg.sequence).toUpperCase()} GRN ({pg.grnNo})
+                      </option>
+                    ))}
+                    <option value="new">+ New GRN</option>
+                  </select>
+                </div>
+              ))}
               {(g.allLots ?? []).length === 0 && <p className="px-3 py-3 text-center text-[12.5px] text-ink-400">No challan activity for this project yet.</p>}
             </div>
             {customError && <p className="text-[13px] text-neg">{customError}</p>}
@@ -371,8 +393,8 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
               <Button variant="secondary" onClick={() => setCustomizing(false)} disabled={savingCustom}>
                 Cancel
               </Button>
-              <Button onClick={saveCustomize} disabled={savingCustom || selectedKeys.length === 0}>
-                {savingCustom ? "Saving…" : `Save GRN (${selectedKeys.length} challan${selectedKeys.length === 1 ? "" : "s"})`}
+              <Button onClick={saveCustomize} disabled={savingCustom}>
+                {savingCustom ? "Saving…" : "Save GRN arrangement"}
               </Button>
             </div>
           </div>

@@ -33,19 +33,21 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 
   const projectId = String((grn.project as { _id?: unknown })?._id ?? grn.project);
   const [siblings, allLotsRaw] = await Promise.all([
-    Grn.find({ project: grn.project }).select("grnNo sequence days lots").lean<{ grnNo: string; sequence: number; days: string[]; lots?: string[] }[]>(),
+    Grn.find({ project: grn.project }).select("grnNo sequence days lots").sort({ sequence: 1 }).lean<{ _id: mongoose.Types.ObjectId; grnNo: string; sequence: number; days: string[]; lots?: string[] }[]>(),
     listGrnLots(projectId),
   ]);
-  const usedBy = new Map<string, string>();
-  for (const s of siblings) for (const k of grnLotKeys(s, allLotsRaw)) usedBy.set(k, s.grnNo);
+  const usedBy = new Map<string, { id: string; grnNo: string }>();
+  for (const s of siblings) for (const k of grnLotKeys(s, allLotsRaw)) usedBy.set(k, { id: String(s._id), grnNo: s.grnNo });
   const thisKeys = new Set(grnLotKeys(grn, allLotsRaw));
   const allLots = allLotsRaw.map((l) => ({
     ...l,
-    usedByGrnNo: usedBy.get(l.key) ?? null,
+    usedByGrnNo: usedBy.get(l.key)?.grnNo ?? null,
+    usedByGrnId: usedBy.get(l.key)?.id ?? null,
     inThisGRN: thisKeys.has(l.key),
   }));
+  const projectGrns = siblings.map((s) => ({ _id: String(s._id), grnNo: s.grnNo, sequence: s.sequence }));
 
-  return successResponse({ ...grn, summary, allLots });
+  return successResponse({ ...grn, summary, allLots, projectGrns });
 }
 
 /**
