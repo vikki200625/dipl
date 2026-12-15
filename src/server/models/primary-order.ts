@@ -18,6 +18,9 @@ export interface IPrimaryOrderLine {
   make?: string;                      // brand, printed after the name on the PO ("Name / Make")
   size?: string;                      // printed in its own column on the PO
   unit: string;
+  /** How this item is counted at site when it differs from `unit` (copied from the material at PO creation, e.g. 6 Mtr = 1 PCS) — printed as a dual quantity on the PO. */
+  countedUnit?: string;
+  countedUnitSize?: number;
   quantity: number;                   // ordered quantity
   receivedQty: number;                // how much has actually arrived across all receipts
   rate: number;
@@ -74,6 +77,8 @@ const PrimaryOrderLineSchema = new Schema<IPrimaryOrderLine>(
     make: { type: String, trim: true },
     size: { type: String, trim: true },
     unit: { type: String, required: true, trim: true },
+    countedUnit: { type: String, trim: true },
+    countedUnitSize: { type: Number, min: 0 },
     quantity: { type: Number, required: true, min: 0 },
     receivedQty: { type: Number, default: 0, min: 0 },
     rate: { type: Number, required: true, min: 0 },

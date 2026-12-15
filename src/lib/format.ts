@@ -37,12 +37,12 @@ export function qty(n: number, unit?: string) {
 // (and for a while only) material counted differently from how it's stocked, hardcoded here
 // before every material could say so for itself via Material.countedUnit/countedUnitSize —
 // kept as the fallback for any material that still hasn't been given those fields.
-const GI_PIPE_NAME_RE = /^G\.I\.PIPES\b/i;
+const GI_PIPE_NAME_RE = /^G\.?\s*I\.?\s*PIPES?\b/i;
 export const GI_PIPE_METERS_PER_PIECE = 6;
 
 /** True for the GI pipe SKUs: bought/stocked by the Mtr, but dispatched to site by the Nos (piece). */
 export function isGiPipe(unit?: string, name?: string) {
-  return unit === "Mtr" && !!name && GI_PIPE_NAME_RE.test(name);
+  return (unit ?? "").toLowerCase() === "mtr" && !!name && GI_PIPE_NAME_RE.test(name);
 }
 
 export interface CountedUnit {

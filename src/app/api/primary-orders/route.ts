@@ -128,6 +128,8 @@ export async function POST(req: NextRequest) {
       make: mat?.make ?? "",
       size: mat?.size ?? "",
       unit: mat?.unit ?? "Nos",
+      countedUnit: mat?.countedUnit || undefined,
+      countedUnitSize: mat?.countedUnitSize || undefined,
       quantity,
       receivedQty: 0,
       rate: r2(rate),

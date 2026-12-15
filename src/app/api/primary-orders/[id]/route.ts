@@ -168,6 +168,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       make: mat?.make ?? "",
       size: mat?.size ?? "",
       unit: mat?.unit ?? "Nos",
+      countedUnit: mat?.countedUnit || undefined,
+      countedUnitSize: mat?.countedUnitSize || undefined,
       quantity,
       receivedQty: 0,
       rate: r2(rate),
