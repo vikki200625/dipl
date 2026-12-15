@@ -15,6 +15,7 @@ export interface MaterialRow {
   productId: string;
   sku: string;
   name: string;
+  size?: string;
   unit: string;
   countedUnit?: string;
   countedUnitSize?: number;
@@ -83,6 +84,7 @@ interface MaterialAcc {
   productId: string;
   sku: string;
   name: string;
+  size?: string;
   unit: string;
   countedUnit?: string;
   countedUnitSize?: number;
@@ -154,6 +156,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         productId: String(r.product),
         sku: item.sku,
         name: item.name,
+        size: item.size,
         unit: item.unit,
         countedUnit: item.countedUnit,
         countedUnitSize: item.countedUnitSize,
@@ -198,7 +201,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     vendorIds: mongoose.Types.ObjectId[];
     v: { vendorName?: string }[];
     stock: { purchasePrice?: number }[];
-    m: { name: string; unit: string; category: string; countedUnit?: string; countedUnitSize?: number };
+    m: { name: string; size?: string; unit: string; category: string; countedUnit?: string; countedUnitSize?: number };
   }>([
     { $match: { project: { $in: ids } } },
     {
@@ -333,6 +336,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         productId: String(r._id.material),
         sku: r._id.productId,
         name: r.m.name,
+        size: r.m.size,
         unit: r.m.unit,
         countedUnit: r.m.countedUnit,
         countedUnitSize: r.m.countedUnitSize,

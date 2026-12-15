@@ -31,6 +31,7 @@ export interface LedgerRow {
   inTransit?: boolean;
   sku?: string;
   itemName?: string;
+  itemSize?: string;
   unit?: string;
   rate: number;
   value: number;
@@ -134,6 +135,7 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
       $addFields: {
         sku: { $ifNull: [{ $arrayElemAt: ["$p.sku", 0] }, { $arrayElemAt: ["$m.productId", 0] }] },
         itemName: { $ifNull: [{ $arrayElemAt: ["$p.name", 0] }, { $arrayElemAt: ["$m.name", 0] }] },
+        itemSize: { $ifNull: [{ $arrayElemAt: ["$p.size", 0] }, { $arrayElemAt: ["$m.size", 0] }] },
         unit: { $ifNull: [{ $arrayElemAt: ["$p.unit", 0] }, { $arrayElemAt: ["$m.unit", 0] }] },
         catalogPrice: { $ifNull: [{ $arrayElemAt: ["$p.purchasePrice", 0] }, 0] },
       },
@@ -178,6 +180,7 @@ export function ledgerPagePipeline(filters: LedgerFilters, skip: number, limit: 
               issueSource: 1,
               sku: 1,
               itemName: 1,
+              itemSize: 1,
               unit: 1,
               rate: "$displayRate",
               value: "$displayValue",

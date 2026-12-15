@@ -768,6 +768,7 @@ export default function ProjectDetailPage() {
                       <div className="text-[13.5px] font-medium text-ink-900 leading-tight">{m.name}</div>
                       <div className="text-[10.5px] text-ink-400 leading-tight">
                         <span className="font-mono">{m.sku}</span>
+                        {m.size && ` · ${m.size}`}
                         {m.category && ` · ${m.category}`}
                       </div>
                     </div>
@@ -859,6 +860,7 @@ export default function ProjectDetailPage() {
                               <div className="font-medium text-ink-900">{m.name}</div>
                               <div className="text-[11px] text-ink-400">
                                 <span className="font-mono">{m.sku}</span>
+                                {m.size && ` · ${m.size}`}
                                 {m.category && ` · ${m.category}`}
                               </div>
                             </div>
@@ -939,6 +941,7 @@ export default function ProjectDetailPage() {
                   <div className="text-[13.5px] font-medium text-ink-900 leading-tight">{m.name}</div>
                   <div className="text-[10.5px] text-ink-400 font-mono">
                     {m.sku}
+                    {m.size && ` · ${m.size}`}
                     {m.issueSources.length > 0 && ` · ${m.issueSources.join(" / ")}`}
                     {m.references.length > 0 && ` · ${m.references.join(", ")}`}
                   </div>
@@ -979,6 +982,7 @@ export default function ProjectDetailPage() {
                           <div className="font-medium text-ink-900">{m.name}</div>
                           <div className="text-[11px] text-ink-400">
                             <span className="font-mono">{m.sku}</span>
+                            {m.size && ` · ${m.size}`}
                             {m.category && ` · ${m.category}`}
                           </div>
                         </td>

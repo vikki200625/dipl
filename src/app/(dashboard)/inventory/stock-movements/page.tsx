@@ -29,10 +29,11 @@ interface Txn {
   inTransit?: boolean;
   sku?: string;
   itemName?: string;
+  itemSize?: string;
   unit?: string;
   rate?: number;
   value?: number;
-  product?: { sku: string; name: string; unit: string; purchasePrice?: number };
+  product?: { sku: string; name: string; size?: string; unit: string; purchasePrice?: number };
   warehouse?: { name: string };
   project?: { projectId: string; name: string };
   createdBy?: { name: string };
@@ -252,7 +253,10 @@ function StockLedgerPage() {
       render: (r) => (
         <div className="min-w-[180px]">
           <div className="font-mono text-[11.5px] text-ink-700">{r.sku ?? r.product?.sku}</div>
-          <div className="text-[12px] text-ink-500 truncate max-w-[260px]">{r.itemName ?? r.product?.name}</div>
+          <div className="text-[12px] text-ink-500 truncate max-w-[260px]">
+            {r.itemName ?? r.product?.name}
+            {(r.itemSize ?? r.product?.size) && <span className="text-ink-400"> · {r.itemSize ?? r.product?.size}</span>}
+          </div>
         </div>
       ),
     },
