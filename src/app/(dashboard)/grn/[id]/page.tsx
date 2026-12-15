@@ -13,6 +13,7 @@ import { ordinal, shortDate } from "@/lib/format";
 
 interface Column {
   key: string;
+  part: number;
   day: string;
   challanNo: string | null;
   total: number;
@@ -26,6 +27,7 @@ interface Item {
   byColumn: Record<string, number>;
   total: number;
   cumulative: number;
+  cumulativeByPart: Record<string, number>;
   remark: string;
 }
 interface LotInfo {
@@ -34,14 +36,7 @@ interface LotInfo {
   challanNo: string | null;
   lines: number;
   quantity: number;
-  usedByGrnNo: string | null;
-  usedByGrnId: string | null;
-  inThisGRN: boolean;
-}
-interface ProjectGrnRef {
-  _id: string;
-  grnNo: string;
-  sequence: number;
+  part: number | null;
 }
 interface Grn {
   _id: string;
@@ -50,11 +45,12 @@ interface Grn {
   days: string[];
   lots?: string[];
   allLots?: LotInfo[];
-  projectGrns?: ProjectGrnRef[];
+  grnParts?: { index: number; lots: string[] }[];
   createdAt: string;
   createdBy?: { name: string } | null;
   summary: {
     project: { _id: string; projectId: string; name: string; location?: string; customer?: { companyName: string } };
+    parts: { index: number; total: number; cumulativeTotal: number }[];
     columns: Column[];
     items: Item[];
     total: number;
@@ -97,8 +93,31 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
   const s = g?.summary;
   const visibleItems = s ? (filter === "all" ? s.items : s.items.filter((it) => it.billingType === filter)) : [];
   const visibleTotal = visibleItems.reduce((sum, it) => sum + it.total, 0);
-  const visibleCumulative = visibleItems.reduce((sum, it) => sum + it.cumulative, 0);
   const columnTotal = (key: string) => visibleItems.reduce((sum, it) => sum + (it.byColumn[key] ?? 0), 0);
+
+  // Per-part layout (RA style): each part = its challan columns + This-GRN total + Cumulative.
+  // In a billing-filtered view, parts/challans with none of that kind's goods disappear.
+  const visibleParts = (s?.parts ?? [])
+    .map((p) => {
+      let cols = (s?.columns ?? []).filter((c) => c.part === p.index);
+      if (filter !== "all") cols = cols.filter((c) => visibleItems.some((it) => it.byColumn[c.key] !== undefined));
+      return { ...p, cols };
+    })
+    .filter((p) => p.cols.length > 0);
+  type Seg = { type: "challan"; col: Column } | { type: "this"; part: number } | { type: "cum"; part: number };
+  const segments: Seg[] = visibleParts.flatMap((p): Seg[] => [
+    ...p.cols.map((col): Seg => ({ type: "challan", col })),
+    { type: "this", part: p.index },
+    { type: "cum", part: p.index },
+  ]);
+  const partKeysOf = (part: number) => visibleParts.find((p) => p.index === part)?.cols.map((c) => c.key) ?? [];
+  const itemPartTotal = (it: Item, part: number) => partKeysOf(part).reduce((sum, k) => sum + (it.byColumn[k] ?? 0), 0);
+  const totalCols = 3 + segments.length;
+  const cumLabel = (idx: number) => {
+    if (idx <= 0) return "1ST";
+    const ords = Array.from({ length: idx + 1 }, (_, i) => ordinal(i + 1).toUpperCase()).join(", ");
+    return ords.replace(/, ([^,]+)$/, " & $1");
+  };
 
   function downloadExcel() {
     const a = document.createElement("a");
@@ -124,7 +143,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
   function openCustomize() {
     if (!g) return;
     const init: Record<string, string> = {};
-    for (const l of g.allLots ?? []) init[l.key] = l.usedByGrnId ?? "";
+    for (const l of g.allLots ?? []) init[l.key] = l.part == null ? "" : String(l.part);
     setAssignments(init);
     setCustomError("");
     setCustomizing(true);
@@ -134,17 +153,27 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
     if (!g || !s) return;
     setSavingCustom(true);
     setCustomError("");
-    const changedAssignments: Record<string, string | null> = {};
+    // Build the full desired parts arrangement (groups in part order, new part last).
+    const byPart = new Map<string, string[]>();
     for (const l of g.allLots ?? []) {
-      const next = assignments[l.key] ?? "";
-      const current = l.usedByGrnId ?? "";
-      if (next !== current) changedAssignments[l.key] = next === "" ? null : next;
+      const v = assignments[l.key] ?? "";
+      if (v === "") continue;
+      const arr = byPart.get(v) ?? [];
+      arr.push(l.key);
+      byPart.set(v, arr);
     }
-    if (Object.keys(changedAssignments).length === 0) {
+    const parts: string[][] = [];
+    for (let i = 0; i < (g.grnParts ?? []).length; i++) {
+      const keys = byPart.get(String(i));
+      if (keys?.length) parts.push(keys);
+    }
+    const newKeys = byPart.get("new");
+    if (newKeys?.length) parts.push(newKeys);
+    if (!parts.length) {
       setSavingCustom(false);
-      return setCustomizing(false);
+      return setCustomError("Pick at least one challan to stay on this GRN.");
     }
-    const res = await apiPatch("/api/grns", { project: s.project._id, assignments: changedAssignments });
+    const res = await apiPatch("/api/grns", { project: s.project._id, parts });
     setSavingCustom(false);
     if (res.success === false) return setCustomError(res.error?.message ?? "Could not save the GRN arrangement.");
     const deletedIds: string[] = res.data?.deletedIds ?? [];
@@ -230,58 +259,58 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
             <table className="w-full border-collapse text-[12px] font-semibold" style={{ fontFamily: "'Bookman Old Style', Georgia, serif" }}>
               <thead>
                 <tr>
-                  <th colSpan={7 + s.columns.length} className={`${cell} text-[15px]`}>
+                  <th colSpan={totalCols} className={`${cell} text-[15px]`}>
                     {g.grnNo} — {ordinal(g.sequence).toUpperCase()} GRN — CHALLAN SUMMARY{filter === "billable" ? " — BILLABLE ONLY" : filter === "non-billable" ? " — NON-BILLABLE ONLY" : ""}
                   </th>
                 </tr>
                 <tr>
-                  <th colSpan={7 + s.columns.length} className={`${cell} bg-[#A9D08E]`}>
+                  <th colSpan={totalCols} className={`${cell} bg-[#A9D08E]`}>
                     {[`${s.project.projectId} · ${s.project.name}`, s.project.customer?.companyName, s.project.location].filter(Boolean).join("   |   ")}
                   </th>
                 </tr>
                 <tr>
                   <th colSpan={2} className={head}>MATERIAL DESCRIPTION</th>
                   <th className={head}>UNITS</th>
-                  {s.columns.length > 0 && (
-                    <th colSpan={s.columns.length} className={head}>
-                      THIS QTY · {ordinal(g.sequence).toUpperCase()} GRN
-                    </th>
-                  )}
-                  <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY RECEIVED</th>
-                  <th rowSpan={3} className={`${yellow} w-28`}>
-                    TOTAL QTY FROM{" "}
-                    {g.sequence <= 1
-                      ? "1ST"
-                      : `${Array.from({ length: g.sequence }, (_, i) => ordinal(i + 1).toUpperCase()).join(", ")}`.replace(/, ([^,]+)$/, " & $1")}{" "}
-                    GRN
-                  </th>
+                  {visibleParts.map((p) => (
+                    <Fragment key={`head-${p.index}`}>
+                      <th colSpan={p.cols.length} className={head}>
+                        THIS QTY · {ordinal(p.index + 1).toUpperCase()} GRN
+                      </th>
+                      <th rowSpan={3} className={`${yellow} w-28`}>{ordinal(p.index + 1).toUpperCase()} GRN TOTAL</th>
+                      <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY FROM {cumLabel(p.index)} GRN</th>
+                    </Fragment>
+                  ))}
                 </tr>
                 <tr>
                   <th className={cell} />
                   <th className={`${cell} text-left`}>Challan No :</th>
                   <th className={cell} />
-                  {s.columns.map((c) => (
-                    <th key={c.key} className={`${cell} font-mono`}>
-                      {c.challanNo ?? "—"}
-                    </th>
-                  ))}
+                  {segments.map((seg) =>
+                    seg.type === "challan" ? (
+                      <th key={seg.col.key} className={`${cell} font-mono`}>
+                        {seg.col.challanNo ?? "—"}
+                      </th>
+                    ) : null,
+                  )}
                 </tr>
                 <tr>
                   <th className={cell}>Sr. No.</th>
                   <th className={`${cell} text-left`}>Challan Date :</th>
                   <th className={cell} />
-                  {s.columns.map((c) => (
-                    <th key={c.key} className={`${cell} whitespace-nowrap`}>
-                      {paperDate(c.day)}
-                    </th>
-                  ))}
+                  {segments.map((seg) =>
+                    seg.type === "challan" ? (
+                      <th key={seg.col.key} className={`${cell} whitespace-nowrap`}>
+                        {paperDate(seg.col.day)}
+                      </th>
+                    ) : null,
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {visibleItems.length === 0 && (
                   <tr>
-                    <td colSpan={5 + s.columns.length} className={`${cell} text-center italic font-normal`}>
-                      {filter === "all" ? "Nothing delivered on this GRN's days any more." : `No ${filter} items on this GRN.`}
+                    <td colSpan={totalCols} className={`${cell} text-center italic font-normal`}>
+                      {filter === "all" ? "Nothing delivered on this GRN any more." : `No ${filter} items on this GRN.`}
                     </td>
                   </tr>
                 )}
@@ -289,7 +318,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <Fragment key={`${item.billingType}-${item.materialId}`}>
                     {filter === "all" && (i === 0 || visibleItems[i - 1].billingType !== item.billingType) && (
                       <tr>
-                        <td colSpan={5 + s.columns.length} className={`${blue} text-left font-semibold uppercase tracking-wide`}>
+                        <td colSpan={totalCols} className={`${blue} text-left font-semibold uppercase tracking-wide`}>
                           {item.billingType === "billable"
                             ? "A. Billable materials"
                             : "B. Non-billable materials — free of charge (no rates apply)"}
@@ -300,13 +329,21 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                       <td className={`${cell} text-center`}>{i + 1}</td>
                       <td className={cell}>{item.description}</td>
                       <td className={`${cell} text-center`}>{item.unit}</td>
-                      {s.columns.map((c) => (
-                        <td key={c.key} className={`${cell} text-center`}>
-                          {item.byColumn[c.key] != null && fmtNum(item.byColumn[c.key])}
-                        </td>
-                      ))}
-                      <td className={`${yellow} text-center`}>{fmtNum(item.total)}</td>
-                      <td className={`${yellow} text-center`}>{fmtNum(item.cumulative)}</td>
+                      {segments.map((seg) =>
+                        seg.type === "challan" ? (
+                          <td key={seg.col.key} className={`${cell} text-center`}>
+                            {item.byColumn[seg.col.key] != null && fmtNum(item.byColumn[seg.col.key])}
+                          </td>
+                        ) : seg.type === "this" ? (
+                          <td key={`this-${seg.part}`} className={`${yellow} text-center`}>
+                            {fmtNum(itemPartTotal(item, seg.part))}
+                          </td>
+                        ) : (
+                          <td key={`cum-${seg.part}`} className={`${yellow} text-center`}>
+                            {fmtNum(item.cumulativeByPart[String(seg.part)] ?? 0)}
+                          </td>
+                        ),
+                      )}
                     </tr>
                     {filter === "all" && (i === visibleItems.length - 1 || visibleItems[i + 1].billingType !== item.billingType) && (
                       <tr>
@@ -315,22 +352,21 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                           {item.billingType === "billable" ? "Subtotal — billable" : "Subtotal — non-billable (free)"}
                         </td>
                         <td className={head} />
-                        {s.columns.map((c) => (
-                          <td key={c.key} className={`${head} text-center`}>
-                            {fmtNum(
-                              visibleItems
-                                .filter((it) => it.billingType === item.billingType)
-                                .reduce((sum, it) => sum + (it.byColumn[c.key] ?? 0), 0),
-                            )}
-                          </td>
-                        ))}
-                        <td className={`${yellow} text-center`}>
-                          {fmtNum(visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.total, 0))}
-                        </td>
-                        <td className={`${yellow} text-center`}>
-                          {fmtNum(visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + it.cumulative, 0))}
-                        </td>
-                        <td className={head} />
+                        {segments.map((seg) =>
+                          seg.type === "challan" ? (
+                            <td key={seg.col.key} className={`${head} text-center`}>
+                              {fmtNum(visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + (it.byColumn[seg.col.key] ?? 0), 0))}
+                            </td>
+                          ) : seg.type === "this" ? (
+                            <td key={`this-${seg.part}`} className={`${yellow} text-center`}>
+                              {fmtNum(visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + itemPartTotal(it, seg.part), 0))}
+                            </td>
+                          ) : (
+                            <td key={`cum-${seg.part}`} className={`${yellow} text-center`}>
+                              {fmtNum(visibleItems.filter((it) => it.billingType === item.billingType).reduce((sum, it) => sum + (it.cumulativeByPart[String(seg.part)] ?? 0), 0))}
+                            </td>
+                          ),
+                        )}
                       </tr>
                     )}
                   </Fragment>
@@ -339,13 +375,21 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <td className={head} />
                   <td className={head}>TOTAL MATERIAL RECEIVED</td>
                   <td className={head} />
-                  {s.columns.map((c) => (
-                    <td key={c.key} className={`${head} text-center`}>
-                      {fmtNum(columnTotal(c.key))}
-                    </td>
-                  ))}
-                  <td className={`${yellow} text-center font-bold`}>{fmtNum(filter === "all" ? s.total : visibleTotal)}</td>
-                  <td className={`${yellow} text-center font-bold`}>{fmtNum(filter === "all" ? s.cumulativeTotal : visibleCumulative)}</td>
+                  {segments.map((seg) =>
+                    seg.type === "challan" ? (
+                      <td key={seg.col.key} className={`${head} text-center`}>
+                        {fmtNum(columnTotal(seg.col.key))}
+                      </td>
+                    ) : seg.type === "this" ? (
+                      <td key={`this-${seg.part}`} className={`${yellow} text-center font-bold`}>
+                        {fmtNum(visibleItems.reduce((sum, it) => sum + itemPartTotal(it, seg.part), 0))}
+                      </td>
+                    ) : (
+                      <td key={`cum-${seg.part}`} className={`${yellow} text-center font-bold`}>
+                        {fmtNum(visibleItems.reduce((sum, it) => sum + (it.cumulativeByPart[String(seg.part)] ?? 0), 0))}
+                      </td>
+                    ),
+                  )}
                 </tr>
               </tbody>
             </table>
@@ -354,11 +398,11 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
       )}
 
       {g && s && customizing && (
-        <Modal open onClose={() => !savingCustom && setCustomizing(false)} title={`Customize GRNs — ${s.project.name}`} maxWidth="max-w-2xl">
+        <Modal open onClose={() => !savingCustom && setCustomizing(false)} title={`Customize ${g.grnNo} — ${s.project.name}`} maxWidth="max-w-2xl">
           <div className="space-y-4">
             <p className="text-[13px] text-ink-500">
-              Assign each challan to a GRN below — GRN-1, GRN-2, GRN-3… — to a brand-new GRN, or leave it off every GRN. Any dates, any order; saving
-              rearranges all GRNs at once (a GRN left with no challans is removed).
+              Assign each challan to a part inside this single GRN — 1st GRN part, 2nd GRN part, and so on — or to a brand-new part, or leave it off the GRN.
+              Any dates, any order; saving rearranges the parts of this GRN at once (a part left with no challans is removed).
             </p>
             <div className="max-h-80 divide-y divide-paper-200 overflow-y-auto border border-paper-200">
               {(g.allLots ?? []).map((lot) => (
@@ -366,7 +410,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-medium text-ink-900">{lot.challanNo ?? "—"}</span>
                     <span className="block text-[11.5px] text-ink-400">
-                      {shortDate(lot.day)} · {lot.lines} item{lot.lines === 1 ? "" : "s"} · currently {lot.usedByGrnNo ?? "no GRN"}
+                      {shortDate(lot.day)} · {lot.lines} item{lot.lines === 1 ? "" : "s"} · currently {lot.part == null ? "no GRN" : `${ordinal(lot.part + 1)} GRN part`}
                     </span>
                   </span>
                   <span className="tnum text-[13px]">{fmtNum(lot.quantity)}</span>
@@ -374,15 +418,15 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                     className="field !w-44 !py-1.5 !text-[12.5px]"
                     value={assignments[lot.key] ?? ""}
                     onChange={(e) => setAssignments((prev) => ({ ...prev, [lot.key]: e.target.value }))}
-                    aria-label={`GRN for challan ${lot.challanNo ?? lot.day}`}
+                    aria-label={`GRN part for challan ${lot.challanNo ?? lot.day}`}
                   >
-                    <option value="">Not on any GRN</option>
-                    {(g.projectGrns ?? []).map((pg) => (
-                      <option key={pg._id} value={pg._id}>
-                        {ordinal(pg.sequence).toUpperCase()} GRN ({pg.grnNo})
+                    <option value="">Not on this GRN</option>
+                    {(g.grnParts ?? []).map((pg) => (
+                      <option key={pg.index} value={String(pg.index)}>
+                        {ordinal(pg.index + 1).toUpperCase()} GRN part
                       </option>
                     ))}
-                    <option value="new">+ New GRN</option>
+                    <option value="new">+ New part</option>
                   </select>
                 </div>
               ))}

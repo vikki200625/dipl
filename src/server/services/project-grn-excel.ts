@@ -29,9 +29,17 @@ import "@/server/models/customer";
 export interface GrnColumn {
   /** Stable column identity: receipt:<id> | transfer:<stockTransferNo> | challan:<challanNo> | supplier:<refs>@<day> | day:<day> */
   key: string;
+  /** 0-based part (section) inside the single GRN this column belongs to. */
+  part: number;
   day: string; // yyyy-mm-dd (UTC)
   challanNo: string | null;
   total: number;
+}
+
+export interface GrnPartSummary {
+  index: number;
+  total: number;
+  cumulativeTotal: number;
 }
 
 /** Quantities to 4dp — kills float dust (e.g. 1194.6399999999999) in totals and Excel cells. */
@@ -50,11 +58,14 @@ export interface GrnItem {
   byColumn: Record<string, number>;
   total: number;
   cumulative: number; // received from the 1st GRN up to this one
+  /** Cumulative qty up to and including each part (0-based part index as string key). */
+  cumulativeByPart: Record<string, number>;
   remark: string;
 }
 
 export interface GrnSummary {
   project: { _id: string; projectId: string; name: string; location?: string; customer?: { companyName: string } };
+  parts: GrnPartSummary[];
   columns: GrnColumn[];
   items: GrnItem[];
   total: number;
@@ -252,7 +263,7 @@ export async function listGrnLots(projectId: string): Promise<GrnLot[]> {
 
 export async function getGrnSummary(
   projectId: string,
-  opts: { days?: string[]; cumulativeDays?: string[]; lots?: string[] | null; cumulativeLots?: string[] | null } = {},
+  opts: { days?: string[]; cumulativeDays?: string[]; parts?: string[][] | null } = {},
 ) {
   const project = await Project.findById(projectId)
     .select("projectId name location customer")
@@ -263,9 +274,12 @@ export async function getGrnSummary(
   const { lines, returnLines, columnFor } = await grnContext(projectId);
 
   const inThis = opts.days ? new Set(opts.days) : null;
-  const inThisLots = opts.lots ? new Set(opts.lots) : null;
-  const inCumLots = opts.cumulativeLots ? new Set(opts.cumulativeLots) : null;
+  const partsMode = Array.isArray(opts.parts);
+  const partsCount = partsMode ? Math.max(1, (opts.parts ?? []).length) : 1;
+  const partIndexByKey = new Map<string, number>();
+  if (partsMode) (opts.parts ?? []).forEach((keys, idx) => keys.forEach((k) => partIndexByKey.set(k, idx)));
   const inCumulative = opts.cumulativeDays ? new Set(opts.cumulativeDays) : inThis;
+  const cumulativeByPart = new Map<string, number[]>();
   // A transfer out rarely lands on a delivered day, so returns are in scope for
   // a GRN when they fall on one of its days OR between its first and last day —
   // the minus then nets into the GRN covering that period instead of vanishing
@@ -305,6 +319,7 @@ export async function getGrnSummary(
       byColumn: {},
       total: 0,
       cumulative: 0,
+      cumulativeByPart: {},
       remark: "",
       remarks: new Set<string>(),
     };
@@ -319,18 +334,30 @@ export async function getGrnSummary(
     const materialId = String(l.material._id);
     const billingType = billingOf(l);
     const { key: columnKey, label } = columnFor(l);
-    const cumIncluded =
-      (inCumLots?.has(columnKey) ?? false) || (inCumulative ? inScope(day, inCumulative, cumulativeRange) : !inCumLots);
+    const partIdx = partsMode ? partIndexByKey.get(columnKey) ?? null : null;
+    const thisIncluded = partsMode ? partIdx != null : !inThis || inThis.has(day);
+    const cumIncluded = partsMode
+      ? partIdx != null || (inCumulative ? inScope(day, inCumulative, cumulativeRange) : false)
+      : inCumulative
+        ? inScope(day, inCumulative, cumulativeRange)
+        : true;
+    const k = `${materialId}|${billingType}`;
     if (cumIncluded) {
-      const k = `${materialId}|${billingType}`;
-      cumulative.set(k, (cumulative.get(k) ?? 0) + l.quantity);
+      if (partsMode) {
+        const arr = cumulativeByPart.get(k) ?? Array.from({ length: partsCount }, () => 0);
+        for (let p = partIdx ?? 0; p < partsCount; p++) arr[p] += l.quantity;
+        cumulativeByPart.set(k, arr);
+      } else {
+        cumulative.set(k, (cumulative.get(k) ?? 0) + l.quantity);
+      }
     }
-    // Rows cover the cumulative scope too (like the RA-bill layout: GRN-2 still
-    // lists GRN-1-only materials, blank in this GRN's columns, with cumulative qty).
-    const item = cumIncluded || (inThisLots ? inThisLots.has(columnKey) : !inThis || inThis.has(day)) ? ensureItem(l, material, billingType) : null;
-    if (!item || (inThisLots ? !inThisLots.has(columnKey) : inThis && !inThis.has(day))) continue;
+    // Rows cover the cumulative scope too (like the RA-bill layout: later parts
+    // still list earlier-part materials, blank in this part's columns, with cumulative qty).
+    const item = cumIncluded || thisIncluded ? ensureItem(l, material, billingType) : null;
+    if (!item || !thisIncluded) continue;
     const col = columns.get(columnKey) ?? {
       key: columnKey,
+      part: partsMode ? partIdx! : 0,
       day,
       challanNo: label,
       total: 0,
@@ -359,16 +386,28 @@ export async function getGrnSummary(
       items.has(`${materialId}|billable`) || !items.has(`${materialId}|non-billable`) ? "billable" : "non-billable";
 
     const { key: columnKey, label } = columnFor(l);
-    const cumIncluded =
-      (inCumLots?.has(columnKey) ?? false) || (inCumulative ? inScope(day, inCumulative, cumulativeRange) : !inCumLots);
+    const partIdx = partsMode ? partIndexByKey.get(columnKey) ?? null : null;
+    const thisIncluded = partsMode ? partIdx != null : inScope(day, inThis, thisRange);
+    const cumIncluded = partsMode
+      ? partIdx != null || (inCumulative ? inScope(day, inCumulative, cumulativeRange) : false)
+      : inCumulative
+        ? inScope(day, inCumulative, cumulativeRange)
+        : true;
+    const k = `${materialId}|${billingType}`;
     if (cumIncluded) {
-      const k = `${materialId}|${billingType}`;
-      cumulative.set(k, (cumulative.get(k) ?? 0) - l.quantity);
+      if (partsMode) {
+        const arr = cumulativeByPart.get(k) ?? Array.from({ length: partsCount }, () => 0);
+        for (let p = partIdx ?? 0; p < partsCount; p++) arr[p] -= l.quantity;
+        cumulativeByPart.set(k, arr);
+      } else {
+        cumulative.set(k, (cumulative.get(k) ?? 0) - l.quantity);
+      }
     }
-    const item = cumIncluded || (inThisLots ? inThisLots.has(columnKey) : inScope(day, inThis, thisRange)) ? ensureItem(l, material, billingType) : null;
-    if (!item || (inThisLots ? !inThisLots.has(columnKey) : !inScope(day, inThis, thisRange))) continue;
+    const item = cumIncluded || thisIncluded ? ensureItem(l, material, billingType) : null;
+    if (!item || !thisIncluded) continue;
     const col = columns.get(columnKey) ?? {
       key: columnKey,
+      part: partsMode ? partIdx! : 0,
       day,
       challanNo: label ?? l.stockTransferNo ?? l.referenceNo ?? null,
       total: 0,
@@ -383,13 +422,29 @@ export async function getGrnSummary(
   }
 
   const rows: GrnItem[] = [...items.values()]
-    .map(({ remarks, ...item }) => ({
-      ...item,
-      byColumn: Object.fromEntries(Object.entries(item.byColumn).map(([k, q]) => [k, r4(q)])),
-      total: r4(item.total),
-      cumulative: r4(cumulative.get(`${item.materialId}|${item.billingType}`) ?? item.total),
-      remark: [...remarks].join(" / "),
-    }))
+    .map(({ remarks, ...item }) => {
+      const k = `${item.materialId}|${item.billingType}`;
+      if (partsMode) {
+        const arr = cumulativeByPart.get(k) ?? [];
+        return {
+          ...item,
+          byColumn: Object.fromEntries(Object.entries(item.byColumn).map(([ck, q]) => [ck, r4(q)])),
+          total: r4(item.total),
+          cumulative: r4(arr[arr.length - 1] ?? item.total),
+          cumulativeByPart: Object.fromEntries(arr.map((v, i) => [String(i), r4(v)])),
+          remark: [...remarks].join(" / "),
+        };
+      }
+      const cum = r4(cumulative.get(k) ?? item.total);
+      return {
+        ...item,
+        byColumn: Object.fromEntries(Object.entries(item.byColumn).map(([ck, q]) => [ck, r4(q)])),
+        total: r4(item.total),
+        cumulative: cum,
+        cumulativeByPart: { "0": cum },
+        remark: [...remarks].join(" / "),
+      };
+    })
     .sort((a, b) =>
       a.billingType.localeCompare(b.billingType) ||
       a.category.localeCompare(b.category) ||
@@ -398,8 +453,15 @@ export async function getGrnSummary(
     .sort((a, b) => a.day.localeCompare(b.day) || (a.challanNo ?? "").localeCompare(b.challanNo ?? "") || a.key.localeCompare(b.key))
     .map((c) => ({ ...c, total: r4(c.total) }));
 
+  const parts: GrnPartSummary[] = Array.from({ length: partsMode ? partsCount : 1 }, (_, index) => ({
+    index,
+    total: r4(cols.filter((c) => c.part === index).reduce((s, c) => s + c.total, 0)),
+    cumulativeTotal: r4(rows.reduce((s, it) => s + (it.cumulativeByPart[String(index)] ?? 0), 0)),
+  })).filter((p) => cols.some((c) => c.part === p.index));
+
   return {
     project: { ...project, _id: String(project._id) },
+    parts: parts.length ? parts : [{ index: 0, total: 0, cumulativeTotal: 0 }],
     columns: cols,
     items: rows,
     total: r4(cols.reduce((s, c) => s + c.total, 0)),
@@ -410,17 +472,26 @@ export async function getGrnSummary(
   } satisfies GrnSummary;
 }
 
-/** One saved GRN's summary — its own lots (or legacy days), with the running total over this and every earlier GRN. */
-export async function getSavedGrnSummary(grn: { project: unknown; sequence: number; days: string[]; lots?: string[] }) {
+/** One saved GRN's summary — its own parts (or legacy days), cumulative across parts in sequence order. */
+export async function getSavedGrnSummary(grn: { project: unknown; sequence: number; days: string[]; lots?: string[]; parts?: Array<{ lots: string[] }> }) {
   const projectId = String((grn.project as { _id?: unknown })?._id ?? grn.project);
+  if (grn.parts?.length) return getGrnSummary(projectId, { parts: grn.parts.map((p) => p.lots) });
+  if (grn.lots?.length) {
+    // Transitional flat-lots GRN: one part; earlier legacy GRNs still count cumulatively by day.
+    const earlier = await Grn.find({ project: projectId, sequence: { $lt: grn.sequence } }).select("days lots").lean<{ days: string[]; lots?: string[] }[]>();
+    const cumDays = earlier.filter((g) => !g.lots?.length).flatMap((g) => g.days);
+    return getGrnSummary(projectId, { parts: [grn.lots], cumulativeDays: cumDays.length ? cumDays : undefined });
+  }
   const upTo = await Grn.find({ project: projectId, sequence: { $lte: grn.sequence } }).select("days lots").lean<{ days: string[]; lots?: string[] }[]>();
-  const hasLots = (g: { lots?: string[] }) => Array.isArray(g.lots) && g.lots.length > 0;
-  return getGrnSummary(projectId, {
-    lots: hasLots(grn) ? grn.lots : null,
-    days: hasLots(grn) ? undefined : grn.days,
-    cumulativeLots: [...new Set(upTo.filter(hasLots).flatMap((g) => g.lots ?? []))],
-    cumulativeDays: upTo.filter((g) => !hasLots(g)).flatMap((g) => g.days),
-  });
+  return getGrnSummary(projectId, { days: grn.days, cumulativeDays: upTo.flatMap((g) => g.days) });
+}
+
+/** The parts a GRN covers: stored parts, or one implicit part from its flat lots / legacy days. */
+export function grnPartsOf(grn: { days: string[]; lots?: string[]; parts?: Array<{ lots: string[] }> }, allLots: GrnLot[]): string[][] {
+  if (grn.parts?.length) return grn.parts.map((p) => p.lots);
+  if (grn.lots?.length) return [grn.lots];
+  const daySet = new Set(grn.days);
+  return [allLots.filter((l) => daySet.has(l.day)).map((l) => l.key)];
 }
 
 /** "TOTAL QTY FROM 1ST GRN" / "…1ST & 2ND GRN" / "…1ST, 2ND & 3RD GRN" by sequence. */
@@ -456,26 +527,50 @@ function buildGrnSheet(
   grn: { grnNo: string; sequence: number } | undefined,
   filter: BillingFilter
 ) {
-  const { project, columns: cols } = summary;
+  const { project } = summary;
   const items = filter === "all" ? summary.items : summary.items.filter((it) => it.billingType === filter);
+
+  type Seg =
+    | { type: "challan"; col: GrnColumn }
+    | { type: "this"; part: number }
+    | { type: "cum"; part: number };
+
+  // Parts for this view: in a billing-filtered sheet a part (and any challan
+  // column) with none of that billing kind's goods disappears entirely — the
+  // other kind's challans never show up.
+  const visibleParts: Array<{ index: number; cols: GrnColumn[] }> = [];
+  for (const part of summary.parts) {
+    let cols = summary.columns.filter((c) => c.part === part.index);
+    if (filter !== "all") {
+      cols = cols.filter((c) => items.some((it) => it.byColumn[c.key] !== undefined));
+      if (!cols.length) continue;
+    }
+    visibleParts.push({ index: part.index, cols });
+  }
+
+  const segments: Seg[] = [];
+  for (const vp of visibleParts) {
+    for (const col of vp.cols) segments.push({ type: "challan", col });
+    segments.push({ type: "this", part: vp.index });
+    if (grn) segments.push({ type: "cum", part: vp.index });
+  }
 
   const sheet = workbook.addWorksheet(sheetName, {
     pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 },
     views: [{ state: "frozen", xSplit: 2, ySplit: 5 }],
   });
 
-  // Columns: Sr | Description | Units | one per challan | Total received | [Total from 1st GRN]
+  // Columns: Sr | Description | Units | per part: challan columns + This-GRN total + Cumulative
   const firstQty = 4;
-  const totalCol = firstQty + cols.length;
-  const cumulativeCol = grn ? totalCol + 1 : 0;
-  const lastCol = grn ? cumulativeCol : totalCol;
-  const isTotalCol = (c: number) => c === totalCol || c === cumulativeCol;
+  const lastCol = firstQty + segments.length - 1;
+  const segCol = (i: number) => firstQty + i;
+  const isTotalSeg = (seg: Seg) => seg.type !== "challan";
   sheet.getColumn(1).width = 7;
   sheet.getColumn(2).width = 48;
   sheet.getColumn(3).width = 11;
-  for (let i = 0; i < cols.length; i++) sheet.getColumn(firstQty + i).width = 14;
-  sheet.getColumn(totalCol).width = 16;
-  if (grn) sheet.getColumn(cumulativeCol).width = 16;
+  segments.forEach((seg, i) => {
+    sheet.getColumn(segCol(i)).width = seg.type === "challan" ? 14 : 16;
+  });
 
   const styleCell = (cell: ExcelJS.Cell, fill?: ExcelJS.FillPattern, align: "left" | "center" = "center") => {
     cell.font = FONT;
@@ -512,33 +607,48 @@ function buildGrnSheet(
   styleCell(band, TITLE_FILL);
   sheet.getRow(2).height = 22;
 
-  // Row 3: group headers
+  // Row 3: group headers (one block per part)
   sheet.mergeCells(3, 1, 3, 2);
   sheet.getCell(3, 1).value = "MATERIAL DESCRIPTION";
   sheet.getCell(3, 3).value = "UNITS";
-  if (cols.length > 0) {
-    if (cols.length > 1) sheet.mergeCells(3, firstQty, 3, totalCol - 1);
-    sheet.getCell(3, firstQty).value = grn ? `THIS QTY · ${ordinal(grn.sequence).toUpperCase()} GRN` : "QTY RECEIVED PER CHALLAN";
+  let segIdx = 0;
+  for (const vp of visibleParts) {
+    const challanStart = segIdx;
+    segIdx += vp.cols.length;
+    if (vp.cols.length > 1) sheet.mergeCells(3, segCol(challanStart), 3, segCol(challanStart + vp.cols.length - 1));
+    sheet.getCell(3, segCol(challanStart)).value = grn
+      ? `THIS QTY · ${ordinal(vp.index + 1).toUpperCase()} GRN`
+      : "QTY RECEIVED PER CHALLAN";
+    sheet.mergeCells(3, segCol(segIdx), 5, segCol(segIdx));
+    sheet.getCell(3, segCol(segIdx)).value = grn ? `${ordinal(vp.index + 1).toUpperCase()} GRN TOTAL` : "TOTAL QTY RECEIVED";
+    segIdx++;
+    if (grn) {
+      sheet.mergeCells(3, segCol(segIdx), 5, segCol(segIdx));
+      sheet.getCell(3, segCol(segIdx)).value = cumulativeGrnHeader(vp.index + 1);
+      segIdx++;
+    }
   }
-  sheet.mergeCells(3, totalCol, 5, totalCol);
-  sheet.getCell(3, totalCol).value = "TOTAL QTY RECEIVED";
-  if (grn) {
-    sheet.mergeCells(3, cumulativeCol, 5, cumulativeCol);
-    sheet.getCell(3, cumulativeCol).value = cumulativeGrnHeader(grn.sequence);
+  for (let c = 1; c <= lastCol; c++) {
+    const seg = segments[c - firstQty];
+    styleCell(sheet.getCell(3, c), seg && isTotalSeg(seg) ? TOTAL_FILL : HEADER_FILL);
   }
-  for (let c = 1; c <= lastCol; c++) styleCell(sheet.getCell(3, c), isTotalCol(c) ? TOTAL_FILL : HEADER_FILL);
 
   // Rows 4–5: challan numbers and dates
   sheet.getCell(4, 2).value = "Challan No :";
   sheet.getCell(5, 1).value = "Sr. No.";
   sheet.getCell(5, 2).value = "Challan Date :";
-  cols.forEach((col, i) => {
-    sheet.getCell(4, firstQty + i).value = col.challanNo ?? "—";
-    sheet.getCell(5, firstQty + i).value = showDate(col.day);
+  segments.forEach((seg, i) => {
+    if (seg.type !== "challan") return;
+    sheet.getCell(4, segCol(i)).value = seg.col.challanNo ?? "—";
+    sheet.getCell(5, segCol(i)).value = showDate(seg.col.day);
   });
   for (const r of [4, 5])
     for (let c = 1; c <= lastCol; c++) styleCell(sheet.getCell(r, c), undefined, c === 2 ? "left" : "center");
   sheet.getRow(5).height = 22;
+
+  const partKeys = (part: number) => visibleParts.find((vp) => vp.index === part)?.cols.map((c) => c.key) ?? [];
+  const itemPartTotal = (it: GrnItem, part: number) => partKeys(part).reduce((s, k) => s + (it.byColumn[k] ?? 0), 0);
+  const itemPartCum = (it: GrnItem, part: number) => it.cumulativeByPart[String(part)] ?? 0;
 
   // Material rows. The combined sheet groups into a billable and a non-billable
   // section; a single-kind sheet has only one kind of row, so no section header.
@@ -557,19 +667,24 @@ function buildGrnSheet(
     }
     seq++;
     const r = sheet.addRow([seq, item.description, item.unit]);
-    cols.forEach((col, i) => {
-      const q = item.byColumn[col.key];
-      if (q) r.getCell(firstQty + i).value = q;
+    segments.forEach((seg, i) => {
+      const cell = r.getCell(segCol(i));
+      if (seg.type === "challan") {
+        const q = item.byColumn[seg.col.key];
+        if (q) cell.value = q;
+      } else if (seg.type === "this") {
+        cell.value = itemPartTotal(item, seg.part);
+      } else {
+        cell.value = itemPartCum(item, seg.part);
+      }
     });
-    r.getCell(totalCol).value = item.total;
-    if (grn) r.getCell(cumulativeCol).value = item.cumulative;
     for (let c = 1; c <= lastCol; c++) {
-      styleCell(r.getCell(c), isTotalCol(c) ? TOTAL_FILL : undefined, c === 2 ? "left" : "center");
+      const seg = segments[c - firstQty];
+      styleCell(r.getCell(c), seg && isTotalSeg(seg) ? TOTAL_FILL : undefined, c === 2 ? "left" : "center");
     }
     r.height = 30;
   }
 
-  const byColumnTotal = (col: GrnColumn) => items.reduce((s, it) => s + (it.byColumn[col.key] ?? 0), 0);
   const grandTotal = items.reduce((s, it) => s + it.total, 0);
   const grandCumulative = items.reduce((s, it) => s + it.cumulative, 0);
 
@@ -587,9 +702,12 @@ function buildGrnSheet(
       const rows = items.filter((it) => it.billingType === type);
       if (rows.length === 0) return;
       const r = sheet.addRow(["", label, ""]);
-      cols.forEach((col, i) => (r.getCell(firstQty + i).value = rows.reduce((s, it) => s + (it.byColumn[col.key] ?? 0), 0)));
-      r.getCell(totalCol).value = rows.reduce((s, it) => s + it.total, 0);
-      if (grn) r.getCell(cumulativeCol).value = rows.reduce((s, it) => s + it.cumulative, 0);
+      segments.forEach((seg, i) => {
+        const cell = r.getCell(segCol(i));
+        if (seg.type === "challan") cell.value = rows.reduce((s, it) => s + (it.byColumn[seg.col.key] ?? 0), 0);
+        else if (seg.type === "this") cell.value = rows.reduce((s, it) => s + itemPartTotal(it, seg.part), 0);
+        else cell.value = rows.reduce((s, it) => s + itemPartCum(it, seg.part), 0);
+      });
       for (let c = 1; c <= lastCol; c++) styleCell(r.getCell(c), TOTAL_FILL, c === 2 ? "left" : "center");
     };
     addSubtotal("SUBTOTAL — BILLABLE MATERIALS", "billable");
@@ -602,11 +720,25 @@ function buildGrnSheet(
     filter === "all" ? "TOTAL MATERIAL RECEIVED" : `TOTAL ${filter.toUpperCase()} MATERIAL RECEIVED`,
     "",
   ]);
-  cols.forEach((col, i) => (totals.getCell(firstQty + i).value = filter === "all" ? col.total : byColumnTotal(col)));
-  totals.getCell(totalCol).value = filter === "all" ? summary.total : grandTotal;
-  if (grn) totals.getCell(cumulativeCol).value = filter === "all" ? summary.cumulativeTotal : grandCumulative;
+  segments.forEach((seg, i) => {
+    const cell = totals.getCell(segCol(i));
+    if (seg.type === "challan") {
+      cell.value = filter === "all" ? seg.col.total : items.reduce((s, it) => s + (it.byColumn[seg.col.key] ?? 0), 0);
+    } else if (seg.type === "this") {
+      cell.value = filter === "all"
+        ? (summary.parts.find((p) => p.index === seg.part)?.total ?? 0)
+        : items.reduce((s, it) => s + itemPartTotal(it, seg.part), 0);
+    } else {
+      cell.value = filter === "all"
+        ? (summary.parts.find((p) => p.index === seg.part)?.cumulativeTotal ?? 0)
+        : items.reduce((s, it) => s + itemPartCum(it, seg.part), 0);
+    }
+  });
+  void grandTotal;
+  void grandCumulative;
   for (let c = 1; c <= lastCol; c++) {
-    styleCell(totals.getCell(c), isTotalCol(c) ? TOTAL_FILL : HEADER_FILL, c === 2 ? "left" : "center");
+    const seg = segments[c - firstQty];
+    styleCell(totals.getCell(c), seg && isTotalSeg(seg) ? TOTAL_FILL : HEADER_FILL, c === 2 ? "left" : "center");
   }
 }
 

@@ -6,7 +6,7 @@ import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { Project } from "@/server/models/project";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
-import { listGrnLots, type GrnLot } from "@/server/services/project-grn-excel";
+import { grnPartsOf, listGrnLots, type GrnLot } from "@/server/services/project-grn-excel";
 import { nextGrnNo } from "@/server/services/order-no";
 
 interface DayGroup {
@@ -62,13 +62,8 @@ export async function GET() {
   };
   const usedKeysOf = async (pid: string): Promise<Set<string>> => {
     const used = new Set<string>();
-    for (const g of grns.filter((x) => pidOf(x) === pid)) {
-      if (g.lots?.length) g.lots.forEach((k: string) => used.add(k));
-      else {
-        const daySet = new Set(g.days as string[]);
-        (await lotsOf(pid)).filter((l) => daySet.has(l.day)).forEach((l) => used.add(l.key));
-      }
-    }
+    const allLots = await lotsOf(pid);
+    for (const g of grns.filter((x) => pidOf(x) === pid)) for (const k of coveredKeys(g, allLots)) used.add(k);
     return used;
   };
 
@@ -112,10 +107,12 @@ export async function GET() {
 }
 
 /**
- * Creates the project's next GRN (sequence = max + 1) from the challan lots
- * the client picked — any dates, any order. Omit `lots` to take every
- * not-yet-GRNed lot in one go. A lot already on a GRN cannot be picked again.
- * Legacy day-based GRNs (no `lots`) count as covering every lot on their days.
+ * Create the project's single GRN — or add a new part to it — from the challan
+ * lots the client picked (any dates, any order). Omit `lots` to take every
+ * not-yet-GRNed lot. Physically there is always ONE GRN per project; picked
+ * lots become its next part (1st GRN, 2nd GRN, … inside the same document).
+ * Legacy day-based GRNs count as covering every lot on their days; appending
+ * a part converts the document to parts-based.
  */
 export async function POST(req: NextRequest) {
   await connectDB();
@@ -134,16 +131,10 @@ export async function POST(req: NextRequest) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const [allLots, earlier] = await Promise.all([
       listGrnLots(body.project),
-      Grn.find({ project: body.project }).select("grnNo days lots sequence").lean<{ _id: mongoose.Types.ObjectId; grnNo: string; days: string[]; lots?: string[]; sequence: number }[]>(),
+      Grn.find({ project: body.project }).select("grnNo days lots parts sequence").sort({ sequence: 1 }).lean<{ _id: mongoose.Types.ObjectId; grnNo: string; days: string[]; lots?: string[]; parts?: Array<{ lots: string[] }>; sequence: number }[]>(),
     ]);
     const used = new Set<string>();
-    for (const g of earlier) {
-      if (g.lots?.length) g.lots.forEach((k) => used.add(k));
-      else {
-        const daySet = new Set(g.days);
-        allLots.filter((l) => daySet.has(l.day)).forEach((l) => used.add(l.key));
-      }
-    }
+    for (const g of earlier) for (const k of coveredKeys(g, allLots)) used.add(k);
     const unused = allLots.filter((l) => !used.has(l.key));
     const unusedKeys = new Set(unused.map((l) => l.key));
 
@@ -153,7 +144,7 @@ export async function POST(req: NextRequest) {
       if (bad) {
         const lot = allLots.find((l) => l.key === bad);
         return errorResponse(
-          lot ? `Challan ${lot.challanNo ?? lot.day} is already on a GRN` : "One of the selected challans is not available for this project",
+          lot ? `Challan ${lot.challanNo ?? lot.day} is already on the GRN` : "One of the selected challans is not available for this project",
           "VALIDATION_ERROR",
           400,
         );
@@ -165,41 +156,68 @@ export async function POST(req: NextRequest) {
     if (chosenKeys.length === 0)
       return errorResponse("Everything received by (or transferred out of) this project is already on a GRN", "NOTHING_RECEIVED", 400);
 
-    const days = [...new Set(allLots.filter((l) => chosenKeys.includes(l.key)).map((l) => l.day))].sort();
-    const sequence = earlier.reduce((m, g) => Math.max(m, g.sequence), 0) + 1;
-    const grnNo = await nextGrnNo();
-    try {
-      const doc = await Grn.create({ grnNo, project: body.project, sequence, days, lots: chosenKeys, createdBy: user.id });
-      await createAuditLog({
-        userId: user.id,
-        action: "create",
-        module: "grns",
-        recordId: doc._id.toString(),
-        newValue: { grnNo, project: body.project, sequence, lots: chosenKeys, days },
-      });
-      return successResponse(doc, 201);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      if (!msg.includes("E11000")) return errorResponse("Could not create the GRN", "CREATE_ERROR", 400);
-      // Number or sequence taken by a concurrent request — recompute and try again.
+    const daysOf = (keys: string[]) => [...new Set(allLots.filter((l) => keys.includes(l.key)).map((l) => l.day))].sort();
+    const existing = earlier[0];
+    if (!existing) {
+      const grnNo = await nextGrnNo();
+      const days = daysOf(chosenKeys);
+      try {
+        const doc = await Grn.create({
+          grnNo,
+          project: body.project,
+          sequence: 1,
+          days,
+          parts: [{ lots: chosenKeys }],
+          createdBy: user.id,
+        });
+        await createAuditLog({
+          userId: user.id,
+          action: "create",
+          module: "grns",
+          recordId: doc._id.toString(),
+          newValue: { grnNo, project: body.project, sequence: 1, parts: [chosenKeys], days },
+        });
+        return successResponse(doc, 201);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        if (!msg.includes("E11000")) return errorResponse("Could not create the GRN", "CREATE_ERROR", 400);
+        // Number taken by a concurrent request — recompute and try again.
+        continue;
+      }
     }
+
+    const newParts = [...grnPartsOf(existing, allLots), chosenKeys];
+    const days = daysOf(newParts.flat());
+    const updated = await Grn.findByIdAndUpdate(
+      existing._id,
+      { $set: { parts: newParts.map((lots) => ({ lots })), days }, $unset: { lots: "" } },
+      { new: true },
+    ).lean();
+    if (!updated) continue;
+    await createAuditLog({
+      userId: user.id,
+      action: "update",
+      module: "grns",
+      recordId: String(existing._id),
+      newValue: { grnNo: existing.grnNo, appendedPart: chosenKeys, parts: newParts, days },
+    });
+    return successResponse(updated, 201);
   }
   return errorResponse("Could not allocate a GRN number", "CREATE_ERROR", 409);
 }
 
-/** Lot keys a GRN covers: stored `lots`, or every lot on its days for legacy GRNs. */
-function coveredKeys(g: { days: string[]; lots?: string[] }, allLots: GrnLot[]): string[] {
-  if (g.lots?.length) return g.lots;
-  const daySet = new Set(g.days);
-  return allLots.filter((l) => daySet.has(l.day)).map((l) => l.key);
+/** Lot keys a GRN covers: its parts' lots, else flat `lots`, else every lot on its (legacy) days. */
+function coveredKeys(g: { days: string[]; lots?: string[]; parts?: Array<{ lots: string[] }> }, allLots: GrnLot[]): string[] {
+  return grnPartsOf(g, allLots).flat();
 }
 
 /**
- * Reorganize a project's GRNs in one save: body { project, assignments } where
- * assignments maps lotKey -> grnId | "new" | null (unassigned). Lots not in the
- * map keep their current GRN. GRNs emptied by the move are deleted; lots sent
- * to "new" become one fresh GRN (next sequence). This is the Customize-GRN
- * editor: shrink GRN-1, grow GRN-2/GRN-3, or spin off a new GRN, in one go.
+ * Replace the project's single GRN parts arrangement in one save:
+ * body { project, parts } where parts is the complete desired arrangement —
+ * lot keys grouped per part, in order. Lots not listed become unassigned
+ * (back in the pool). Empty parts are dropped. Legacy extra GRN documents
+ * for the project (pre-parts era) are merged away (their lots are part of
+ * the full-state payload from the editor) and removed.
  */
 export async function PATCH(req: NextRequest) {
   await connectDB();
@@ -209,83 +227,59 @@ export async function PATCH(req: NextRequest) {
 
   const body = await req.json().catch(() => ({} as Record<string, unknown>));
   if (!mongoose.isValidObjectId(body.project)) return errorResponse("Choose a project", "VALIDATION_ERROR", 400);
-  const assignmentsRaw = body.assignments as Record<string, unknown> | undefined;
-  if (!assignmentsRaw || typeof assignmentsRaw !== "object" || Array.isArray(assignmentsRaw) || Object.keys(assignmentsRaw).length === 0)
-    return errorResponse("No challan assignments given", "VALIDATION_ERROR", 400);
+  if (!Array.isArray(body.parts)) return errorResponse("No GRN parts given", "VALIDATION_ERROR", 400);
 
-  const projectId = String(body.project);
-  const [allLots, grns] = await Promise.all([
-    listGrnLots(projectId),
-    Grn.find({ project: body.project }).select("grnNo sequence days lots").sort({ sequence: 1 }).lean<{ _id: mongoose.Types.ObjectId; grnNo: string; sequence: number; days: string[]; lots?: string[] }[]>(),
-  ]);
+  const allLots = await listGrnLots(String(body.project));
   const lotByKey = new Map(allLots.map((l) => [l.key, l]));
-  const grnById = new Map(grns.map((g) => [String(g._id), g]));
-
-  // Current assignment per lot, then apply the requested overrides.
-  const finalAssign = new Map<string, string | null>();
-  for (const g of grns) for (const k of coveredKeys(g, allLots)) finalAssign.set(k, String(g._id));
-  for (const [k, v] of Object.entries(assignmentsRaw)) {
-    if (!lotByKey.has(k)) return errorResponse("One of the selected challans does not exist for this project", "VALIDATION_ERROR", 400);
-    if (v === null) finalAssign.set(k, null);
-    else if (v === "new") finalAssign.set(k, "new");
-    else if (typeof v === "string" && grnById.has(v)) finalAssign.set(k, v);
-    else return errorResponse("One of the selected GRNs does not belong to this project", "VALIDATION_ERROR", 400);
-  }
-
-  const daysOf = (keys: string[]) => [...new Set(keys.map((k) => lotByKey.get(k)!.day))].sort();
-  const changed: unknown[] = [];
-  const deletedIds: string[] = [];
-  let createdId: string | null = null;
-
-  for (const g of grns) {
-    const keys = allLots.map((l) => l.key).filter((k) => finalAssign.get(k) === String(g._id));
-    const before = new Set(coveredKeys(g, allLots));
-    const unchanged = keys.length === before.size && keys.every((k) => before.has(k));
-    if (keys.length === 0) {
-      if (unchanged) continue;
-      await Grn.deleteOne({ _id: g._id });
-      deletedIds.push(String(g._id));
-      await createAuditLog({
-        userId: user.id,
-        action: "delete",
-        module: "grns",
-        recordId: String(g._id),
-        previousValue: { grnNo: g.grnNo, sequence: g.sequence, lots: [...before], days: g.days },
-        newValue: { note: "Emptied by GRN reorganize — removed" },
-      });
-      continue;
+  const seen = new Set<string>();
+  const cleanedParts: string[][] = [];
+  for (const part of body.parts as unknown[]) {
+    if (!Array.isArray(part)) return errorResponse("Each GRN part must be a list of challan keys", "VALIDATION_ERROR", 400);
+    const keys = part.map((x) => String(x)).filter((k) => k !== "");
+    for (const k of keys) {
+      if (!lotByKey.has(k)) return errorResponse("One of the selected challans does not exist for this project", "VALIDATION_ERROR", 400);
+      if (seen.has(k)) return errorResponse("A challan cannot be on the GRN twice", "VALIDATION_ERROR", 400);
+      seen.add(k);
     }
-    if (unchanged) continue;
-    const days = daysOf(keys);
-    const doc = await Grn.findByIdAndUpdate(g._id, { $set: { lots: keys, days } }, { new: true }).lean();
-    changed.push(doc);
+    if (keys.length) cleanedParts.push(keys);
+  }
+  if (!cleanedParts.length) return errorResponse("Pick at least one challan for this GRN", "VALIDATION_ERROR", 400);
+
+  const grns = await Grn.find({ project: body.project }).sort({ sequence: 1 }).lean<{ _id: mongoose.Types.ObjectId; grnNo: string; sequence: number; days: string[]; lots?: string[]; parts?: Array<{ lots: string[] }> }[]>();
+  if (!grns.length) return errorResponse("Create the GRN first", "VALIDATION_ERROR", 400);
+
+  const days = [...new Set(cleanedParts.flat().map((k) => lotByKey.get(k)!.day))].sort();
+  const target = grns[0];
+  const previous = { parts: grnPartsOf(target, allLots), days: target.days };
+  const updated = await Grn.findByIdAndUpdate(
+    target._id,
+    { $set: { parts: cleanedParts.map((lots) => ({ lots })), days }, $unset: { lots: "" } },
+    { new: true },
+  ).lean();
+  if (!updated) return errorResponse("GRN not found", "NOT_FOUND", 404);
+  await createAuditLog({
+    userId: user.id,
+    action: "update",
+    module: "grns",
+    recordId: String(target._id),
+    previousValue: previous,
+    newValue: { grnNo: target.grnNo, parts: cleanedParts, days },
+  });
+
+  // Merge away any legacy extra GRN documents for this project.
+  const deletedIds: string[] = [];
+  for (const extra of grns.slice(1)) {
+    await Grn.deleteOne({ _id: extra._id });
+    deletedIds.push(String(extra._id));
     await createAuditLog({
       userId: user.id,
-      action: "update",
+      action: "delete",
       module: "grns",
-      recordId: String(g._id),
-      previousValue: { lots: g.lots ?? [...before], days: g.days },
-      newValue: { grnNo: g.grnNo, lots: keys, days },
+      recordId: String(extra._id),
+      previousValue: { grnNo: extra.grnNo, sequence: extra.sequence, parts: grnPartsOf(extra, allLots), days: extra.days },
+      newValue: { note: "Merged into the project's single GRN as parts" },
     });
   }
 
-  const newKeys = allLots.map((l) => l.key).filter((k) => finalAssign.get(k) === "new");
-  if (newKeys.length) {
-    const sequence = grns.reduce((m, g) => Math.max(m, g.sequence), 0) + 1;
-    const grnNo = await nextGrnNo();
-    const days = daysOf(newKeys);
-    const doc = await Grn.create({ grnNo, project: body.project, sequence, days, lots: newKeys, createdBy: user.id });
-    createdId = String(doc._id);
-    changed.push(doc.toObject());
-    await createAuditLog({
-      userId: user.id,
-      action: "create",
-      module: "grns",
-      recordId: createdId,
-      newValue: { grnNo, project: body.project, sequence, lots: newKeys, days },
-    });
-  }
-
-  const surviving = await Grn.find({ project: body.project }).select("grnNo sequence days lots").sort({ sequence: 1 }).lean();
-  return successResponse({ grns: surviving, changed, deletedIds, createdId });
+  return successResponse({ grn: updated, deletedIds });
 }

@@ -128,7 +128,10 @@ export default function GrnPage() {
                       <td className="td text-right">
                         {canGenerate && (
                           <Button size="sm" variant="secondary" onClick={() => openPicker(p)}>
-                            <FilePlus className="h-3.5 w-3.5" /> Create GRN
+                            <FilePlus className="h-3.5 w-3.5" />{" "}
+                            {data.grns.some((g) => String((g.project as unknown as { _id?: unknown })?._id ?? g.project) === p.projectId)
+                              ? "Add GRN part"
+                              : "Create GRN"}
                           </Button>
                         )}
                       </td>
