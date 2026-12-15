@@ -3,10 +3,12 @@
 import { Fragment, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, FileSpreadsheet, Printer } from "lucide-react";
+import { ArrowLeft, FileSpreadsheet, Pencil, Printer } from "lucide-react";
 import { clsx } from "clsx";
 import { Button } from "@/components/ui/button";
-import { apiFetch } from "@/hooks/use-api";
+import { Modal } from "@/components/ui/modal";
+import { apiFetch, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { ordinal, shortDate } from "@/lib/format";
 
 interface Column {
@@ -26,11 +28,22 @@ interface Item {
   cumulative: number;
   remark: string;
 }
+interface LotInfo {
+  key: string;
+  day: string;
+  challanNo: string | null;
+  lines: number;
+  quantity: number;
+  usedByGrnNo: string | null;
+  inThisGRN: boolean;
+}
 interface Grn {
   _id: string;
   grnNo: string;
   sequence: number;
   days: string[];
+  lots?: string[];
+  allLots?: LotInfo[];
   createdAt: string;
   createdBy?: { name: string } | null;
   summary: {
@@ -56,6 +69,11 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
   const router = useRouter();
   const [state, setState] = useState<{ id: string; grn?: Grn; error?: string } | null>(null);
   const [filter, setFilter] = useState<"all" | "billable" | "non-billable">("all");
+  const canCustomize = usePermission("goods_receipt.create");
+  const [customizing, setCustomizing] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [savingCustom, setSavingCustom] = useState(false);
+  const [customError, setCustomError] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -96,6 +114,28 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
     window.print();
   }
 
+  function openCustomize() {
+    if (!g) return;
+    setSelectedKeys((g.allLots ?? []).filter((l) => l.inThisGRN).map((l) => l.key));
+    setCustomError("");
+    setCustomizing(true);
+  }
+
+  async function saveCustomize() {
+    if (!g) return;
+    setSavingCustom(true);
+    setCustomError("");
+    const res = await apiPatch(`/api/grns/${g._id}`, { lots: selectedKeys });
+    if (res.success === false) {
+      setSavingCustom(false);
+      return setCustomError(res.error?.message ?? "Could not save this GRN.");
+    }
+    const fresh = await apiFetch(`/api/grns/${g._id}`);
+    setSavingCustom(false);
+    if (fresh.success) setState({ id, grn: fresh.data });
+    setCustomizing(false);
+  }
+
   return (
     <div className="space-y-8">
       <style>{`
@@ -129,6 +169,11 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
               </button>
             ))}
           </div>
+          {canCustomize && g && (
+            <Button variant="secondary" onClick={openCustomize}>
+              <Pencil className="h-4 w-4" /> Customize GRN
+            </Button>
+          )}
           <Button variant="secondary" onClick={print} disabled={!g}>
             <Printer className="h-4 w-4" /> Print / PDF
           </Button>
@@ -164,12 +209,12 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
             <table className="w-full border-collapse text-[12px] font-semibold" style={{ fontFamily: "'Bookman Old Style', Georgia, serif" }}>
               <thead>
                 <tr>
-                  <th colSpan={8 + s.columns.length} className={`${cell} text-[15px]`}>
+                  <th colSpan={7 + s.columns.length} className={`${cell} text-[15px]`}>
                     {g.grnNo} — {ordinal(g.sequence).toUpperCase()} GRN — CHALLAN SUMMARY{filter === "billable" ? " — BILLABLE ONLY" : filter === "non-billable" ? " — NON-BILLABLE ONLY" : ""}
                   </th>
                 </tr>
                 <tr>
-                  <th colSpan={8 + s.columns.length} className={`${cell} bg-[#A9D08E]`}>
+                  <th colSpan={7 + s.columns.length} className={`${cell} bg-[#A9D08E]`}>
                     {[`${s.project.projectId} · ${s.project.name}`, s.project.customer?.companyName, s.project.location].filter(Boolean).join("   |   ")}
                   </th>
                 </tr>
@@ -182,8 +227,13 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                     </th>
                   )}
                   <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY RECEIVED</th>
-                  <th rowSpan={3} className={`${yellow} w-28`}>TOTAL QTY FROM 1ST GRN</th>
-                  <th rowSpan={3} className={`${head} min-w-40`}>REFERENCE / REMARK</th>
+                  <th rowSpan={3} className={`${yellow} w-28`}>
+                    TOTAL QTY FROM{" "}
+                    {g.sequence <= 1
+                      ? "1ST"
+                      : `${Array.from({ length: g.sequence }, (_, i) => ordinal(i + 1).toUpperCase()).join(", ")}`.replace(/, ([^,]+)$/, " & $1")}{" "}
+                    GRN
+                  </th>
                 </tr>
                 <tr>
                   <th className={cell} />
@@ -209,7 +259,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
               <tbody>
                 {visibleItems.length === 0 && (
                   <tr>
-                    <td colSpan={6 + s.columns.length} className={`${cell} text-center italic font-normal`}>
+                    <td colSpan={5 + s.columns.length} className={`${cell} text-center italic font-normal`}>
                       {filter === "all" ? "Nothing delivered on this GRN's days any more." : `No ${filter} items on this GRN.`}
                     </td>
                   </tr>
@@ -218,7 +268,7 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   <Fragment key={`${item.billingType}-${item.materialId}`}>
                     {filter === "all" && (i === 0 || visibleItems[i - 1].billingType !== item.billingType) && (
                       <tr>
-                        <td colSpan={6 + s.columns.length} className={`${blue} text-left font-semibold uppercase tracking-wide`}>
+                        <td colSpan={5 + s.columns.length} className={`${blue} text-left font-semibold uppercase tracking-wide`}>
                           {item.billingType === "billable"
                             ? "A. Billable materials"
                             : "B. Non-billable materials — free of charge (no rates apply)"}
@@ -236,7 +286,6 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                       ))}
                       <td className={`${yellow} text-center`}>{fmtNum(item.total)}</td>
                       <td className={`${yellow} text-center`}>{fmtNum(item.cumulative)}</td>
-                      <td className={`${cell} text-[11px]`}>{item.remark}</td>
                     </tr>
                     {filter === "all" && (i === visibleItems.length - 1 || visibleItems[i + 1].billingType !== item.billingType) && (
                       <tr>
@@ -276,18 +325,58 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                   ))}
                   <td className={`${yellow} text-center font-bold`}>{fmtNum(filter === "all" ? s.total : visibleTotal)}</td>
                   <td className={`${yellow} text-center font-bold`}>{fmtNum(filter === "all" ? s.cumulativeTotal : visibleCumulative)}</td>
-                  <td className={head}>
-                    {filter === "all"
-                      ? `Billable ${fmtNum(s.billableTotal)} · Non-billable ${fmtNum(s.nonBillableTotal)}`
-                      : filter === "billable"
-                        ? `Billable ${fmtNum(visibleTotal)}`
-                        : `Non-billable ${fmtNum(visibleTotal)}`}
-                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
         </>
+      )}
+
+      {g && customizing && (
+        <Modal open onClose={() => !savingCustom && setCustomizing(false)} title={`Customize ${g.grnNo} — ${ordinal(g.sequence).toUpperCase()} GRN`} maxWidth="max-w-2xl">
+          <div className="space-y-4">
+            <p className="text-[13px] text-ink-500">
+              Tick the challans this GRN should carry — any dates, any order. Untick to shrink this GRN (the challan returns to the pool for a later GRN); challans
+              already on another GRN are locked — remove them there first.
+            </p>
+            <div className="max-h-80 divide-y divide-paper-200 overflow-y-auto border border-paper-200">
+              {(g.allLots ?? []).map((lot) => {
+                const lockedByOther = !!lot.usedByGrnNo && lot.usedByGrnNo !== g.grnNo;
+                const checked = selectedKeys.includes(lot.key);
+                return (
+                  <label key={lot.key} className={`flex items-center gap-3 px-3 py-2 ${lockedByOther ? "opacity-50" : "cursor-pointer hover:bg-paper-100"}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={lockedByOther}
+                      onChange={(e) =>
+                        setSelectedKeys((prev) => (e.target.checked ? [...prev, lot.key] : prev.filter((k) => k !== lot.key)))
+                      }
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-ink-900">{lot.challanNo ?? "—"}</span>
+                      <span className="block text-[11.5px] text-ink-400">
+                        {shortDate(lot.day)} · {lot.lines} item{lot.lines === 1 ? "" : "s"}
+                        {lot.usedByGrnNo ? ` · on ${lot.usedByGrnNo}` : " · not on any GRN"}
+                      </span>
+                    </span>
+                    <span className="tnum text-[13px]">{fmtNum(lot.quantity)}</span>
+                  </label>
+                );
+              })}
+              {(g.allLots ?? []).length === 0 && <p className="px-3 py-3 text-center text-[12.5px] text-ink-400">No challan activity for this project yet.</p>}
+            </div>
+            {customError && <p className="text-[13px] text-neg">{customError}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setCustomizing(false)} disabled={savingCustom}>
+                Cancel
+              </Button>
+              <Button onClick={saveCustomize} disabled={savingCustom || selectedKeys.length === 0}>
+                {savingCustom ? "Saving…" : `Save GRN (${selectedKeys.length} challan${selectedKeys.length === 1 ? "" : "s"})`}
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

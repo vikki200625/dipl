@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ClipboardCheck, FilePlus } from "lucide-react";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { usePermission } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { ordinal, shortDate } from "@/lib/format";
@@ -24,9 +25,17 @@ interface MadeGrn {
   lines: number;
   quantity: number;
 }
+interface PendingLot {
+  key: string;
+  day: string;
+  challanNo: string | null;
+  lines: number;
+  quantity: number;
+}
 interface Pending {
   project: ProjectRef | null;
   projectId: string;
+  lots: PendingLot[];
   days: string[];
   from: string;
   to: string;
@@ -42,7 +51,9 @@ export default function GrnPage() {
   const router = useRouter();
   const canGenerate = usePermission("goods_receipt.create");
   const [data, setData] = useState<{ grns: MadeGrn[]; pending: Pending[] } | null>(null);
-  const [busy, setBusy] = useState("");
+  const [picker, setPicker] = useState<Pending | null>(null);
+  const [selectedLots, setSelectedLots] = useState<string[]>([]);
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
@@ -53,12 +64,19 @@ export default function GrnPage() {
     load();
   }, [load]);
 
-  async function generate(p: Pending) {
-    setBusy(p.projectId);
+  function openPicker(p: Pending) {
+    setPicker(p);
+    setSelectedLots([]);
     setError("");
-    const res = await apiPost("/api/grns", { project: p.projectId });
-    setBusy("");
-    if (res.success === false) return setError(res.error?.message ?? "Could not generate the GRN.");
+  }
+
+  async function createGrn() {
+    if (!picker) return;
+    setCreating(true);
+    setError("");
+    const res = await apiPost("/api/grns", { project: picker.projectId, lots: selectedLots });
+    setCreating(false);
+    if (res.success === false) return setError(res.error?.message ?? "Could not create the GRN.");
     router.push(`/grn/${res.data._id}`);
   }
 
@@ -91,7 +109,7 @@ export default function GrnPage() {
                   <tr>
                     <th className="th">Project</th>
                     <th className="th">Period</th>
-                    <th className="th text-right">Challan days</th>
+                    <th className="th text-right">Challans</th>
                     <th className="th text-right">Items</th>
                     <th className="th text-right">Qty</th>
                     <th className="th" />
@@ -104,13 +122,13 @@ export default function GrnPage() {
                         <span className="font-mono text-[12px] text-ink-500">{p.project?.projectId}</span> {p.project?.name}
                       </td>
                       <td className="td whitespace-nowrap">{dayRange(p.from, p.to)}</td>
-                      <td className="tdn">{p.days.length}</td>
+                      <td className="tdn">{p.lots.length}</td>
                       <td className="tdn">{p.lines}</td>
                       <td className="tdn">{p.quantity.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</td>
                       <td className="td text-right">
                         {canGenerate && (
-                          <Button size="sm" variant="secondary" onClick={() => generate(p)} disabled={busy === p.projectId}>
-                            <FilePlus className="h-3.5 w-3.5" /> {busy === p.projectId ? "Generating…" : "Generate GRN"}
+                          <Button size="sm" variant="secondary" onClick={() => openPicker(p)}>
+                            <FilePlus className="h-3.5 w-3.5" /> Create GRN
                           </Button>
                         )}
                       </td>
@@ -170,6 +188,60 @@ export default function GrnPage() {
           </div>
         )}
       </section>
+
+      {picker && (
+        <Modal open onClose={() => !creating && setPicker(null)} title={`Create GRN — ${picker.project?.name ?? picker.projectId}`} maxWidth="max-w-2xl">
+          <div className="space-y-4">
+            <p className="text-[13px] text-ink-500">
+              Tick the challans to put on this GRN — any dates, in any order. Anything left unticked stays ready for the next GRN.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setSelectedLots(picker.lots.map((l) => l.key))}>
+                Select all remaining
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setSelectedLots([])}>
+                Clear
+              </Button>
+              <span className="ml-auto text-[12px] text-ink-400 tnum">
+                {selectedLots.length} of {picker.lots.length} selected
+              </span>
+            </div>
+            <div className="max-h-80 divide-y divide-paper-200 overflow-y-auto border border-paper-200">
+              {picker.lots.map((lot) => {
+                const checked = selectedLots.includes(lot.key);
+                return (
+                  <label key={lot.key} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-paper-100">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setSelectedLots((prev) => (e.target.checked ? [...prev, lot.key] : prev.filter((k) => k !== lot.key)))
+                      }
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-ink-900">{lot.challanNo ?? "—"}</span>
+                      <span className="block text-[11.5px] text-ink-400">
+                        {shortDate(lot.day)} · {lot.lines} item{lot.lines === 1 ? "" : "s"}
+                      </span>
+                    </span>
+                    <span className="tnum text-[13px]">{lot.quantity.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                  </label>
+                );
+              })}
+              {picker.lots.length === 0 && <p className="px-3 py-3 text-center text-[12.5px] text-ink-400">No un-GRNed challans left for this project.</p>}
+            </div>
+            {error && <p className="text-[13px] text-neg">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setPicker(null)} disabled={creating}>
+                Cancel
+              </Button>
+              <Button onClick={createGrn} disabled={creating || selectedLots.length === 0}>
+                {creating ? "Creating…" : `Create GRN (${selectedLots.length})`}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
