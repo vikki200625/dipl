@@ -8,6 +8,7 @@ import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { Product } from "@/server/models/product";
 import { Vendor } from "@/server/models/vendor";
 import { VendorInvoice } from "@/server/models/vendor-invoice";
+import { Inventory } from "@/server/models/inventory";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -364,7 +365,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   return successResponse({ ok: true, quantity: log.quantity, quantityToDispatch: log.quantityToDispatch });
 }
 
-/** Removes the material behind a stock line from the catalogue (soft delete — it stops showing up, history is kept). */
+/** Removes the material behind a stock line from the catalogue (soft delete — it stops showing up, history is kept).
+ *  Also removes the associated Inventory record so the overall valuation drops. */
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await connectDB();
@@ -378,6 +380,30 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const material = await Material.findById(log.material);
   if (!material) return errorResponse("Material not found", "NOT_FOUND", 404);
 
+  // Guard: if some stock has already left the warehouse, we can't fully delete it.
+  // The dispatched quantity (quantity - quantityToDispatch) cannot be undone by a catalogue delete.
+  const dispatched = log.quantity - log.quantityToDispatch;
+  if (dispatched > 0) {
+    return errorResponse(
+      `Cannot delete — ${dispatched} ${material.unit} have already been dispatched. ` +
+        `Only ${log.quantityToDispatch} ${material.unit} remain in stock.`,
+      "VALIDATION_ERROR",
+      400
+    );
+  }
+
+  // Find the Product linked to this Material (by productId/sku)
+  const product = await Product.findOne({ sku: material.productId }).lean<{ _id: mongoose.Types.ObjectId } | null>();
+
+  // Delete the InventoryLog (the stock line itself)
+  await InventoryLog.deleteOne({ _id: log._id });
+
+  // Remove the Inventory record(s) for this product so stockValuation no longer counts it
+  if (product) {
+    await Inventory.deleteMany({ product: product._id });
+  }
+
+  // Soft-delete the Material (keeps history/audit trail)
   material.isActive = false;
   await material.save();
 
@@ -386,8 +412,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     action: "delete",
     module: "materials",
     recordId: material._id.toString(),
-    previousValue: { name: material.name, productId: material.productId },
+    previousValue: { name: material.name, productId: material.productId, quantity: log.quantity, purchasePrice: log.purchasePrice, totalValue: log.totalValue },
   });
 
-  return successResponse({ ok: true });
+  return successResponse({ ok: true, deletedValue: log.totalValue });
 }
