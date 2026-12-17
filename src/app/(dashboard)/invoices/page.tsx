@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { clsx } from "clsx";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
@@ -655,13 +655,30 @@ function ReviewModal({
 export default function InvoiceCapturePage() {
   const canCreate = usePermission("goods_receipt.create");
   const [status, setStatus] = useState("");
+  const [searchInput, setSearchInput] = useState("");
   const [capturing, setCapturing] = useState(false);
   const [editing, setEditing] = useState<Invoice | null>(null);
   const [review, setReview] = useState<Invoice | null>(null);
   const [summary, setSummary] = useState<{ purchased: number; purchasedGross: number; postedInvoices: number; draftInvoices: number; vendors: unknown[] } | null>(null);
 
   const extra = useMemo(() => ({ status }), [status]);
-  const { data, loading, error, page, pages, total, setPage, refetch } = useFetch<Invoice>("/api/invoices", extra);
+  const { data, loading, error, page, pages, total, setPage, setSearch, refetch } = useFetch<Invoice>("/api/invoices", extra);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchInput, setSearch, setPage]);
+
+  // Arriving from the stock ledger reference link (?invoice=<id>) → open that bill's review.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const invId = new URLSearchParams(window.location.search).get("invoice");
+    if (!invId) return;
+    apiFetch(`/api/invoices/${invId}`).then((j) => j.success && setReview(j.data));
+  }, []);
 
   const loadSummary = useCallback(() => {
     apiFetch("/api/procurement/summary").then((j) => j.success && setSummary(j.data));
@@ -750,27 +767,40 @@ export default function InvoiceCapturePage() {
           title="Recently captured"
           description="How each bill entered the system. Open one to see its lines."
           actions={
-            <div className="flex flex-wrap gap-1">
-              {[
-                ["", "All"],
-                ["draft", "Awaiting confirmation"],
-                ["posted", "Posted"],
-              ].map(([k, label]) => (
-                <button
-                  key={k || "all"}
-                  type="button"
-                  onClick={() => {
-                    setStatus(k);
-                    setPage(1);
-                  }}
-                  className={clsx(
-                    "px-2.5 py-1.5 text-[12px] font-medium border transition-colors",
-                    status === k ? "bg-ink-900 text-paper-50 border-ink-900" : "border-paper-300 bg-paper-50 text-ink-600 hover:text-ink-900"
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Search vendor, invoice no. or challan no.…"
+                  className="field !w-72 !pl-9"
+                  aria-label="Search invoices by vendor, invoice number or challan number"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  ["", "All"],
+                  ["draft", "Awaiting confirmation"],
+                  ["posted", "Posted"],
+                ].map(([k, label]) => (
+                  <button
+                    key={k || "all"}
+                    type="button"
+                    onClick={() => {
+                      setStatus(k);
+                      setPage(1);
+                    }}
+                    className={clsx(
+                      "px-2.5 py-1.5 text-[12px] font-medium border transition-colors",
+                      status === k ? "bg-ink-900 text-paper-50 border-ink-900" : "border-paper-300 bg-paper-50 text-ink-600 hover:text-ink-900"
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           }
         />

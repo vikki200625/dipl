@@ -130,6 +130,29 @@ async function resyncReceiptChallan(receiptId: mongoose.Types.ObjectId) {
   await DeliveryReceipt.updateOne({ _id: receiptId }, { $set: { challanNumber: challans.join(" / ") || undefined } });
 }
 
+/** One invoice with vendor/PO/warehouse and populated lines — the shape the review modal renders. */
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await connectDB();
+  const user = await getAuthenticatedUser();
+  if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+  if (!user.permissions.includes("goods_receipt.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
+
+  const inv = (await VendorInvoice.findById(id)
+    .populate("vendor", "vendorName")
+    .populate("purchaseOrder", "poNumber")
+    .populate("primaryOrder", "orderNo")
+    .populate("warehouse", "name")
+    .populate("lines.product", "sku name unit productId size")
+    .lean()) as unknown as { lines?: Array<{ product?: { sku?: string; productId?: string } | null }> } & Record<string, unknown>;
+  if (!inv) return errorResponse("Invoice not found", "NOT_FOUND", 404);
+  for (const l of inv.lines ?? []) {
+    if (l.product && !l.product.sku && l.product.productId) l.product.sku = l.product.productId;
+  }
+  return successResponse(inv);
+}
+
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await connectDB();

@@ -32,6 +32,14 @@ export interface LedgerRow {
   sku?: string;
   itemName?: string;
   itemSize?: string;
+  vendorName?: string;
+  invoiceId?: string;
+  invoiceNo?: string;
+  challanId?: string;
+  challanNo?: string;
+  transferId?: string;
+  transferNo?: string;
+  fromProjectName?: string;
   unit?: string;
   rate: number;
   value: number;
@@ -82,6 +90,14 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
         inTransit: { $literal: false },
         billingType: { $literal: "billable" },
         issueSource: { $literal: null },
+        vendorId: { $literal: null },
+        referenceNo: { $literal: null },
+        stockTransferNo: { $literal: null },
+        deliveryReceipt: { $literal: null },
+        priceBands: { $literal: [] },
+        dispatchDay: { $literal: null },
+        referenceType: "$referenceType",
+        referenceId: "$referenceId",
       },
     },
     {
@@ -124,6 +140,14 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
                 ],
               },
               issueSource: "$source",
+              vendorId: "$vendor",
+              referenceNo: "$referenceNo",
+              stockTransferNo: "$stockTransferNo",
+              deliveryReceipt: "$deliveryReceipt",
+              priceBands: "$priceBands",
+              dispatchDay: { $dateToString: { format: "%Y-%m-%d", date: "$date" } },
+              referenceType: { $literal: null },
+              referenceId: { $literal: null },
             },
           },
         ],
@@ -138,6 +162,48 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
         itemSize: { $ifNull: [{ $arrayElemAt: ["$p.size", 0] }, { $arrayElemAt: ["$m.size", 0] }] },
         unit: { $ifNull: [{ $arrayElemAt: ["$p.unit", 0] }, { $arrayElemAt: ["$m.unit", 0] }] },
         catalogPrice: { $ifNull: [{ $arrayElemAt: ["$p.purchasePrice", 0] }, 0] },
+      },
+    },
+    // Provenance for the From/Reference columns: vendor, invoice (via the
+    // delivery receipt or the movement's own invoice reference), the generated
+    // challan for the day, the stock transfer, and the warehouse the lot came from.
+    { $lookup: { from: "vendors", localField: "vendorId", foreignField: "_id", as: "ven" } },
+    { $lookup: { from: "deliveryreceipts", localField: "deliveryReceipt", foreignField: "_id", as: "rc" } },
+    { $lookup: { from: "vendorinvoices", localField: "rc.invoices", foreignField: "_id", as: "rcInv" } },
+    { $lookup: { from: "vendorinvoices", localField: "referenceId", foreignField: "_id", as: "refInv" } },
+    {
+      $lookup: {
+        from: "challans",
+        let: { p: "$project", d: "$dispatchDay" },
+        pipeline: [
+          { $match: { $expr: { $and: [{ $eq: ["$project", "$$p"] }, { $eq: ["$dispatchDate", "$$d"] }] } } },
+          { $limit: 1 },
+        ],
+        as: "genCh",
+      },
+    },
+    { $lookup: { from: "stocktransfers", localField: "stockTransferNo", foreignField: "transferNo", as: "st" } },
+    { $lookup: { from: "stocklots", localField: "priceBands.lot", foreignField: "_id", as: "lots" } },
+    { $lookup: { from: "projects", localField: "st.fromProject", foreignField: "_id", as: "fromProj" } },
+    {
+      $addFields: {
+        vendorName: { $arrayElemAt: ["$ven.vendorName", 0] },
+        invoiceId: {
+          $cond: [{ $eq: ["$referenceType", "VendorInvoice"] }, "$referenceId", { $arrayElemAt: ["$rcInv._id", 0] }],
+        },
+        invoiceNo: {
+          $cond: [
+            { $eq: ["$referenceType", "VendorInvoice"] },
+            { $arrayElemAt: ["$refInv.invoiceNo", 0] },
+            { $arrayElemAt: ["$rcInv.invoiceNo", 0] },
+          ],
+        },
+        challanId: { $arrayElemAt: ["$genCh._id", 0] },
+        challanNo: { $arrayElemAt: ["$genCh.challanNo", 0] },
+        transferId: { $arrayElemAt: ["$st._id", 0] },
+        transferNo: { $ifNull: [{ $arrayElemAt: ["$st.transferNo", 0] }, "$stockTransferNo"] },
+        fromProjectName: { $arrayElemAt: ["$fromProj.name", 0] },
+        warehouseId: { $ifNull: ["$warehouse", { $arrayElemAt: ["$lots.warehouse", 0] }] },
       },
     },
     // Old rows without a snapshot fall back to the catalogue price; new rows
@@ -162,7 +228,7 @@ export function ledgerPagePipeline(filters: LedgerFilters, skip: number, limit: 
           { $sort: { createdAt: -1, _id: -1 } },
           { $skip: skip },
           { $limit: limit },
-          { $lookup: { from: "warehouses", localField: "warehouse", foreignField: "_id", as: "wh" } },
+          { $lookup: { from: "warehouses", localField: "warehouseId", foreignField: "_id", as: "wh" } },
           { $lookup: { from: "projects", localField: "project", foreignField: "_id", as: "pr" } },
           { $lookup: { from: "users", localField: "createdBy", foreignField: "_id", as: "usr" } },
           {
@@ -181,6 +247,14 @@ export function ledgerPagePipeline(filters: LedgerFilters, skip: number, limit: 
               sku: 1,
               itemName: 1,
               itemSize: 1,
+              vendorName: 1,
+              invoiceId: 1,
+              invoiceNo: 1,
+              challanId: 1,
+              challanNo: 1,
+              transferId: 1,
+              transferNo: 1,
+              fromProjectName: 1,
               unit: 1,
               rate: "$displayRate",
               value: "$displayValue",

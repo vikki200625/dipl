@@ -7,12 +7,14 @@ import { PrimaryOrder } from "@/server/models/primary-order";
 import { Product } from "@/server/models/product";
 import { Material } from "@/server/models/material";
 import { Challan } from "@/server/models/challan";
+import { Vendor } from "@/server/models/vendor";
 import {
   getAuthenticatedUser,
   errorResponse,
   successResponse,
   paginatedResponse,
   parsePaginationParams,
+  searchCondition,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import { invoiceTotals, postInvoice, PostingError } from "@/server/services/procurement";
@@ -28,6 +30,20 @@ export async function GET(req: NextRequest) {
   const filter: Record<string, unknown> = {};
   if (params.get("status") === "draft" || params.get("status") === "posted") filter.status = params.get("status");
   if (params.get("primaryOrder") && mongoose.isValidObjectId(params.get("primaryOrder"))) filter.primaryOrder = params.get("primaryOrder");
+
+  // Search by vendor name, invoice number or challan number (contains, per token).
+  const search = (params.get("search") ?? "").trim();
+  if (search) {
+    const textCond = searchCondition(["invoiceNo", "challanNumber"], search);
+    const vendorCond = searchCondition(["vendorName"], search);
+    const vendorIds = vendorCond
+      ? (await Vendor.find(vendorCond).select("_id").lean()).map((v) => v._id)
+      : [];
+    const ors: Record<string, unknown>[] = [];
+    if (textCond) ors.push(textCond);
+    if (vendorIds.length) ors.push({ vendor: { $in: vendorIds } });
+    if (ors.length) filter.$or = ors;
+  }
 
   const [data, total] = await Promise.all([
     VendorInvoice.find(filter)

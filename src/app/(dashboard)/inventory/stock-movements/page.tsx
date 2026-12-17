@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { clsx } from "clsx";
 import { ChevronDown, Plus, X } from "lucide-react";
@@ -30,6 +31,14 @@ interface Txn {
   sku?: string;
   itemName?: string;
   itemSize?: string;
+  vendorName?: string;
+  invoiceId?: string;
+  invoiceNo?: string;
+  challanId?: string;
+  challanNo?: string;
+  transferId?: string;
+  transferNo?: string;
+  fromProjectName?: string;
   unit?: string;
   rate?: number;
   value?: number;
@@ -286,19 +295,27 @@ function StockLedgerPage() {
       render: (r) => {
         const wh = r.warehouse?.name ?? "—";
         const site = r.project ? `Site · ${r.project.projectId}` : "";
-        const map: Record<string, [string, string]> = {
-          purchase: ["Supplier", wh],
-          stock_in: ["—", wh],
-          stock_out: [wh, "—"],
-          site_issue: [wh, site],
-          consumed: [site, "Installed"],
-          site_return: [site, wh],
-          transfer: [wh, "Other store"],
-          adjustment: [wh, "Count"],
-          damaged: [wh, "Written off"],
-          lost: [wh, "Written off"],
+        // Where it actually came from: the vendor, the project it was transferred
+        // from, or the warehouse — never a generic placeholder when we know it.
+        let from: string;
+        if (r.type === "site_return" || r.type === "consumed") from = site || "Site";
+        else if (r.transferNo || r.transferId) from = r.fromProjectName ? `Transfer · ${r.fromProjectName}` : "Transfer · Warehouse";
+        else if (r.issueSource === "vendor") from = r.vendorName ?? "Vendor";
+        else if (r.type === "purchase") from = r.vendorName ?? "Supplier";
+        else from = wh;
+        const toMap: Record<string, string> = {
+          purchase: wh,
+          stock_in: wh,
+          stock_out: "—",
+          site_issue: site,
+          consumed: "Installed",
+          site_return: wh,
+          transfer: "Other store",
+          adjustment: "Count",
+          damaged: "Written off",
+          lost: "Written off",
         };
-        const [from, to] = map[r.type] ?? [wh, "—"];
+        const to = toMap[r.type] ?? (r.project ? site : "—");
         return (
           <span className="whitespace-nowrap text-[12px] text-ink-600">
             {from} <span className="text-ink-400">→</span> {to}
@@ -307,7 +324,34 @@ function StockLedgerPage() {
       },
     },
     { key: "user", label: "User", render: (r) => <span className="whitespace-nowrap text-[12px]">{r.createdBy?.name ?? "—"}</span> },
-    { key: "notes", label: "Reference", render: (r) => <span className="text-[12px] text-ink-500">{r.notes || "—"}</span> },
+    {
+      key: "notes",
+      label: "Reference",
+      render: (r) => {
+        // Document link by provenance: invoice first, then the stock transfer,
+        // then the generated challan; free-text notes only as the fallback.
+        if (r.invoiceNo && r.invoiceId)
+          return (
+            <Link href={`/invoices?invoice=${r.invoiceId}`} className="link font-mono text-[12px] whitespace-nowrap">
+              {r.invoiceNo}
+            </Link>
+          );
+        if (r.transferNo && r.transferId)
+          return (
+            <Link href={`/transfers/${r.transferId}`} className="link font-mono text-[12px] whitespace-nowrap">
+              {r.transferNo}
+            </Link>
+          );
+        if (r.challanNo && r.challanId)
+          return (
+            <Link href={`/challans/${r.challanId}`} className="link font-mono text-[12px] whitespace-nowrap">
+              {r.challanNo}
+            </Link>
+          );
+        if (r.transferNo) return <span className="font-mono text-[12px] text-ink-500">{r.transferNo}</span>;
+        return <span className="text-[12px] text-ink-500">{r.notes || "—"}</span>;
+      },
+    },
   ];
 
   return (
