@@ -301,9 +301,18 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
             </FormSelect>
             <FormInput label="Rate (₹)" type="number" min={0} step="0.01" value={form.purchasePrice} onChange={set("purchasePrice")} />
             <FormInput label="Reorder level" type="number" min={0} value={form.minStock} onChange={set("minStock")} />
-            {canAdjust && (
-              <FormInput label={`Quantity on hand (${form.unit})`} type="number" min={0} value={form.quantity} onChange={set("quantity")} />
-            )}
+            {/* Always visible: a correction must never look impossible. Without
+                the adjust permission it is disabled with a plain explanation
+                instead of silently missing. */}
+            <FormInput
+              label={`Quantity on hand (${form.unit})`}
+              type="number"
+              min={0}
+              value={form.quantity}
+              onChange={set("quantity")}
+              disabled={!canAdjust}
+              error={!canAdjust ? "Your role can't correct stock quantities (needs inventory.adjust)" : undefined}
+            />
           </div>
           {rateChanged && (
             <div className="mt-3">
@@ -316,6 +325,16 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
               />
             </div>
           )}
+          {canAdjust && (() => {
+            const sentOut = (detail?.stock.quantity ?? 0) - (detail?.stock.quantityToDispatch ?? 0);
+            const next = Number(form.quantity);
+            if (!quantityChanged || !(sentOut > 0) || next >= sentOut - 1e-6) return null;
+            return (
+              <p className="mt-3 text-[12px] text-neg">
+                Can&apos;t go below {sentOut.toLocaleString("en-IN")} {form.unit} — that much has already left inventory for dispatch.
+              </p>
+            );
+          })()}
           {canAdjust && quantityChanged && (
             <div className="mt-3">
               <p className="text-[12px] text-ink-500">
