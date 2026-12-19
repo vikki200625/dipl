@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
     VendorInvoice.find(filter)
       .populate("vendor", "vendorName")
       .populate("purchaseOrder", "poNumber")
-      .populate("primaryOrder", "orderNo")
+      .populate({ path: "primaryOrder", select: "orderNo destination project", populate: { path: "project", select: "name" } })
       .populate("warehouse", "name")
       // Logistics-linked lines populate from Material (productId, no sku), standalone lines from Product (sku).
       .populate("lines.product", "sku name unit productId size")

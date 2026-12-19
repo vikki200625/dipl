@@ -22,7 +22,7 @@ interface Invoice {
   date: string;
   vendor?: { _id: string; vendorName: string };
   purchaseOrder?: { _id: string; poNumber: string };
-  primaryOrder?: { orderNo: string };
+  primaryOrder?: { orderNo: string; destination?: "inventory" | "project"; project?: { _id: string; name: string } };
   warehouse?: { _id: string; name: string };
   lines: { product?: { _id: string; sku: string; name: string; size?: string; unit: string }; quantity: number; rate: number; gstPercent: number; primaryOrderLine?: string }[];
   taxable: number;
@@ -58,6 +58,9 @@ interface OpenPo {
   status: string;
   lines: OpenPoLine[];
   source?: "purchase" | "primary";
+  /** Where a logistics order's goods actually go — decides what "Received into" shows. */
+  destination?: "inventory" | "project";
+  projectName?: string;
 }
 
 interface PrimaryOrderLine {
@@ -79,9 +82,18 @@ interface PrimaryOrder {
   status: string;
   invoiceCaptured?: boolean;
   lines?: PrimaryOrderLine[];
+  destination?: "inventory" | "project";
+  project?: { _id: string; name: string } | string;
 }
 
 const refId = (r: { _id: string } | string | undefined) => (typeof r === "string" ? r : r?._id ?? "");
+
+/** Where the goods on this bill actually went: the named project, plain "Inventory" for a
+ * logistics order kept in the materials pool, or the warehouse picked on a standalone bill. */
+function destinationLabel(inv: Invoice): string {
+  if (inv.primaryOrder) return inv.primaryOrder.destination === "project" ? inv.primaryOrder.project?.name ?? "Project" : "Inventory";
+  return inv.warehouse?.name ?? "—";
+}
 
 interface Material {
   _id: string;
@@ -123,6 +135,8 @@ function primaryToPo(orders: PrimaryOrder[]): OpenPo[] {
       unit: l.unit,
     })),
     source: "primary",
+    destination: o.destination,
+    projectName: typeof o.project === "object" ? o.project?.name : undefined,
   }));
 }
 
@@ -458,8 +472,14 @@ function CaptureModal({
   }
 
   const t = lineTotals(lines, true);
-  // A logistics-linked bill follows its order — vendor, PO and warehouse aren't edited here.
-  const isLogistics = !!editing?.primaryOrder;
+  const selectedPo = pos.find((p) => p._id === form.purchaseOrder);
+  // A logistics-linked bill (captured against a project-bound PrimaryOrder, not a
+  // regular warehouse PO) follows its order — vendor and warehouse aren't edited
+  // here, since the order's own destination (inventory or project) decides where
+  // the goods go, not a warehouse picked on this form. This must also catch a
+  // logistics order picked fresh in "Against purchase order" below, not only one
+  // already being edited — otherwise a project-bound bill still demands a warehouse.
+  const isLogistics = !!editing?.primaryOrder || selectedPo?.source === "primary";
 
   return (
     <Modal open={open} onClose={onClose} title={editing ? `Edit bill ${editing.invoiceNo}` : "Capture a supplier bill"} maxWidth="max-w-4xl">
@@ -493,7 +513,7 @@ function CaptureModal({
           label="Against purchase order"
           value={form.purchaseOrder}
           onChange={(e) => pickPo(e.target.value)}
-          disabled={!form.vendor || isLogistics}
+          disabled={!form.vendor || !!editing?.primaryOrder}
           className="sm:col-span-2"
         >
           <option value="">{form.vendor ? (vendorPos.length ? "No PO / direct purchase" : "No open POs for this supplier") : "Pick a supplier first"}</option>
@@ -503,14 +523,29 @@ function CaptureModal({
             </option>
           ))}
         </FormSelect>
-        <FormSelect label="Received into" required={!isLogistics} disabled={isLogistics} value={form.warehouse} onChange={(e) => setForm({ ...form, warehouse: e.target.value })}>
-          <option value="">Select warehouse</option>
-          {warehouses.map((w) => (
-            <option key={w._id} value={w._id}>
-              {w.name}
-            </option>
-          ))}
-        </FormSelect>
+        {isLogistics ? (
+          <FormInput
+            label="Received into"
+            // Picking the order already fills this — fall back to the invoice's own
+            // order (populated with destination/project) when editing one whose
+            // order fell outside the first page of orders loaded above.
+            value={
+              (selectedPo?.destination ?? editing?.primaryOrder?.destination) === "project"
+                ? selectedPo?.projectName ?? editing?.primaryOrder?.project?.name ?? "Project"
+                : "Inventory"
+            }
+            disabled
+          />
+        ) : (
+          <FormSelect label="Received into" required value={form.warehouse} onChange={(e) => setForm({ ...form, warehouse: e.target.value })}>
+            <option value="">Select warehouse</option>
+            {warehouses.map((w) => (
+              <option key={w._id} value={w._id}>
+                {w.name}
+              </option>
+            ))}
+          </FormSelect>
+        )}
       </div>
       <div className="mt-5">
         <LineEditor lines={lines} onChange={setLines} products={products} withGst />
@@ -575,7 +610,7 @@ function ReviewModal({
             {(invoice.purchaseOrder || invoice.primaryOrder) && (
               <span className="font-mono text-[12px]">PO {invoice.purchaseOrder?.poNumber ?? invoice.primaryOrder?.orderNo}</span>
             )}
-            <span>into {invoice.warehouse?.name}</span>
+            <span>into {destinationLabel(invoice)}</span>
           </div>
           <div className="border border-paper-200 overflow-x-auto">
             <table className="w-full">
@@ -713,7 +748,16 @@ export default function InvoiceCapturePage() {
     { key: "vendor", label: "Supplier", render: (r) => <span className="font-medium text-ink-900">{r.vendor?.vendorName}</span> },
     { key: "date", label: "Date", render: (r) => <span className="tnum whitespace-nowrap">{shortDate(r.date)}</span> },
     { key: "po", label: "PO", render: (r) => <span className="font-mono text-[11.5px] text-ink-500">{r.purchaseOrder?.poNumber ?? r.primaryOrder?.orderNo ?? "—"}</span> },
-    { key: "warehouse", label: "Into", render: (r) => r.warehouse?.name ?? "—" },
+    {
+      key: "warehouse",
+      label: "Went to",
+      render: (r) =>
+        r.primaryOrder?.destination === "project" ? (
+          <span className="font-medium text-ink-900">{destinationLabel(r)}</span>
+        ) : (
+          <span className="text-ink-500">{destinationLabel(r)}</span>
+        ),
+    },
     {
       key: "captureMethod",
       label: "Captured",

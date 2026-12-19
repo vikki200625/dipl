@@ -395,7 +395,11 @@ export default function IncomingOrdersPage() {
                           <Button size="sm" variant="secondary" onClick={() => setPreviewId(o._id)}>
                             <FileText className="h-3.5 w-3.5" /> View PO
                           </Button>
-                          <Button size="sm" variant="secondary" onClick={() => setInvoiceCheckOrder(o)}>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => (o.invoiceCaptured ? setReceiveOrder(o) : setInvoiceCheckOrder(o))}
+                          >
                             <Truck className="h-3.5 w-3.5" /> Delivered
                           </Button>
                         </div>
@@ -423,9 +427,6 @@ export default function IncomingOrdersPage() {
               <span className="font-medium text-ink-900">{invoiceCheckOrder.vendor?.vendorName}</span>. You need to capture the supplier
               invoice before marking it delivered.
             </p>
-            {invoiceCheckOrder.invoiceCaptured && (
-              <p className="text-[12px] text-pos">An invoice has already been captured for this order.</p>
-            )}
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button variant="secondary" onClick={() => setInvoiceCheckOrder(null)}>Cancel</Button>
               <Button

@@ -144,7 +144,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   // Keep stable line ids across an edit so nothing references a line by position.
   const usedLineIds = new Set<string>();
-  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; lineId?: string; billingType?: unknown }) => {
+  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; lineId?: string; billingType?: unknown; remark?: unknown }) => {
     const mat = matMap.get(l.material);
     const quantity = Number(l.quantity);
     const rate = Number(l.rate);
@@ -178,6 +178,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       rate: r2(rate),
       amount: r2(quantity * rate),
       billingType,
+      remark: typeof l.remark === "string" ? l.remark.trim().slice(0, 200) || undefined : undefined,
     };
   });
 

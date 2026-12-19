@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
   const materials = await Material.find({ _id: { $in: materialIds } }).lean();
   const matMap = new Map(materials.map((m) => [String(m._id), m]));
 
-  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; billingType?: unknown }) => {
+  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; billingType?: unknown; remark?: unknown }) => {
     const mat = matMap.get(l.material);
     const quantity = Number(l.quantity);
     const rate = Number(l.rate);
@@ -135,6 +135,7 @@ export async function POST(req: NextRequest) {
       rate: r2(rate),
       amount: r2(quantity * rate),
       billingType,
+      remark: typeof l.remark === "string" ? l.remark.trim().slice(0, 200) || undefined : undefined,
     };
   });
 

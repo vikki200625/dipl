@@ -142,7 +142,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const inv = (await VendorInvoice.findById(id)
     .populate("vendor", "vendorName")
     .populate("purchaseOrder", "poNumber")
-    .populate("primaryOrder", "orderNo")
+    .populate({ path: "primaryOrder", select: "orderNo destination project", populate: { path: "project", select: "name" } })
     .populate("warehouse", "name")
     .populate("lines.product", "sku name unit productId size")
     .lean()) as unknown as { lines?: Array<{ product?: { sku?: string; productId?: string } | null }> } & Record<string, unknown>;

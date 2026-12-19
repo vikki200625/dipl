@@ -74,6 +74,8 @@ interface OrderLine {
   quantity: string;
   rate: string;
   billingType: "billable" | "non-billable";
+  /** Free-text note typed against this line — e.g. "25 MTR X 22 ROLL" — printed under the item description on the PO. */
+  remark: string;
 }
 
 /* ── unsaved-order draft (survives leaving the page) ── */
@@ -101,7 +103,7 @@ function todayISO() {
 function normalizeForm(d: Partial<PoForm>): PoForm {
   return {
     vendorId: d.vendorId || "",
-    lines: Array.isArray(d.lines) ? d.lines : [],
+    lines: Array.isArray(d.lines) ? d.lines.map((l) => ({ ...l, remark: l.remark ?? "" })) : [],
     orderDate: d.orderDate || todayISO(),
     expectedDate: d.expectedDate || "",
     destination: d.destination === "project" ? "project" : "inventory",
@@ -196,6 +198,7 @@ function parseRestockParam(raw: string | null): OrderLine[] {
       quantity: String(p.quantity),
       rate: p.rate ? String(p.rate) : "",
       billingType: p.billingType === "non-billable" ? "non-billable" : "billable",
+      remark: "",
     }));
   } catch {
     return [];
@@ -407,7 +410,7 @@ function NewPrimaryOrderForm() {
       const o = j.data;
       const filled: PoForm = {
         vendorId: typeof o.vendor === "string" ? o.vendor : o.vendor?._id ?? "",
-        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; unit: string; quantity: number; rate: number; billingType?: string }) => ({
+        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; unit: string; quantity: number; rate: number; billingType?: string; remark?: string }) => ({
           material: typeof l.material === "string" ? l.material : l.material?._id,
           productId: l.productId,
           name: l.name,
@@ -415,6 +418,7 @@ function NewPrimaryOrderForm() {
           quantity: String(l.quantity),
           rate: String(l.rate),
           billingType: l.billingType === "non-billable" ? "non-billable" : "billable",
+          remark: l.remark ?? "",
         })),
         orderDate: String(o.orderDate ?? o.createdAt ?? "").slice(0, 10),
         expectedDate: String(o.expectedDate ?? "").slice(0, 10),
@@ -544,6 +548,7 @@ function NewPrimaryOrderForm() {
           rate: m.purchasePrice || m.mrp ? String(r2(m.purchasePrice || m.mrp || 0)) : "",
           // Starts from the material's own billing tag; can be changed per line below.
           billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
+          remark: "",
         },
       ];
     });
@@ -617,7 +622,7 @@ function NewPrimaryOrderForm() {
     setSaving(true);
     const payload = {
       vendor: vendorId,
-      lines: lines.map((l) => ({ material: l.material, quantity: l.quantity, rate: l.rate, billingType: l.billingType })),
+      lines: lines.map((l) => ({ material: l.material, quantity: l.quantity, rate: l.rate, billingType: l.billingType, remark: l.remark })),
       orderDate,
       expectedDate,
       destination,
@@ -1019,7 +1024,17 @@ function NewPrimaryOrderForm() {
                   const lineBad = !(Number(l.quantity) > 0) || !(Number(l.rate) >= 0);
                   return (
                     <tr key={l.material} className={clsx(justAdded === l.material && "bg-pos/5")}>
-                      <td className="px-2 py-1.5 text-[13px] text-ink-900">{l.name}</td>
+                      <td className="px-2 py-1.5 text-[13px] text-ink-900">
+                        {l.name}
+                        <input
+                          type="text"
+                          value={l.remark}
+                          onChange={(e) => updateLine(i, { remark: e.target.value })}
+                          placeholder="Add a note for this line, e.g. 25 MTR X 22 ROLL"
+                          className="mt-1 block w-full border-0 border-b border-dashed border-paper-300 bg-transparent !px-0 py-0.5 text-[12px] italic text-ink-500 placeholder:text-ink-300 focus:border-ink-500 focus:outline-none"
+                          aria-label={`Note for ${l.name}`}
+                        />
+                      </td>
                       <td className="px-2 py-1.5">
                         <select
                           className="field !py-1.5 !text-[12px]"

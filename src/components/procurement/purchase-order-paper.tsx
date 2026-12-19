@@ -20,6 +20,8 @@ export interface PurchaseOrderLine {
   amount: number;
   /** Billable to the customer, or DIPL's own cost. */
   billingType?: "billable" | "non-billable";
+  /** Free-text note typed against this line — e.g. "25 MTR X 22 ROLL" — printed under the item description. */
+  remark?: string;
 }
 
 export interface PurchaseOrder {
@@ -204,7 +206,14 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
             return (
               <tr key={i} className="h-8 align-top">
                 <td className={`${cell} text-center`}>{l ? i + 1 : ""}</td>
-                <td className={`${cell} text-center`}>{l ? `${l.name}${l.make ? ` / ${l.make}` : ""}` : ""}</td>
+                <td className={cell}>
+                  {l && (
+                    <>
+                      <div className="text-center">{`${l.name}${l.make ? ` / ${l.make}` : ""}`}</div>
+                      {l.remark && <div className="text-left italic pl-4">{l.remark}</div>}
+                    </>
+                  )}
+                </td>
                 <td className={`${cell} text-center`}>{l?.size}</td>
                 <td className={`${cell} text-center`}>{l?.unit}</td>
                 <td className={`${cell} text-center`}>{l ? qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize) : ""}</td>

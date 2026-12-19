@@ -27,6 +27,8 @@ export interface IPrimaryOrderLine {
   amount: number;                     // quantity × rate
   /** Per-line billing nature. Defaults from the material, overridable on this PO. */
   billingType: BillingType;
+  /** Free-text note typed against this line — e.g. "25 MTR X 22 ROLL" — printed under the item description on the PO. */
+  remark?: string;
 }
 
 export interface IPrimaryOrder extends Document {
@@ -84,6 +86,7 @@ const PrimaryOrderLineSchema = new Schema<IPrimaryOrderLine>(
     rate: { type: Number, required: true, min: 0 },
     amount: { type: Number, required: true, min: 0 },
     billingType: { type: String, enum: BILLING_TYPES, default: "billable", required: true },
+    remark: { type: String, trim: true },
   },
   { _id: false }
 );

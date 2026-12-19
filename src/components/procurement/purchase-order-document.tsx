@@ -218,6 +218,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                               <td className="td">
                                 <div className="font-medium text-ink-900">{l.name}</div>
                                 {l.make ? <div className="text-[11.5px] text-ink-400">{l.make}</div> : null}
+                                {l.remark ? <div className="text-[11.5px] italic text-ink-500">{l.remark}</div> : null}
                               </td>
                               <td className="td">
                                 {l.billingType === "non-billable" ? (
