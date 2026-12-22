@@ -34,6 +34,8 @@ export interface ReceiveDeliveryInput {
   receivedBy?: string;
   receivedAt?: Date;
   invoiceId?: string;
+  /** Required when this delivery leaves anything outstanding: when the pending items are expected. */
+  balanceExpectedDate?: Date;
   userId: string;
 }
 
@@ -132,6 +134,17 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
     }
     if (receiptLines.length === 0)
       throw new DeliveryError("Enter how much of the order actually arrived", "VALIDATION_ERROR", 400);
+
+    // Will anything still be outstanding after this delivery? If so, the pending items need a new date.
+    const arrivingNow = new Map(receiptLines.map((l) => [l.lineId, l.quantity]));
+    const leavesBalance = (order.lines as IPrimaryOrderLine[]).some(
+      (l: IPrimaryOrderLine) => (l.receivedQty ?? 0) + (arrivingNow.get(l.lineId) ?? 0) < l.quantity - EPS
+    );
+    if (leavesBalance) {
+      const d = input.balanceExpectedDate;
+      if (!d || Number.isNaN(d.getTime()))
+        throw new DeliveryError("This is a partial delivery — enter when the pending items are expected", "VALIDATION_ERROR", 400);
+    }
 
     // Link the invoice(s) for this lot: an explicit one, or — since the
     // "confirm delivery" screen never asks which invoice a lot is for — every
@@ -260,6 +273,7 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         $set: {
           status: fullyReceived ? "delivered" : "partial",
           deliveryInFlight: false,
+          ...(!fullyReceived && input.balanceExpectedDate ? { balanceExpectedDate: input.balanceExpectedDate } : {}),
           ...(fullyReceived
             ? {
                 deliveredAt: order.deliveredAt ?? now,
@@ -269,7 +283,7 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
               }
             : {}),
         },
-        $unset: { deliveryInFlightAt: 1 },
+        $unset: { deliveryInFlightAt: 1, ...(fullyReceived ? { balanceExpectedDate: 1 } : {}) },
       }
     );
 

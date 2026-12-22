@@ -82,7 +82,7 @@ const normNo = (s: string) => s.toUpperCase().replace(/\s+/g, "");
 
 /** "241/26-27" (flat bills) vs stored "DIPL-241/26-27": same trailing serial + financial year. */
 const trailingSeq = (s: string) => normNo(s).match(/(\d+)\/(\d\d-\d\d)$/)?.slice(1).join("/");
-const samePoRef = (a: string, b: string) => normNo(a) === normNo(b) || (trailingSeq(a) !== undefined && trailingSeq(a) === trailingSeq(b));
+export const samePoRef = (a: string, b: string) => normNo(a) === normNo(b) || (trailingSeq(a) !== undefined && trailingSeq(a) === trailingSeq(b));
 const normText = (s: string) =>
   s
     .toUpperCase()

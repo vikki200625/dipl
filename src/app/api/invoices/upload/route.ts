@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
-import { extractPdfPages, linesFromPages, parseSupplierInvoice, matchParsedInvoice } from "@/server/services/invoice-pdf";
+import { extractPdfPages, linesFromPages, parseSupplierInvoice, matchParsedInvoice, samePoRef } from "@/server/services/invoice-pdf";
+import { PrimaryOrder } from "@/server/models/primary-order";
+import mongoose from "mongoose";
 
 export const runtime = "nodejs";
 
@@ -20,10 +22,12 @@ export async function POST(req: NextRequest) {
   if (!user.permissions.includes("goods_receipt.create")) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   let file: File | null = null;
+  let forOrder = "";
   try {
     const form = await req.formData();
     const f = form.get("file");
     if (f instanceof File) file = f;
+    forOrder = String(form.get("primaryOrder") ?? "");
   } catch {
     return errorResponse("Upload the invoice as a PDF file", "VALIDATION_ERROR", 400);
   }
@@ -47,6 +51,16 @@ export async function POST(req: NextRequest) {
     const parsed = parseSupplierInvoice(lines, pages);
     if (!parsed.invoiceNo && parsed.lines.length === 0)
       return errorResponse("Could not read an invoice number or any item lines from that PDF — is it a supplier TAX INVOICE?", "UNREADABLE_PDF", 422);
+    // Receiving a specific order: that order is the PO, even if the bill does not print its number.
+    // If the bill names a different PO, say so rather than quietly matching the wrong one.
+    if (forOrder && mongoose.isValidObjectId(forOrder)) {
+      const order = await PrimaryOrder.findOne({ _id: forOrder, isDeleted: { $ne: true } }).select("orderNo").lean<{ orderNo: string }>();
+      if (order) {
+        if (!parsed.customerRefNo) parsed.customerRefNo = order.orderNo;
+        else if (!samePoRef(parsed.customerRefNo, order.orderNo))
+          parsed.warnings = [...(parsed.warnings ?? []), `This bill refers to PO ${parsed.customerRefNo}, but you are receiving ${order.orderNo}. Check it is the right bill.`];
+      }
+    }
     const match = await matchParsedInvoice(parsed);
     return successResponse({ parsed, ...match });
   } catch (err) {

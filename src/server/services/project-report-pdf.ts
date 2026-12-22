@@ -5,7 +5,7 @@ import { countedUnitOf, inrText } from "@/lib/format";
 
 // PDFKit's built-in fonts (Helvetica etc.) only cover WinAnsi — no ₹ glyph — so the PDF
 // uses "Rs." instead of the ₹ symbol used on screen, to avoid missing-glyph boxes.
-/** Exact money for the material table: every digit kept, at least two decimals. */
+/** Money for the material table, shown to 2 decimals. */
 const rsText = (text: string | undefined, fallback: number) => inrText(text, fallback).replace("₹", "Rs. ").replace("−", "-");
 const rs = (n: number) => (n < 0 ? "-Rs. " : "Rs. ") + Math.round(Math.abs(n)).toLocaleString("en-IN");
 const rsShort = (n: number) => {

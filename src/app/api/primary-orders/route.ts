@@ -15,6 +15,7 @@ import {
 import { createAuditLog } from "@/lib/audit";
 import { r2 } from "@/lib/format";
 import { nextOrderNo } from "@/server/services/order-no";
+import { billStatusFor } from "@/server/services/bill-status";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -63,10 +64,12 @@ export async function GET(req: NextRequest) {
   ]);
 
   const arrivalByOrder = new Map(arrivals.map((a) => [a._id, a.arrivedAt]));
+  const billStatus = await billStatusFor(rows as { _id: unknown; lines?: { lineId?: string; receivedQty?: number }[] }[]);
   return paginatedResponse(
     rows.map((o: Record<string, unknown>) => ({
       ...o,
       siteArrivedAt: arrivalByOrder.get(String(o.orderNo)) ?? null,
+      billPending: billStatus.get(String(o._id))?.pending ?? false,
     })),
     total,
     page,

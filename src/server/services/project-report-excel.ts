@@ -9,8 +9,8 @@ const TOTAL_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgC
 const OVER_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDEAEA" } };
 const SUMMARY_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDEAEA" } };
 const RUPEE_FMT = '"₹"#,##0';
-/** Exact money: whole rupees show as ₹5,000.00, and any further decimals the price really has are kept. */
-const RUPEE_EXACT_FMT = '"₹"#,##0.00##########';
+/** Money shown to 2 decimals (the client wants paise only); the cell itself keeps the full value. */
+const RUPEE_EXACT_FMT = '"₹"#,##0.00';
 const RED = { argb: "FFB42318" };
 const GREEN = { argb: "FF1F7A4D" };
 const INK = { argb: "FF16140E" };

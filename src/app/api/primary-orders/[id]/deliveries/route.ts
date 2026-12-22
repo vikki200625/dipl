@@ -10,6 +10,7 @@ interface Body {
   receivedBy?: string;
   receivedAt?: string;
   invoiceId?: string;
+  balanceExpectedDate?: string;
 }
 
 /**
@@ -36,6 +37,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (receivedAt && Number.isNaN(receivedAt.getTime()))
     return errorResponse("Invalid date received", "VALIDATION_ERROR", 400);
 
+  const balanceExpectedDate = body.balanceExpectedDate ? new Date(String(body.balanceExpectedDate)) : undefined;
+  if (balanceExpectedDate && Number.isNaN(balanceExpectedDate.getTime()))
+    return errorResponse("Invalid date for the pending items", "VALIDATION_ERROR", 400);
+
   try {
     const result = await receiveDelivery({
       orderId: id,
@@ -44,6 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       receivedBy: typeof body.receivedBy === "string" ? body.receivedBy : undefined,
       receivedAt,
       invoiceId: typeof body.invoiceId === "string" ? body.invoiceId : undefined,
+      balanceExpectedDate,
       userId: user.id,
     });
 

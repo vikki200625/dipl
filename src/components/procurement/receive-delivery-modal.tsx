@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { FormInput } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inr, shortDate } from "@/lib/format";
+import { ReceiveLinesTable } from "@/components/procurement/receive-lines-table";
+import { DeliveryBillPanel, type ReadBill } from "@/components/procurement/delivery-bill-panel";
+import { allocateBill, emptyBill, invoiceLinesFor, type BillDraft } from "@/lib/delivery-bill";
 
 export interface ReceiveLine {
   lineId?: string;
@@ -25,8 +29,10 @@ export interface ReceiveLine {
 export interface ReceiveOrder {
   _id: string;
   orderNo: string;
-  vendor?: { vendorName?: string };
+  vendor?: { _id?: string; vendorName?: string };
   lines: ReceiveLine[];
+  gstPercent?: number;
+  balanceExpectedDate?: string;
   totalAmount?: number;
   expectedDate?: string;
   destination?: "inventory" | "project";
@@ -57,21 +63,25 @@ export function ReceiveDeliveryModal({
   onClose,
   onDone,
   sendingLabel,
+  mode = "deliver",
 }: {
   order: ReceiveOrder | null;
   open: boolean;
   onClose: () => void;
   onDone?: () => void;
   sendingLabel?: string;
+  /** "bill-only" adds a bill to goods that were already received, without recording a delivery. */
+  mode?: "deliver" | "bill-only";
 }) {
   if (!open || !order) return null;
   return (
     <ReceiveDeliveryModalInner
-      key={order._id}
+      key={`${order._id}-${mode}`}
       order={order}
       onClose={onClose}
       onDone={onDone}
       sendingLabel={sendingLabel}
+      mode={mode}
     />
   );
 }
@@ -81,16 +91,21 @@ function ReceiveDeliveryModalInner({
   onClose,
   onDone,
   sendingLabel,
+  mode,
 }: {
   order: ReceiveOrder;
   onClose: () => void;
   onDone?: () => void;
   sendingLabel?: string;
+  mode: "deliver" | "bill-only";
 }) {
+  const billOnly = mode === "bill-only";
+  const { data: session } = useSession();
   const [receiveNow, setReceiveNow] = useState<Record<string, string>>(() => initReceiving(order));
   const [invoicedByLine, setInvoicedByLine] = useState<Record<string, number>>({});
   const [invoicedByMaterial, setInvoicedByMaterial] = useState<Record<string, number>>({});
   const invoicePrefillRef = useRef(false);
+  const [bill, setBill] = useState<BillDraft>(() => emptyBill(billOnly ? "manual" : "pdf"));
 
   // Prefill "Receiving now" from the captured invoice(s) for this order: what
   // the vendor billed per line (summed across invoices), capped at what's
@@ -113,6 +128,8 @@ function ReceiveDeliveryModalInner({
           }
         }
         if (Object.keys(byLine).length === 0 && Object.keys(byMaterial).length === 0) return;
+        // A bill is already on this order: don't offer to capture another one by default.
+        if (!billOnly) setBill((b) => (b.invoiceNo || b.lines.length ? b : { ...b, mode: "later" }));
         setInvoicedByLine(byLine);
         setInvoicedByMaterial(byMaterial);
         setReceiveNow((prev) => {
@@ -127,10 +144,21 @@ function ReceiveDeliveryModalInner({
         });
       })
       .catch(() => {});
-  }, [order]);
+  }, [order, billOnly]);
   const [challanNumber, setChallanNumber] = useState("");
-  const [receivedBy, setReceivedBy] = useState("");
+  const [receivedBy, setReceivedBy] = useState(() => session?.user?.name ?? "");
   const [receivedAt, setReceivedAt] = useState(todayStr());
+  const [balanceDate, setBalanceDate] = useState(order.balanceExpectedDate?.slice(0, 10) ?? "");
+  // Set once the bill has been saved, so a retry after a failed delivery does not save it twice.
+  const [savedInvoiceId, setSavedInvoiceId] = useState("");
+  const [billedByKey, setBilledByKey] = useState<Record<string, { qty: number; status: string }>>({});
+  const nameFilled = useRef(false);
+  // The session may load after the dialog opens; fill the receiver once, never over something typed.
+  useEffect(() => {
+    if (nameFilled.current || !session?.user?.name) return;
+    nameFilled.current = true;
+    setReceivedBy((cur) => cur || session.user!.name!);
+  }, [session]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -181,10 +209,107 @@ function ReceiveDeliveryModalInner({
   const receivingTotal = rows.reduce((s, r) => s + (Number.isFinite(r.now) ? r.now : 0), 0);
   const isPartial = rows.some((r) => r.balance > 0 && (Number(receiveNow[r.key] ?? 0) || 0) < r.balance);
   const valueOfReceiving = rows.reduce((s, r) => s + r.now * (r.l.rate ?? 0), 0);
+  const hasBill = bill.mode !== "later";
+
+  /** A bill PDF was read: fill the quantities, the challan and the bill number from it. Everything stays editable. */
+  function onRead(read: ReadBill) {
+    setBill((b) => ({
+      ...b,
+      mode: "pdf",
+      invoiceNo: read.invoiceNo ?? b.invoiceNo,
+      billDate: read.invoiceDate?.slice(0, 10) ?? b.billDate,
+      lines: read.lines,
+      fileName: "Bill PDF read",
+      warnings: read.warnings,
+    }));
+    if (read.challanNo) setChallanNumber((c) => c || read.challanNo!);
+    const { byKey, notOnOrder } = allocateBill(order.lines, read.lines);
+    const status: Record<string, { qty: number; status: string }> = {};
+    byKey.forEach((r, key) => (status[key] = { qty: r.billedQty, status: r.status }));
+    setBilledByKey(status);
+    if (!billOnly) {
+      setReceiveNow((prev) => {
+        const next = { ...prev };
+        order.lines.forEach((l, i) => {
+          const key = keyOf(l, i);
+          next[key] = String(byKey.get(key)?.billedQty ?? 0);
+        });
+        return next;
+      });
+    }
+    if (notOnOrder > 0)
+      setBill((b) => ({
+        ...b,
+        warnings: [...b.warnings, `${notOnOrder} line${notOnOrder === 1 ? "" : "s"} on the bill ${notOnOrder === 1 ? "is" : "are"} not items on this order and will not be saved against it.`],
+      }));
+  }
+
+  /** What the bill being saved should cover, per order line. */
+  function coverQty(): Record<string, number> {
+    const out: Record<string, number> = {};
+    order.lines.forEach((l, i) => {
+      const key = keyOf(l, i);
+      if (billOnly) {
+        // Goods already received that no earlier bill covers.
+        const billed = (l.lineId ? invoicedByLine[l.lineId] : undefined) ?? 0;
+        out[key] = Math.max(0, (l.receivedQty ?? 0) - billed);
+      } else out[key] = Number(receiveNow[key] ?? 0) || 0;
+    });
+    return out;
+  }
+
+  async function saveBill(): Promise<string | null> {
+    if (savedInvoiceId) return savedInvoiceId;
+    if (!bill.invoiceNo.trim()) {
+      setError("Enter the bill number — or choose “Bill not here yet” and add it later.");
+      return null;
+    }
+    if (!receivedBy.trim()) {
+      setError("Enter who received the goods — the bill record needs it.");
+      return null;
+    }
+    const lines = invoiceLinesFor({ mode: bill.mode, bill: bill.lines, order: order.lines, coverQty: coverQty(), gstPercent: order.gstPercent ?? 18 });
+    if (lines.length === 0) {
+      setError(billOnly ? "There is nothing left on this order that a bill still needs to cover." : "None of the bill's items are on this order — check the PDF, or type the bill in.");
+      return null;
+    }
+    const res = await apiPost("/api/invoices", {
+      invoiceNo: bill.invoiceNo.trim(),
+      vendor: order.vendor?._id,
+      purchaseOrder: order._id,
+      date: bill.billDate || undefined,
+      receivedBy: receivedBy.trim(),
+      receivedAt: receivedAt || undefined,
+      challanNumber: challanNumber.trim() || undefined,
+      captureMethod: bill.mode === "pdf" && bill.lines.length ? "upload" : "manual",
+      lines,
+    });
+    if (res.success === false) {
+      setError(res.error?.message ?? "Could not save the bill.");
+      return null;
+    }
+    const id = String(res.data?._id ?? "");
+    setSavedInvoiceId(id);
+    return id;
+  }
 
   async function submit() {
     if (!order) return;
     setError("");
+
+    if (hasBill && !billOnly && !bill.invoiceNo.trim() && !savedInvoiceId) {
+      return setError("Enter the bill number — or choose “Bill not here yet” and add it later.");
+    }
+
+    if (billOnly) {
+      setSaving(true);
+      const id = await saveBill();
+      setSaving(false);
+      if (!id) return;
+      onClose();
+      onDone?.();
+      return;
+    }
 
     for (const r of rows) {
       if (r.now < 0) return setError("Quantities can't be negative.");
@@ -200,103 +325,87 @@ function ReceiveDeliveryModalInner({
 
     if (rows.some((r) => r.l.lineId) && payloadLines.length === 0)
       return setError("Enter how much of the order actually arrived.");
+    if (isPartial && !balanceDate) return setError("This is a partial delivery — enter when the pending items are expected.");
 
     setSaving(true);
+    // The bill is saved first: a duplicate or invalid bill is caught before any stock moves.
+    let invoiceId = savedInvoiceId;
+    if (hasBill) {
+      const id = await saveBill();
+      if (!id) {
+        setSaving(false);
+        return;
+      }
+      invoiceId = id;
+    }
     const res = await apiPost(`/api/primary-orders/${order._id}/deliveries`, {
       ...(payloadLines.length ? { lines: payloadLines } : {}),
       challanNumber: challanNumber.trim() || undefined,
       receivedBy: receivedBy.trim() || undefined,
       receivedAt: receivedAt || undefined,
+      ...(invoiceId ? { invoiceId } : {}),
+      ...(isPartial && balanceDate ? { balanceExpectedDate: balanceDate } : {}),
     });
     setSaving(false);
-    if (res.success === false) return setError(res.error?.message ?? "Could not record the delivery.");
+    if (res.success === false)
+      return setError(
+        (res.error?.message ?? "Could not record the delivery.") +
+          (invoiceId ? " The bill is already saved — press Confirm again to retry the delivery only." : "")
+      );
     onClose();
     onDone?.();
   }
 
+  const heading = billOnly ? `Add bill — ${order.orderNo}` : `Confirm delivery — ${order.orderNo}`;
+
   return (
-    <Modal open={true} onClose={() => !saving && onClose()} title={`Confirm delivery — ${order.orderNo}`} maxWidth="max-w-3xl">
+    <Modal open={true} onClose={() => !saving && onClose()} title={heading} maxWidth="max-w-3xl">
       <div className="space-y-4">
         <p className="text-[13px] text-ink-500">
           Order <span className="font-medium text-ink-900">{order.orderNo}</span> from{" "}
-          <span className="font-medium text-ink-900">{order.vendor?.vendorName ?? "vendor"}</span>. Mark how much actually
-          arrived — anything left as 0 stays outstanding on this PO until the rest arrives.
-          {order.destination === "project"
-            ? " What arrives now is sent to the project."
-            : " What arrives now is added to inventory."}
+          <span className="font-medium text-ink-900">{order.vendor?.vendorName ?? "vendor"}</span>.{" "}
+          {billOnly
+            ? "These goods are already received. Add the supplier bill that covers them."
+            : `Mark how much actually arrived — anything left as 0 stays outstanding on this PO until the rest arrives. ${
+                order.destination === "project" ? "What arrives now is sent to the project." : "What arrives now is added to inventory."
+              }`}
         </p>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={receiveAll}>
-            Receive all — full outstanding
-          </Button>
-          {anyInvoiced && (
-            <Button size="sm" variant="secondary" onClick={useInvoicedQuantities}>
-              Use invoiced quantities
-            </Button>
-          )}
-          {anyInvoiced && (
-            <span className="text-[12px] text-ink-400">Prefilled from the captured invoice — adjust a line if less arrived.</span>
-          )}
-        </div>
+        <DeliveryBillPanel
+          orderId={order._id}
+          bill={bill}
+          onChange={setBill}
+          onRead={onRead}
+          disabled={saving || !!savedInvoiceId}
+          allowLater={!billOnly}
+        />
 
-        <div className="border border-paper-200 overflow-x-auto">
-          <table className="w-full min-w-[560px]">
-            <thead>
-              <tr>
-                <th className="th">Material</th>
-                <th className="th w-16 text-right">Ordered</th>
-                <th className="th w-24 text-right">Received</th>
-                <th className="th w-24 text-right">Outstanding</th>
-                <th className="th w-24 text-right">Receiving now</th>
-                <th className="th w-14">Unit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key} className={r.balance === 0 ? "opacity-50" : undefined}>
-                  <td className="px-2 py-1.5 text-[13px] text-ink-900">
-                    {r.l.name}
-                    {r.l.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
-                    {r.l.size && <span className="text-ink-400"> · {r.l.size}</span>}
-                    {r.l.productId && <span className="block font-mono text-[11px] text-ink-400">{r.l.productId}</span>}
-                    {(() => {
-                      const exp = expectedFromInvoice(r);
-                      if (exp == null || r.balance === 0) return null;
-                      const now = Number(receiveNow[r.key] ?? 0);
-                      if (Math.abs(now - exp) < 1e-6) return null;
-                      return (
-                        <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-warn">
-                          <AlertTriangle className="h-3 w-3 shrink-0" />
-                          {now < exp ? `Billed balance ${exp} — receiving less (short delivery?)` : `More than billed balance ${exp}`}
-                        </span>
-                      );
-                    })()}
-                  </td>
-                  <td className="px-2 py-1.5 text-right tnum text-[13px]">{r.ordered}</td>
-                  <td className="px-2 py-1.5 text-right tnum text-[13px] text-ink-500">{r.received}</td>
-                  <td className={"px-2 py-1.5 text-right tnum text-[13px] " + (r.balance > 0 ? "font-medium text-warn" : "text-ink-400")}>
-                    {r.balance}
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <input
-                      type="number"
-                      min={0}
-                      max={r.balance}
-                      step="1"
-                      disabled={r.balance === 0}
-                      value={receiveNow[r.key] ?? ""}
-                      onChange={(e) => setReceiveNow((prev) => ({ ...prev, [r.key]: e.target.value }))}
-                      className="field !py-1 !text-[13px] text-right w-24 ml-auto"
-                      aria-label={`Receiving now — ${r.l.name}`}
-                    />
-                  </td>
-                  <td className="px-2 py-1.5 text-[12px] text-ink-500">{r.l.unit}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {!billOnly && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={receiveAll}>
+                Receive all — full outstanding
+              </Button>
+              {anyInvoiced && (
+                <Button size="sm" variant="secondary" onClick={useInvoicedQuantities}>
+                  Use invoiced quantities
+                </Button>
+              )}
+              {anyInvoiced && (
+                <span className="text-[12px] text-ink-400">Prefilled from the captured invoice — adjust a line if less arrived.</span>
+              )}
+            </div>
+
+            <ReceiveLinesTable
+              rows={rows}
+              receiveNow={receiveNow}
+              setReceiveNow={setReceiveNow}
+              expectedFromInvoice={expectedFromInvoice}
+              billedByKey={billedByKey}
+              showBill={bill.lines.length > 0}
+            />
+          </>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <FormInput label="Challan number" value={challanNumber} onChange={(e) => setChallanNumber(e.target.value)} placeholder="Supplier delivery note" />
@@ -304,7 +413,24 @@ function ReceiveDeliveryModalInner({
           <FormInput label="Date received" type="date" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} />
         </div>
 
-        {receivingTotal > 0 && (
+        {!billOnly && isPartial && (
+          <div className="rounded-lg border border-warn/40 bg-warn/5 p-3">
+            <p className="mb-2 text-[12.5px] font-medium text-warn">
+              Partial delivery — some items are still pending. When are they expected?
+            </p>
+            <div className="max-w-xs">
+              <FormInput
+                label="Pending items expected on"
+                type="date"
+                value={balanceDate}
+                min={receivedAt || todayStr()}
+                onChange={(e) => setBalanceDate(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {!billOnly && receivingTotal > 0 && (
           <p className="text-[12px] text-ink-400">
             Receiving now: {receivingTotal} unit{receivingTotal === 1 ? "" : "s"}
             {valueOfReceiving > 0 ? ` · ${inr(valueOfReceiving)} (before tax)` : ""}
@@ -318,13 +444,15 @@ function ReceiveDeliveryModalInner({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={submit} disabled={saving || receivingTotal <= 1e-6}>
+          <Button onClick={submit} disabled={saving || (!billOnly && receivingTotal <= 1e-6)}>
             <CheckCircle2 className="h-4 w-4" />
             {saving
-              ? "Recording…"
-              : isPartial
-                ? sendingLabel ?? "Confirm partial delivery"
-                : sendingLabel ?? "Confirm delivery"}
+              ? "Saving…"
+              : billOnly
+                ? "Save bill"
+                : isPartial
+                  ? sendingLabel ?? (hasBill ? "Confirm partial delivery & save bill" : "Confirm partial delivery")
+                  : sendingLabel ?? (hasBill ? "Confirm delivery & save bill" : "Confirm delivery")}
           </Button>
         </div>
       </div>

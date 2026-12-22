@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
 import { ChevronLeft, ChevronRight, FileText, Truck } from "lucide-react";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
 import { Chip, Meter } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
@@ -45,10 +43,29 @@ interface IncomingOrder {
   billingType?: "billable" | "non-billable";
   /** Supplier invoice captured before delivery. */
   invoiceCaptured?: boolean;
+  /** Goods received that no captured bill covers yet. */
+  billPending?: boolean;
+  /** After a partial delivery: when the pending items are expected. */
+  balanceExpectedDate?: string;
+  gstPercent?: number;
   /** Vendor handed the goods over — set when "Delivered" is clicked here. */
   deliveredAt?: string;
   /** Goods actually reached the site — confirmed on the project page. */
   siteArrivedAt?: string | null;
+}
+
+/** Goods received that no bill covers yet — the reminder list. */
+interface PendingBill {
+  _id: string;
+  orderNo: string;
+  vendor: { _id: string; vendorName: string } | null;
+  destination: string;
+  projectName?: string;
+  status: string;
+  receivedQty: number;
+  billedQty: number;
+  billCount: number;
+  daysPending: number;
 }
 
 interface VehicleItem {
@@ -80,7 +97,7 @@ interface VehicleRow {
 /** How close an order is to its expected delivery date. */
 function deliveryProgress(order: IncomingOrder) {
   const ordered = new Date(order.createdAt).getTime();
-  const expected = new Date(order.expectedDate).getTime();
+  const expected = new Date(order.balanceExpectedDate ?? order.expectedDate).getTime();
   const now = Date.now();
   const span = expected - ordered;
   const pct = span > 0 ? Math.min(100, Math.max(0, ((now - ordered) / span) * 100)) : 100;
@@ -110,7 +127,6 @@ function deliveryProgress(order: IncomingOrder) {
  * also reachable from its "View in detail" link.
  */
 export default function IncomingOrdersPage() {
-  const router = useRouter();
   const [orders, setOrders] = useState<IncomingOrder[] | null>(null);
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
   // Vehicles list pager: 3 vehicle rows per page (not every vehicle in one long table).
@@ -120,8 +136,9 @@ export default function IncomingOrdersPage() {
   const VEHICLE_ITEMS_PAGE_SIZE = 5;
   const [vehicleItemPages, setVehicleItemPages] = useState<Record<string, number>>({});
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleRow | null>(null);
-  const [invoiceCheckOrder, setInvoiceCheckOrder] = useState<IncomingOrder | null>(null);
   const [receiveOrder, setReceiveOrder] = useState<IncomingOrder | null>(null);
+  const [billOrder, setBillOrder] = useState<IncomingOrder | null>(null);
+  const [pendingBills, setPendingBills] = useState<PendingBill[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
 
   function load() {
@@ -129,24 +146,19 @@ export default function IncomingOrdersPage() {
       if (j.success) setOrders(j.data);
       else setOrders([]);
     });
+    apiFetch("/api/primary-orders/bill-pending").then((j) => setPendingBills(j.success ? j.data : []));
+  }
+
+  /** Open the dialog to add a bill to goods already received (the row only has summary data, so fetch the order). */
+  async function openAddBill(id: string) {
+    const j = await apiFetch(`/api/primary-orders/${id}`);
+    if (j.success) setBillOrder(j.data);
   }
 
   useEffect(() => {
     load();
     apiFetch("/api/logistics/vehicles").then((j) => j.success && setVehicles(j.data));
   }, []);
-
-  // Take the user to Invoice capture with this supplier + order auto-filled.
-  // The invoice page fetches the order by id, so no line payload is needed here
-  // (a 6-line JSON in the query string made the URL enormous).
-  function goCaptureInvoice(o: IncomingOrder) {
-    const params = new URLSearchParams();
-    if (o.vendor?._id) params.set("vendor", o.vendor._id);
-    params.set("primaryOrder", o._id);
-    params.set("orderNo", o.orderNo);
-    params.set("prefill", "1");
-    router.push(`/invoices?${params.toString()}`);
-  }
 
   if (orders === null) return <LoadingState text="Loading orders arriving…" />;
 
@@ -381,7 +393,19 @@ export default function IncomingOrdersPage() {
                           {label}
                         </span>
                         <Meter pct={pct} tone={tone} />
-                        <div className="text-[11px] text-ink-400 mt-1">Expected {shortDate(o.expectedDate)}</div>
+                        {o.status === "partial" ? (
+                          <div className="mt-1 space-y-0.5">
+                            <div className="text-[11px] font-medium text-warn">Partially delivered</div>
+                            {o.balanceExpectedDate ? (
+                              <div className="text-[11px] text-ink-500">Pending items expected {shortDate(o.balanceExpectedDate)}</div>
+                            ) : (
+                              <div className="text-[11px] text-ink-400">Pending items — no new date given</div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-ink-400 mt-1">Expected {shortDate(o.expectedDate)}</div>
+                        )}
+                        {o.billPending && <div className="mt-1"><Chip tone="amber">Bill pending</Chip></div>}
                         {o.deliveredAt && (
                           <div className="text-[11px] text-ink-500">Vendor delivered {shortDate(o.deliveredAt)}</div>
                         )}
@@ -398,7 +422,7 @@ export default function IncomingOrdersPage() {
                           <Button
                             size="sm"
                             variant="secondary"
-                            onClick={() => (o.invoiceCaptured ? setReceiveOrder(o) : setInvoiceCheckOrder(o))}
+                            onClick={() => setReceiveOrder(o)}
                           >
                             <Truck className="h-3.5 w-3.5" /> Delivered
                           </Button>
@@ -413,51 +437,66 @@ export default function IncomingOrdersPage() {
         </div>
       )}
 
-      {/* ── Invoice required before delivered? ── */}
-      <Modal
-        open={!!invoiceCheckOrder}
-        onClose={() => setInvoiceCheckOrder(null)}
-        title="Capture invoice for this?"
-        maxWidth="max-w-md"
-      >
-        {invoiceCheckOrder && (
-          <div className="space-y-4">
-            <p className="text-[13px] text-ink-500">
-              Order <span className="font-medium text-ink-900">{invoiceCheckOrder.orderNo}</span> from{" "}
-              <span className="font-medium text-ink-900">{invoiceCheckOrder.vendor?.vendorName}</span>. You need to capture the supplier
-              invoice before marking it delivered.
-            </p>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button variant="secondary" onClick={() => setInvoiceCheckOrder(null)}>Cancel</Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  const order = invoiceCheckOrder;
-                  setInvoiceCheckOrder(null);
-                  setReceiveOrder(order);
-                }}
-              >
-                Already did
-              </Button>
-              <Button
-                onClick={() => {
-                  const order = invoiceCheckOrder;
-                  setInvoiceCheckOrder(null);
-                  goCaptureInvoice(order);
-                }}
-              >
-                Capture invoice for this
-              </Button>
-            </div>
+      {/* ── Reminder: received goods with no bill yet ── */}
+      {pendingBills.length > 0 && (
+        <div className="space-y-2">
+          <SectionHeader title="Delivered — bill pending" />
+          <div className="border border-paper-200 overflow-x-auto">
+            <table className="w-full min-w-[640px]">
+              <thead>
+                <tr>
+                  <th className="th">Supplier</th>
+                  <th className="th">Order</th>
+                  <th className="th">Destination</th>
+                  <th className="th text-right">Received</th>
+                  <th className="th">Waiting</th>
+                  <th className="th" />
+                </tr>
+              </thead>
+              <tbody>
+                {pendingBills.map((b) => (
+                  <tr key={b._id} className="hover:bg-paper-100/60 transition-colors">
+                    <td className="td text-[13px] font-medium text-ink-900">{b.vendor?.vendorName ?? "Vendor"}</td>
+                    <td className="td font-mono text-[13px] text-ink-900">
+                      {b.orderNo}
+                      {b.status === "partial" && <span className="ml-1.5 text-[11px] font-sans text-warn">partly delivered</span>}
+                    </td>
+                    <td className="td text-ink-500">{b.destination === "project" ? b.projectName ?? "Project" : "DIPL Godown"}</td>
+                    <td className="tdn">{b.receivedQty}</td>
+                    <td className="td">
+                      <span className={clsx("text-[12px] font-medium", b.daysPending >= 7 ? "text-neg" : b.daysPending >= 3 ? "text-warn" : "text-ink-500")}>
+                        {b.daysPending === 0 ? "Today" : `${b.daysPending} day${b.daysPending === 1 ? "" : "s"}`}
+                      </span>
+                      {b.billCount > 0 && <span className="ml-1.5 text-[11px] text-ink-400">partly billed</span>}
+                    </td>
+                    <td className="td">
+                      <div className="flex justify-end">
+                        <Button size="sm" variant="secondary" onClick={() => void openAddBill(b._id)}>
+                          <FileText className="h-3.5 w-3.5" /> Add bill
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        )}
-      </Modal>
+        </div>
+      )}
 
       {/* ── Confirm delivery modal ── */}
       <ReceiveDeliveryModal
         order={receiveOrder as ReceiveOrder | null}
         open={!!receiveOrder}
         onClose={() => setReceiveOrder(null)}
+        onDone={load}
+      />
+
+      <ReceiveDeliveryModal
+        order={billOrder as ReceiveOrder | null}
+        open={!!billOrder}
+        mode="bill-only"
+        onClose={() => setBillOrder(null)}
         onDone={load}
       />
 

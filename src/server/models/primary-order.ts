@@ -65,6 +65,8 @@ export interface IPrimaryOrder extends Document {
   invoiceCaptured?: boolean;
   invoiceId?: mongoose.Types.ObjectId;
   invoiceNo?: string;
+  /** After a partial delivery: when the items still pending are expected. Cleared once everything has arrived. */
+  balanceExpectedDate?: Date;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -121,6 +123,7 @@ const PrimaryOrderSchema = new Schema<IPrimaryOrder>(
     invoiceCaptured: { type: Boolean, default: false },
     invoiceId: { type: Schema.Types.ObjectId, ref: "VendorInvoice" },
     invoiceNo: { type: String, trim: true },
+    balanceExpectedDate: { type: Date },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }

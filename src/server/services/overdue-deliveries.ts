@@ -10,10 +10,18 @@ export async function getOverdueDeliveries() {
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
 
-  const orders = await PrimaryOrder.find({ status: { $ne: "delivered" }, expectedDate: { $lt: todayStart } })
+  // After a partial delivery the date that counts is the one given for the pending items.
+  const orders = await PrimaryOrder.find({
+    status: { $ne: "delivered" },
+    $or: [
+      { balanceExpectedDate: { $lt: todayStart } },
+      { balanceExpectedDate: { $exists: false }, expectedDate: { $lt: todayStart } },
+      { balanceExpectedDate: null, expectedDate: { $lt: todayStart } },
+    ],
+  })
     .populate("vendor", "vendorName contactPerson phone")
     .populate("project", "projectId name")
-    .select("orderNo vendor project destination totalAmount status expectedDate lines")
+    .select("orderNo vendor project destination totalAmount status expectedDate balanceExpectedDate lines")
     .sort({ expectedDate: 1 })
     .lean<
       {
@@ -25,6 +33,7 @@ export async function getOverdueDeliveries() {
         totalAmount: number;
         status: string;
         expectedDate: Date;
+        balanceExpectedDate?: Date | null;
         lines: { name: string }[];
       }[]
     >();
@@ -38,9 +47,9 @@ export async function getOverdueDeliveries() {
     destination: o.destination,
     totalAmount: o.totalAmount,
     status: o.status,
-    expectedDate: o.expectedDate,
+    expectedDate: o.balanceExpectedDate ?? o.expectedDate,
     items: o.lines.length,
-    daysOverdue: Math.max(1, Math.ceil((now - new Date(o.expectedDate).getTime()) / 86_400_000)),
+    daysOverdue: Math.max(1, Math.ceil((now - new Date(o.balanceExpectedDate ?? o.expectedDate).getTime()) / 86_400_000)),
   }));
 }
 

@@ -24,7 +24,7 @@ export function inrPaise(n: number) {
 }
 
 /**
- * Exact FIFO slices of a movement, e.g. "10 × ₹100.00 + 5 × ₹110.00" —
+ * FIFO slices of a movement, e.g. "10 × ₹100.00 + 5 × ₹110.00" —
  * the actual lot rates that make up the value, never a blended average.
  * Returns null for a single band (the caller shows that one rate directly).
  */
@@ -34,9 +34,10 @@ export function priceBandText(bands?: { quantity: number; rate: number; rateExac
 }
 
 /**
- * An amount exactly as stored (decimal text): every digit kept, never rounded, at least 2 decimals
- * (1003.7 → ₹1,003.70, 258.33325 → ₹258.33325), Indian digit grouping. Rows saved before exact
- * values existed have no text, so the stored number is shown as it is.
+ * An amount from its stored decimal text, shown with exactly 2 decimals (the client wants paise, no more):
+ * 1003.7 → ₹1,003.70, 258.33325 → ₹258.33. Only the display is rounded (half up, on the text, no floating
+ * point) — the stored value keeps every digit, and totals are added from those exact values first.
+ * Rows saved before exact values existed have no text, so the stored number is used.
  */
 export function inrText(text?: string | null, fallback?: number | null): string {
   const t = text ?? (fallback === undefined || fallback === null ? "" : String(fallback));
@@ -44,8 +45,15 @@ export function inrText(text?: string | null, fallback?: number | null): string 
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(t);
   if (!m) return fallback !== undefined && fallback !== null ? inrExact(fallback) : "—"; // exponent form etc.
   const [, sign, int, frac = ""] = m;
-  const head = int.length <= 3 ? int : int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + int.slice(-3);
-  return `${sign ? "−" : ""}₹${head}.${frac.padEnd(2, "0")}`;
+  // Round half up to 2 decimals on the digits themselves.
+  let cents = BigInt(int + frac.slice(0, 2).padEnd(2, "0"));
+  if ((frac[2] ?? "0") >= "5") cents += BigInt(1);
+  const digits = cents.toString().padStart(3, "0");
+  const whole = digits.slice(0, -2);
+  const paise = digits.slice(-2);
+  const head = whole.length <= 3 ? whole : whole.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + whole.slice(-3);
+  const negative = sign === "-" && cents !== BigInt(0);
+  return `${negative ? "−" : ""}₹${head}.${paise}`;
 }
 
 /** Money at exact 2dp (887.80 stays 887.80) — for invoice lines/totals where the paisa must match the bill. */
