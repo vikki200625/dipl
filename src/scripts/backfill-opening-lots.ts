@@ -3,7 +3,7 @@ import { requireEnv } from "../lib/env";
 import * as X from "../lib/exact-money";
 import { InventoryLog } from "../server/models/inventory-log";
 import { StockLot } from "../server/models/stock-lot";
-import { receiveLot } from "../server/services/stock-lots";
+import { consumeLots, receiveLot } from "../server/services/stock-lots";
 import { refreshStockValue, stockValueOf } from "../server/services/stock-value";
 
 /**
@@ -37,11 +37,26 @@ async function run() {
     const lots = await StockLot.find({ material: log.material, remaining: { $gt: 0 } }).lean();
     const inLots = lots.reduce((s, l) => X.add(s, X.exact(l.remaining)), X.exact(0));
     const gap = X.sub(X.exact(available), inLots);
-    const price = log.purchasePriceExact ?? (log.purchasePrice ? String(log.purchasePrice) : "");
+    // An exact price is used as stored. A numeric-only price may carry floating-point noise from older
+    // calculations (827.9999999999999 for 828), so it is trimmed to 12 significant digits: that removes the
+    // noise and nothing a real price would ever need.
+    const price = log.purchasePriceExact ?? (log.purchasePrice ? String(Number(Number(log.purchasePrice).toPrecision(12))) : "");
 
     valueBefore = X.add(valueBefore, X.mul(X.exact(available), X.exact(price || 0)));
 
-    if (!(X.cmp(gap, X.exact(0)) > 0)) {
+    // Lots that hold more than is actually available (stock left before lots were drawn down) would
+    // overstate the value, so the excess is taken off the oldest lots first, as FIFO would have.
+    if (X.cmp(gap, X.exact(0)) < 0) {
+      const excess = X.sub(X.exact(0), gap);
+      console.log(`TRIM             ${log.productId}  lots hold ${X.toText(inLots)}, only ${available} available — remove ${X.toText(excess)} (oldest first)`);
+      if (apply) {
+        await consumeLots(log.material, X.toNumber(excess), "0");
+        await refreshStockValue(log.material);
+      }
+      covered++;
+      continue;
+    }
+    if (X.isZero(gap)) {
       covered++;
       continue;
     }
