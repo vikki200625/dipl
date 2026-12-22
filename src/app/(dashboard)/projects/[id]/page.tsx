@@ -83,6 +83,11 @@ const MOVE_LABEL: Record<string, { label: string; tone: "blue" | "green" | "ambe
   site_return: { label: "Returned to store", tone: "amber" },
 };
 
+/** Display label for a material's issue source — godown stock reads "DIPL Godown", never the raw enum. */
+const sourceLabel = (s: "vendor" | "inventory") => (s === "vendor" ? "Vendor" : "DIPL Godown");
+const sourceLabels = (m: MaterialRow) =>
+  (m.issueSources.length ? m.issueSources : m.allocated > 0 || m.consumed > 0 ? (["inventory"] as const) : []).map(sourceLabel).join(" / ");
+
 const COST_TONE: Record<string, "amber" | "violet" | "slate" | "blue"> = {
   labour: "amber",
   transport: "violet",
@@ -942,7 +947,7 @@ export default function ProjectDetailPage() {
                   <div className="text-[10.5px] text-ink-400 font-mono">
                     {m.sku}
                     {m.size && ` · ${m.size}`}
-                    {m.issueSources.length > 0 && ` · ${m.issueSources.join(" / ")}`}
+                    {sourceLabels(m) && ` · ${sourceLabels(m)}`}
                     {m.references.length > 0 && ` · ${m.references.join(", ")}`}
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
@@ -991,7 +996,7 @@ export default function ProjectDetailPage() {
                         <td className="tdn text-ink-500">{inrRate(m.rate)}</td>
                         <td className="tdn font-medium">{inr(m.allocated * m.rate)}</td>
                         <td className="td text-[11px] text-ink-500">
-                          {m.issueSources.length > 0 ? m.issueSources.join(" / ") : "—"}
+                          {sourceLabels(m) || "—"}
                           {m.vendors.length > 0 && <div className="text-ink-400">{m.vendors.join(", ")}</div>}
                         </td>
                         <td className="td text-[11px] text-ink-400">{m.references.join(", ") || "—"}</td>

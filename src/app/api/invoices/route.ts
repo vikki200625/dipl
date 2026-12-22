@@ -19,6 +19,24 @@ import {
 import { createAuditLog } from "@/lib/audit";
 import { invoiceTotals, postInvoice, PostingError } from "@/server/services/procurement";
 
+/** Keep only the numeric shortage snapshot fields an uploaded bill carries. */
+function sanitizeShortage(v: unknown) {
+  if (!Array.isArray(v)) return undefined;
+  const rows = v
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
+    .map((r) => ({
+      sku: typeof r.sku === "string" ? r.sku : undefined,
+      name: String(r.name ?? "").slice(0, 300),
+      ordered: Number(r.ordered) || 0,
+      remainingBefore: Number(r.remainingBefore) || 0,
+      invoicedQty: Number(r.invoicedQty) || 0,
+      shortQty: Number(r.shortQty) || 0,
+      excessQty: Number(r.excessQty) || 0,
+    }))
+    .filter((r) => r.name);
+  return rows.length ? rows : undefined;
+}
+
 export async function GET(req: NextRequest) {
   await connectDB();
   const user = await getAuthenticatedUser();
@@ -208,7 +226,8 @@ export async function POST(req: NextRequest) {
       date: body.date ? new Date(body.date) : new Date(),
       lines,
       ...totals,
-      captureMethod: "manual",
+      captureMethod: body.captureMethod === "upload" ? "upload" : "manual",
+      poShortage: sanitizeShortage(body.poShortage),
       // Logistics-linked invoices are complete records (no separate stock posting); standalone ones await confirmation.
       status: primaryOrderId ? "posted" : "draft",
       postedAt: primaryOrderId ? new Date() : undefined,

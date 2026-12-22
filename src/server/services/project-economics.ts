@@ -173,7 +173,9 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
           r.allocated > 0
             ? [{ rate: item.purchasePrice, quantity: r.allocated, value: r.allocated * item.purchasePrice }]
             : [],
-        issueSources: [],
+        // Legacy ProjectMaterial rows were issued from godown stock (the old
+        // StockTransaction flow) — there was never a vendor on them.
+        issueSources: r.allocated > 0 || r.consumed > 0 ? (["inventory"] as ("vendor" | "inventory")[]) : [],
         vendors: [],
         references: [],
         arrivalDates: (r as { firstIssuedAt?: Date }).firstIssuedAt
@@ -286,7 +288,9 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
             ],
           },
         },
-        sources: { $addToSet: "$source" },
+        // Old rows predate the `source` field (they exist with source: null) —
+        // those stock movements came from our own godown, never from a vendor.
+        sources: { $addToSet: { $ifNull: ["$source", "inventory"] } },
         references: { $addToSet: "$referenceNo" },
         vendorIds: { $addToSet: "$vendor" },
       },

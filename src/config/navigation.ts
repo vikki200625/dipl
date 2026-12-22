@@ -139,7 +139,7 @@ export const navigation: NavGroup[] = [
     label: "Procurement",
     items: [
       { label: "Add PO", href: "/procurement/new", icon: FilePlus, permission: "purchase_order.create" },
-      { label: "Inventory", href: "/inventory", icon: Package, permission: "inventory.view" },
+      { label: "DIPL Godown", href: "/inventory", icon: Package, permission: "inventory.view" },
       { label: "SKU master", href: "/inventory/products", icon: Boxes, permission: "product.view" },
       { label: "Logistics", href: "/procurement/incoming", icon: Truck, permission: "purchase_order.view" },
       { label: "Vendor master", href: "/vendors", icon: Store, permission: "vendor.view" },

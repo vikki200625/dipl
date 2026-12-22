@@ -251,7 +251,9 @@ function StockLedgerPage() {
       render: (r) => (
         <div className="flex items-center gap-1.5">
           <Chip tone={MOVE_TYPES[r.type]?.tone ?? "slate"}>{MOVE_TYPES[r.type]?.label ?? r.type}</Chip>
-          {r.billingType === "non-billable" && <Chip tone="green">Non-billable · {r.issueSource ?? "—"}</Chip>}
+          {r.billingType === "non-billable" && (
+            <Chip tone="green">Non-billable · {r.issueSource === "vendor" ? "Vendor" : "DIPL Godown"}</Chip>
+          )}
           {r.inTransit && <span className="whitespace-nowrap text-[10px] text-ink-400">in transit</span>}
         </div>
       ),
@@ -293,13 +295,15 @@ function StockLedgerPage() {
       key: "route",
       label: "From → To",
       render: (r) => {
-        const wh = r.warehouse?.name ?? "—";
+        // Site movements carry no warehouse on the row (the stock left the
+        // godown); only show a named warehouse when the lot recorded one.
+        const wh = r.warehouse?.name ?? "DIPL Godown";
         const site = r.project ? `Site · ${r.project.projectId}` : "";
         // Where it actually came from: the vendor, the project it was transferred
         // from, or the warehouse — never a generic placeholder when we know it.
         let from: string;
         if (r.type === "site_return" || r.type === "consumed") from = site || "Site";
-        else if (r.transferNo || r.transferId) from = r.fromProjectName ? `Transfer · ${r.fromProjectName}` : "Transfer · Warehouse";
+        else if (r.transferNo || r.transferId) from = r.fromProjectName ? `Transfer · ${r.fromProjectName}` : "Transfer · DIPL Godown";
         else if (r.issueSource === "vendor") from = r.vendorName ?? "Vendor";
         else if (r.type === "purchase") from = r.vendorName ?? "Supplier";
         else from = wh;

@@ -148,8 +148,8 @@ async function resolveTransferLines(input: CreateTransferInput, freed: Map<strin
     });
   }
 
-  const fromLabel = input.fromType === "project" ? fromProject!.name : "Inventory / Warehouse";
-  const toLabel = input.toType === "project" ? toProject!.name : "Inventory / Warehouse";
+  const fromLabel = input.fromType === "project" ? fromProject!.name : "DIPL Godown";
+  const toLabel = input.toType === "project" ? toProject!.name : "DIPL Godown";
   return { materialById, fromProject, toProject, resolved, fromLabel, toLabel };
 }
 

@@ -152,7 +152,7 @@ export default function InventoryStockPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        kicker="Storage · purchase cost"
+        kicker="DIPL Godown · purchase cost"
         title="What is on hand, and where"
         description="Every stock line valued at its purchase rate — one row per material."
         actions={

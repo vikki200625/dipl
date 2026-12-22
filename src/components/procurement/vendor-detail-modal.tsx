@@ -171,7 +171,7 @@ export function VendorDetailModal({ vendorId, onClose }: { vendorId: string | nu
                           <td className="td">{STATUS_LABEL[o.status]}</td>
                           <td className="td tnum">{o.lineCount}</td>
                           <td className="td tnum">{inr(o.value)}</td>
-                          <td className="td">{o.destination === "project" ? o.project || "Project site" : "Inventory"}</td>
+                          <td className="td">{o.destination === "project" ? o.project || "Project site" : "DIPL Godown"}</td>
                           <td className="td tnum">{shortDate(o.expectedDate)}</td>
                           <td className="td tnum">{o.deliveredAt ? shortDate(o.deliveredAt) : "—"}</td>
                         </tr>

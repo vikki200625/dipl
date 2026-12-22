@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { clsx } from "clsx";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Upload } from "lucide-react";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,38 @@ interface Invoice {
   receivedAt?: string;
   /** Set once a real delivery has been recorded against the logistics order — the point past which this can no longer be edited. */
   deliveryReceipt?: string;
+  /** PO shortage snapshot from when an uploaded PDF was captured. */
+  poShortage?: PoShortageLine[];
+}
+
+interface PoShortageLine {
+  sku?: string;
+  name: string;
+  ordered: number;
+  remainingBefore: number;
+  invoicedQty: number;
+  shortQty: number;
+  excessQty: number;
+}
+
+interface UploadResult {
+  parsed: { invoiceNo?: string; invoiceDate?: string; customerRefNo?: string; sellerName?: string };
+  vendor?: { _id: string; vendorName: string };
+  purchaseOrder?: { _id: string; poNumber: string; source: "purchase" | "primary"; destination?: string; projectName?: string };
+  poLines: { lineId?: string; productId: string; sku?: string; name: string; quantity: number; receivedQty: number; rate: number }[];
+  lines: {
+    description: string;
+    quantity: number;
+    rate: number;
+    gstPercent: number;
+    uom?: string;
+    productId?: string;
+    sku?: string;
+    matchedName?: string;
+    matchKind?: string;
+  }[];
+  shortage: PoShortageLine[];
+  shortItemCount: number;
 }
 
 interface OpenPoLine {
@@ -88,11 +120,83 @@ interface PrimaryOrder {
 
 const refId = (r: { _id: string } | string | undefined) => (typeof r === "string" ? r : r?._id ?? "");
 
-/** Where the goods on this bill actually went: the named project, plain "Inventory" for a
+/** Where the goods on this bill actually went: the named project, plain "DIPL Godown" for a
  * logistics order kept in the materials pool, or the warehouse picked on a standalone bill. */
 function destinationLabel(inv: Invoice): string {
-  if (inv.primaryOrder) return inv.primaryOrder.destination === "project" ? inv.primaryOrder.project?.name ?? "Project" : "Inventory";
+  if (inv.primaryOrder) return inv.primaryOrder.destination === "project" ? inv.primaryOrder.project?.name ?? "Project" : "DIPL Godown";
   return inv.warehouse?.name ?? "—";
+}
+
+/** Shortage of the current draft lines against a PO's remaining quantity, per PO line. */
+function computeShortage(
+  po: OpenPo,
+  draft: LineDraft[],
+  billedByLine: Map<string, number>
+): PoShortageLine[] {
+  return po.lines.map((l) => {
+    const remainingBefore =
+      po.source === "primary"
+        ? Math.max(0, l.quantity - (billedByLine.get(l.lineId ?? "") ?? 0))
+        : Math.max(0, l.quantity - (l.receivedQty ?? 0));
+    const pid = refId(l.product);
+    const invoicedQty = draft
+      .filter((d) => d.product === pid)
+      .reduce((s, d) => s + (Number(d.quantity) || 0), 0);
+    return {
+      sku: l.sku ?? (typeof l.product === "object" ? l.product?.sku : undefined),
+      name: l.name ?? (typeof l.product === "object" ? l.product?.name ?? "" : ""),
+      ordered: l.quantity,
+      remainingBefore,
+      invoicedQty,
+      shortQty: Math.max(0, remainingBefore - invoicedQty),
+      excessQty: Math.max(0, invoicedQty - remainingBefore),
+    };
+  });
+}
+
+function ShortagePanel({ shortage, poNumber }: { shortage: PoShortageLine[]; poNumber?: string }) {
+  const shortCount = shortage.filter((s) => s.shortQty > 0).length;
+  const excessCount = shortage.filter((s) => s.excessQty > 0).length;
+  return (
+    <div className={clsx("mt-4 border px-4 py-3", shortCount || excessCount ? "border-red-200 bg-red-50/60" : "border-paper-200 bg-paper-100")}>
+      <div className="text-[13px] font-medium text-ink-900">
+        {shortCount
+          ? `${shortCount} item${shortCount === 1 ? "" : "s"} short against PO ${poNumber ?? ""} after this bill`
+          : excessCount
+            ? `Nothing short, but ${excessCount} item${excessCount === 1 ? "" : "s"} billed over the PO balance`
+            : `Nothing short against PO ${poNumber ?? ""} — this bill covers the full remaining quantity`}
+      </div>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-[12px]">
+          <thead>
+            <tr className="text-left text-ink-500">
+              <th className="py-1 pr-3 font-medium">Item</th>
+              <th className="py-1 pr-3 text-right font-medium">Ordered</th>
+              <th className="py-1 pr-3 text-right font-medium">Was remaining</th>
+              <th className="py-1 pr-3 text-right font-medium">On this bill</th>
+              <th className="py-1 text-right font-medium">Short</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shortage.map((s, i) => (
+              <tr key={i} className="border-t border-paper-200/70">
+                <td className="py-1 pr-3">
+                  {s.sku && <span className="font-mono text-ink-700">{s.sku}</span>}{" "}
+                  <span className="text-ink-600">{s.name}</span>
+                </td>
+                <td className="tnum py-1 pr-3 text-right">{qty(s.ordered)}</td>
+                <td className="tnum py-1 pr-3 text-right">{qty(s.remainingBefore)}</td>
+                <td className="tnum py-1 pr-3 text-right">{qty(s.invoicedQty)}</td>
+                <td className={clsx("tnum py-1 text-right font-semibold", s.shortQty > 0 ? "text-neg" : s.excessQty > 0 ? "text-amber-700" : "text-ink-400")}>
+                  {s.shortQty > 0 ? qty(s.shortQty) : s.excessQty > 0 ? `+${qty(s.excessQty)} over` : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
 
 interface Material {
@@ -173,6 +277,12 @@ function CaptureModal({
   const [pos, setPos] = useState<OpenPo[]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [shortage, setShortage] = useState<PoShortageLine[] | null>(null);
+  const [uploadNote, setUploadNote] = useState("");
+  /** True once the current draft came from an uploaded PDF — picking a PO then must not refill the lines. */
+  const uploadedRef = useRef(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   // Opening fresh (not to edit a specific bill) must not carry over a previous edit's form.
   const [openedWith, setOpenedWith] = useState(false);
@@ -182,8 +292,14 @@ function CaptureModal({
       setForm(blank);
       setLines([blankLine()]);
       setError("");
+      setShortage(null);
+      setUploadNote("");
     }
   }
+  // Opening the modal fresh starts a manual capture unless a PDF is uploaded into it.
+  useEffect(() => {
+    if (open && !editing) uploadedRef.current = false;
+  }, [open, editing]);
 
   useEffect(() => {
     if (!open) return;
@@ -368,6 +484,106 @@ function CaptureModal({
   // Match by supplier id, normalising how the vendor reference was stored/populated.
   const vendorPos = pos.filter((p) => refId(p.vendor as { _id: string } | string) === form.vendor);
 
+  /** Read a supplier invoice PDF server-side and prefill the whole form from it. */
+  async function handleUpload(file: File) {
+    setUploading(true);
+    setError("");
+    setUploadNote("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/invoices/upload", { method: "POST", body: fd });
+      const json = await res.json().catch(() => null);
+      if (!json || json.success === false) {
+        // Show at the top (under the upload button) as well as in the error slot —
+        // the modal scrolls, so a bottom-only message is easy to miss.
+        const message = json?.error?.message ?? `Could not read that PDF (server replied ${res.status}).`;
+        setError(message);
+        setUploadNote(message);
+        return;
+      }
+      const got = json.data as UploadResult;
+      uploadedRef.current = true;
+
+      // Make the matched PO selectable even outside the first page loaded above.
+      if (got.purchaseOrder) {
+        const poEntry: OpenPo = {
+          _id: got.purchaseOrder._id,
+          poNumber: got.purchaseOrder.poNumber,
+          vendor: got.vendor?._id ?? "",
+          status: "open",
+          source: got.purchaseOrder.source,
+          destination: got.purchaseOrder.destination === "project" ? "project" : got.purchaseOrder.source === "primary" ? "inventory" : undefined,
+          projectName: got.purchaseOrder.projectName,
+          lines: got.poLines.map((l) => ({
+            lineId: l.lineId,
+            product: l.productId,
+            quantity: l.quantity,
+            rate: l.rate,
+            receivedQty: l.receivedQty,
+            sku: l.sku,
+            name: l.name,
+            unit: "Nos",
+          })),
+        };
+        setPos((prev) => [...prev.filter((p) => p._id !== poEntry._id), poEntry]);
+      }
+
+      // Matched catalogue items may sit outside the loaded SKU page — inject them so the selects render.
+      const matchedSkus = got.lines
+        .filter((l) => l.productId)
+        .map((l) => ({
+          _id: l.productId!,
+          sku: l.sku ?? "",
+          name: l.matchedName ?? l.description,
+          unit: l.uom ?? "Nos",
+          purchasePrice: l.rate,
+        }));
+      if (matchedSkus.length) setProducts((prev) => mergeSkus(prev, matchedSkus));
+
+      const lineIdByProduct = new Map(got.poLines.filter((l) => l.lineId).map((l) => [l.productId, l.lineId!]));
+      setLines(
+        got.lines.length
+          ? got.lines.map((l) => ({
+              product: l.productId ?? "",
+              quantity: String(l.quantity),
+              rate: String(l.rate),
+              gstPercent: String(l.gstPercent),
+              primaryOrderLine: l.productId ? lineIdByProduct.get(l.productId) : undefined,
+            }))
+          : [blankLine()]
+      );
+      setForm((f) => ({
+        ...f,
+        invoiceNo: got.parsed.invoiceNo ?? f.invoiceNo,
+        date: got.parsed.invoiceDate ?? f.date,
+        vendor: got.vendor?._id ?? f.vendor,
+        purchaseOrder: got.purchaseOrder?._id ?? "",
+        notes: got.parsed.customerRefNo ? `Customer Ref ${got.parsed.customerRefNo}` : f.notes,
+      }));
+      setShortage(got.purchaseOrder ? got.shortage : null);
+      const unmatched = got.lines.filter((l) => !l.productId);
+      setUploadNote(
+        [
+          got.purchaseOrder
+            ? `Read ${got.lines.length} item(s) from the PDF against PO ${got.purchaseOrder.poNumber}.`
+            : got.parsed.customerRefNo
+              ? `Read ${got.lines.length} item(s) from the PDF. Customer Ref ${got.parsed.customerRefNo} is not a PO on record — pick the PO below to see what's short.`
+              : `Read ${got.lines.length} item(s) from the PDF.`,
+          unmatched.length ? `${unmatched.length} item(s) need a SKU picked manually (highlighted in Lines below).` : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      );
+    } catch {
+      setError("Could not read that PDF — check the connection and try again.");
+      setUploadNote("Could not read that PDF — check the connection and try again.");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
   async function pickPo(id: string) {
     const po = pos.find((p) => p._id === id);
     if (!po) {
@@ -390,6 +606,12 @@ function CaptureModal({
             if (il.primaryOrderLine)
               billedByLine.set(il.primaryOrderLine, (billedByLine.get(il.primaryOrderLine) ?? 0) + (Number(il.quantity) || 0));
       }
+    }
+    // Lines read from an uploaded PDF stay as read — picking the PO only
+    // (re)calculates what's short against it, it must not refill the lines.
+    if (uploadedRef.current) {
+      setShortage(computeShortage(po, lines, billedByLine));
+      return;
     }
     const remainingToBill = po.lines
       .map((l) => ({ ...l, _remaining: Math.max(0, l.quantity - (billedByLine.get(l.lineId ?? "") ?? 0)) }))
@@ -462,6 +684,8 @@ function CaptureModal({
       receivedAt: form.receivedAt || undefined,
       post,
       lines: kept,
+      captureMethod: uploadedRef.current ? "upload" : "manual",
+      poShortage: uploadedRef.current && shortage ? shortage : undefined,
     };
     const res = editing ? await apiPatch(`/api/invoices/${editing._id}`, body) : await apiPost("/api/invoices", body);
     setSaving(false);
@@ -489,6 +713,28 @@ function CaptureModal({
           supplier, PO and warehouse follow the order and aren&apos;t edited here.
         </p>
       )}
+      {!editing && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 border border-dashed border-paper-300 bg-paper-100 px-4 py-3">
+          <Button variant="secondary" disabled={uploading} onClick={() => fileRef.current?.click()}>
+            <Upload className="h-4 w-4" /> {uploading ? "Reading PDF…" : "Upload supplier invoice (PDF)"}
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            aria-label="Upload supplier invoice PDF"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleUpload(f);
+            }}
+          />
+          <span className="text-[12px] text-ink-500">
+            Items, rates and GST are read from the bill and matched to the PO and SKU master — check the lines, then confirm.
+          </span>
+        </div>
+      )}
+      {uploadNote && <p className="mb-4 text-[12.5px] text-ink-600">{uploadNote}</p>}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <FormSelect
           label="Supplier"
@@ -532,7 +778,7 @@ function CaptureModal({
             value={
               (selectedPo?.destination ?? editing?.primaryOrder?.destination) === "project"
                 ? selectedPo?.projectName ?? editing?.primaryOrder?.project?.name ?? "Project"
-                : "Inventory"
+                : "DIPL Godown"
             }
             disabled
           />
@@ -550,6 +796,7 @@ function CaptureModal({
       <div className="mt-5">
         <LineEditor lines={lines} onChange={setLines} products={products} withGst />
       </div>
+      {shortage && shortage.length > 0 && <ShortagePanel shortage={shortage} poNumber={selectedPo?.poNumber} />}
       <FormTextarea label="Notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="mt-4" />
       <div className="mt-4 border-l-4 border-ink-900 bg-paper-100 px-4 py-3 text-[12.5px] leading-relaxed text-ink-600">
         The rate on the bill becomes the cost of every unit it brings in. Check each line against the printed bill —
@@ -658,6 +905,9 @@ function ReviewModal({
               </tfoot>
             </table>
           </div>
+          {invoice.poShortage && invoice.poShortage.length > 0 && (
+            <ShortagePanel shortage={invoice.poShortage} poNumber={invoice.purchaseOrder?.poNumber ?? invoice.primaryOrder?.orderNo} />
+          )}
           {invoice.notes && <p className="text-[13px] text-ink-600">{invoice.notes}</p>}
           {error && <p className="text-[13px] text-neg">{error}</p>}
           <div className="flex flex-wrap justify-between gap-2">

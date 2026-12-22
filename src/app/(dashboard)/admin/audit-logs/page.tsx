@@ -21,7 +21,7 @@ const moduleOptions = [
   { value: "employees", label: "Employees" },
   { value: "projects", label: "Projects" },
   { value: "sites", label: "Sites" },
-  { value: "inventory", label: "Inventory" },
+  { value: "inventory", label: "DIPL Godown" },
   { value: "tasks", label: "Tasks" },
   { value: "users", label: "Users" },
   { value: "roles", label: "Roles" },

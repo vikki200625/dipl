@@ -265,7 +265,7 @@ export function NewTransferModal({
     if (toType === "project" && !toProjectId) return setError("Choose the project to move material into.");
     if (fromType === "project" && toType === "project" && fromProjectId === toProjectId)
       return setError("The source and destination projects must be different.");
-    if (fromType === "inventory" && toType === "inventory") return setError("Choose a destination other than inventory.");
+    if (fromType === "inventory" && toType === "inventory") return setError("Choose a destination other than DIPL Godown.");
     if (lines.length === 0) return setError("Add at least one material.");
     if (lines.some((l) => !(Number(l.quantity) > 0))) return setError("Every line needs a quantity above zero.");
     if (lines.some((l) => Number(l.quantity) > effectiveAvailable(l) + 1e-6)) return setError("A line asks for more than is available.");
@@ -332,7 +332,7 @@ export function NewTransferModal({
                     setLines([]);
                   }}
                 >
-                  <option value="inventory">Inventory / Warehouse</option>
+                  <option value="inventory">DIPL Godown</option>
                   <option value="project">A project</option>
                 </FormSelect>
                 {fromType === "project" && (
@@ -359,7 +359,7 @@ export function NewTransferModal({
             <div className="space-y-2">
               <FormSelect label="To" value={toType} onChange={(e) => setToType(e.target.value as Party)}>
                 <option value="project">A project</option>
-                <option value="inventory">Inventory / Warehouse</option>
+                <option value="inventory">DIPL Godown</option>
               </FormSelect>
               {toType === "project" && (
                 <FormSelect label="Destination project" value={toProjectId} onChange={(e) => setToProjectId(e.target.value)}>

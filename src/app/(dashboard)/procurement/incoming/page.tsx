@@ -368,7 +368,7 @@ export default function IncomingOrdersPage() {
                           <Chip tone="slate">Billable</Chip>
                         )}
                       </td>
-                      <td className="td text-ink-500">{o.destination === "project" ? o.project?.name ?? "Project" : "Inventory"}</td>
+                      <td className="td text-ink-500">{o.destination === "project" ? o.project?.name ?? "Project" : "DIPL Godown"}</td>
                       <td className="td">
                         <span
                           className={clsx(

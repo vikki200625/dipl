@@ -216,7 +216,7 @@ export default function ControlRoomPage() {
             {headerOpen && dash && (
               <div className="mt-2 pt-2 border-t border-paper-200 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  <Tile label="Inventory" value={inrShort(stockTotal)} sub={`${locations.length} locations`} />
+                  <Tile label="DIPL Godown" value={inrShort(stockTotal)} sub={`${locations.length} locations`} />
                   <Tile label="Earned" value={inrShort(dash.portfolio.earned)} sub={`of ${inrShort(dash.portfolio.contractValue)}`} />
                   <Tile label="Material" value={inrShort(dash.portfolio.materialConsumed)} sub="consumed" />
                   <Tile
@@ -421,7 +421,7 @@ export default function ControlRoomPage() {
                   href={selected.type === "WAREHOUSE" ? "/inventory" : "/sites"}
                   className="btn-ghost !text-[12px] !py-1"
                 >
-                  {selected.type === "WAREHOUSE" ? "Inventory" : "Sites"}
+                  {selected.type === "WAREHOUSE" ? "DIPL Godown" : "Sites"}
                 </Link>
               </div>
             </aside>

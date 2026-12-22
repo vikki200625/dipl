@@ -1140,7 +1140,7 @@ function NewPrimaryOrderForm() {
                   : "border-paper-300 bg-paper-50 text-ink-600 hover:text-ink-900"
               )}
             >
-              To inventory
+              To DIPL Godown
             </button>
             <button
               type="button"

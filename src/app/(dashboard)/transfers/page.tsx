@@ -33,7 +33,7 @@ function PartyChip({ type, project }: { type: "project" | "inventory"; project?:
   return (
     <span className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-700">
       <Icon className="h-3.5 w-3.5 text-ink-400" />
-      {type === "inventory" ? "Inventory" : project ? `${project.projectId} · ${project.name}` : "Project"}
+      {type === "inventory" ? "DIPL Godown" : project ? `${project.projectId} · ${project.name}` : "Project"}
     </span>
   );
 }

@@ -129,7 +129,7 @@ export default function ProcurementPage() {
             <div className="font-mono text-[11px] text-ink-400">{r.project.projectId}</div>
           </div>
         ) : (
-          <span className="text-ink-400">Inventory</span>
+          <span className="text-ink-400">DIPL Godown</span>
         ),
     },
     {

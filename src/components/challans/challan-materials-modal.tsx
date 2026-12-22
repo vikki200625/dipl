@@ -59,7 +59,7 @@ export function ChallanMaterialsModal({ challan: c, onClose }: { challan: Active
               </Chip>
             )}
             <span>{shortDate(c.dispatchDate)}</span>
-            <Chip tone="slate">{c.source === "vendor" ? "Vendor delivery" : "From inventory"}</Chip>
+            <Chip tone="slate">{c.source === "vendor" ? "Vendor delivery" : "From DIPL Godown"}</Chip>
             {!c.pending && (
               <span className="inline-flex items-center gap-1">
                 <Truck className="h-3.5 w-3.5" />

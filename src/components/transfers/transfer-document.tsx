@@ -62,7 +62,7 @@ const paperDate = (d: string) =>
 const cell = "border border-black px-2 py-1";
 
 function partyLabel(type: "project" | "inventory", project?: ProjectRef | null) {
-  if (type === "inventory") return "Inventory / Warehouse";
+  if (type === "inventory") return "DIPL Godown";
   return project ? `${project.projectId} · ${project.name}` : "—";
 }
 
@@ -177,13 +177,13 @@ export function TransferDocument({ transferId }: { transferId: string }) {
               <KpiCard title="Items" value={t.lines.length} subtitle={`${t.lines.reduce((s, l) => s + l.quantity, 0)} units moved`} />
               <KpiCard
                 title="From"
-                value={t.fromType === "inventory" ? "Inventory" : t.fromProject?.projectId ?? "Project"}
+                value={t.fromType === "inventory" ? "DIPL Godown" : t.fromProject?.projectId ?? "Project"}
                 subtitle={t.fromType === "inventory" ? "Warehouse" : t.fromProject?.name}
                 icon={t.fromType === "inventory" ? Warehouse : FolderKanban}
               />
               <KpiCard
                 title="To"
-                value={t.toType === "inventory" ? "Inventory" : t.toProject?.projectId ?? "Project"}
+                value={t.toType === "inventory" ? "DIPL Godown" : t.toProject?.projectId ?? "Project"}
                 subtitle={t.toType === "inventory" ? "Warehouse" : t.toProject?.name}
                 icon={t.toType === "inventory" ? Warehouse : FolderKanban}
               />

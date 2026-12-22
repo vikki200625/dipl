@@ -173,7 +173,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
               <KpiCard title="Grand total" value={inrExact(grand)} subtitle={`incl. ${gstPercent}% GST`} />
               <KpiCard title="Items" value={o.lines.length} subtitle={`${o.lines.reduce((s, l) => s + l.quantity, 0)} units ordered`} />
               <KpiCard title="Expected delivery" value={shortDate(o.expectedDate)} />
-              <KpiCard title="Delivering to" value={toInventory ? "Inventory" : o.project?.projectId ?? "Project"} subtitle={toInventory ? "Warehouse" : o.project?.name} />
+              <KpiCard title="Delivering to" value={toInventory ? "DIPL Godown" : o.project?.projectId ?? "Project"} subtitle={toInventory ? "Warehouse" : o.project?.name} />
             </div>
 
             {o.lines.some((l) => (l.receivedQty ?? 0) < l.quantity) ? (
@@ -350,7 +350,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                 <section className="card-pad space-y-3">
                   <div className="kicker">Delivery</div>
                   {toInventory ? (
-                    <Info icon={<Warehouse className="h-3.5 w-3.5" />}>Inventory / warehouse</Info>
+                    <Info icon={<Warehouse className="h-3.5 w-3.5" />}>DIPL Godown</Info>
                   ) : (
                     <>
                       <Info icon={<FolderKanban className="h-3.5 w-3.5" />}>

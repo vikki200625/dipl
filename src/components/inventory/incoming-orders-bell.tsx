@@ -138,7 +138,7 @@ export function IncomingOrdersBell({ onDelivered }: { onDelivered?: () => void }
                           {o.orderNo} · {o.lines.length} item{o.lines.length === 1 ? "" : "s"} · {inr(o.totalAmount)}
                         </div>
                         <div className="text-[11px] text-ink-500 truncate">
-                          → {o.destination === "project" ? o.project?.name ?? "Project" : "Inventory"}
+                          → {o.destination === "project" ? o.project?.name ?? "Project" : "DIPL Godown"}
                           {o.billingType === "non-billable" && <span className="ml-1.5 text-pos">· DIPL cost</span>}
                         </div>
                       </div>

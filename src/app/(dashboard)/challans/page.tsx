@@ -37,7 +37,7 @@ interface Pending {
   value: number;
 }
 
-const sourceLabel = (s?: "vendor" | "inventory") => (s === "vendor" ? "Vendor delivery" : "From inventory");
+const sourceLabel = (s?: "vendor" | "inventory") => (s === "vendor" ? "Vendor delivery" : "From DIPL Godown");
 
 export default function ChallansPage() {
   const router = useRouter();

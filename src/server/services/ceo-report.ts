@@ -32,7 +32,7 @@ const MODULE_LABELS: Record<string, string> = {
   project_materials: "Project material",
   project_costs: "Project cost",
   material_shortages: "Material shortage",
-  inventory: "Inventory",
+  inventory: "DIPL Godown",
   grns: "GRN",
   bundles: "Bundle",
   boq: "BOQ item",

@@ -78,7 +78,7 @@ export function ViewPoModal({ orderId, onClose }: { orderId: string | null; onCl
               <div className="border border-paper-200 bg-paper-100/60 px-3 py-2.5">
                 <div className="text-[11px] uppercase tracking-wider text-ink-400">Delivering to</div>
                 <div className="mt-0.5 text-[15px] font-medium text-ink-900">
-                  {toInventory ? "Inventory" : o.project?.projectId ?? "Project"}
+                  {toInventory ? "DIPL Godown" : o.project?.projectId ?? "Project"}
                 </div>
               </div>
             </div>

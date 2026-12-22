@@ -5,7 +5,7 @@ import { LogoMark, ThemeToggle } from "@/components/brand";
 
 const modules = [
   { icon: "🏗️", title: "Projects", body: "Budget, progress and site logs for every fire-safety contract." },
-  { icon: "📦", title: "Inventory", body: "Warehouse, transit and site stock — every move posted as a ledger entry." },
+  { icon: "📦", title: "DIPL Godown", body: "Warehouse, transit and site stock — every move posted as a ledger entry." },
   { icon: "🚚", title: "Dispatches", body: "Issue material to sites with delivery confirmation via WhatsApp." },
   { icon: "🧾", title: "Procurement", body: "Purchase orders, GRNs and vendor bills in one place." },
   { icon: "🔧", title: "Service", body: "AMC and breakdown tickets tracked from raise to close." },

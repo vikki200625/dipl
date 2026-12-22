@@ -113,7 +113,7 @@ export function downloadPurchaseOrderPdf(o: PurchaseOrder) {
   const previous = document.title;
   const serial = o.orderNo.match(/\d+/)?.[0] ?? o.orderNo;
   const toInventory = o.destination !== "project";
-  const siteName = toInventory ? "Inventory / Warehouse" : (o.site?.name ?? o.project?.name ?? "");
+  const siteName = toInventory ? "DIPL Godown" : (o.site?.name ?? o.project?.name ?? "");
   const location = toInventory ? "" : (o.site?.city ?? o.project?.location ?? "");
   const date = new Date(o.orderDate ?? o.createdAt)
     .toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" })
@@ -180,7 +180,7 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
         </div>
         <div className="py-1.5 space-y-1.5">
           <PaperRow label="Site Name">
-            <b>{toInventory ? "Inventory / Warehouse" : (o.site?.name ?? o.project?.name)?.toUpperCase()}</b>
+            <b>{toInventory ? "DIPL Godown" : (o.site?.name ?? o.project?.name)?.toUpperCase()}</b>
           </PaperRow>
           <PaperRow label="Site Address">{siteAddress || "—"}</PaperRow>
           <PaperRow label="Contact Person">{o.contactPerson || (toInventory ? "" : o.site?.contactPerson)}</PaperRow>

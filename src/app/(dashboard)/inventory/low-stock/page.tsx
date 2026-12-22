@@ -100,7 +100,7 @@ export default function LowStockReportPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Inventory"
+        kicker="DIPL Godown"
         title="Low stock, by project"
         description="Every material below its minimum stock, and which projects have been drawing it down. Order the shortfall for one project, or everything at once."
         actions={

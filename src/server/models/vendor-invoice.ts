@@ -11,6 +11,17 @@ export interface IInvoiceLine {
   gstPercent: number;
 }
 
+/** One PO line's position at the moment an uploaded invoice was captured. */
+export interface IPoShortageLine {
+  sku?: string;
+  name: string;
+  ordered: number;
+  remainingBefore: number;
+  invoicedQty: number;
+  shortQty: number;
+  excessQty: number;
+}
+
 export interface IVendorInvoice extends Document {
   invoiceNo: string;
   vendor: mongoose.Types.ObjectId;
@@ -41,6 +52,8 @@ export interface IVendorInvoice extends Document {
   /** The delivery this invoice arrived with, once the PO receipt is recorded. */
   deliveryReceipt?: mongoose.Types.ObjectId;
   notes?: string;
+  /** PO shortage snapshot taken when this bill was read from an uploaded PDF (display only). */
+  poShortage?: IPoShortageLine[];
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -87,6 +100,20 @@ const VendorInvoiceSchema = new Schema<IVendorInvoice>(
     primaryOrder: { type: Schema.Types.ObjectId, ref: "PrimaryOrder" },
     deliveryReceipt: { type: Schema.Types.ObjectId, ref: "DeliveryReceipt" },
     notes: { type: String },
+    poShortage: {
+      type: [
+        {
+          sku: { type: String, trim: true },
+          name: { type: String, required: true, trim: true },
+          ordered: { type: Number, default: 0 },
+          remainingBefore: { type: Number, default: 0 },
+          invoicedQty: { type: Number, default: 0 },
+          shortQty: { type: Number, default: 0 },
+          excessQty: { type: Number, default: 0 },
+        },
+      ],
+      default: undefined,
+    },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }
