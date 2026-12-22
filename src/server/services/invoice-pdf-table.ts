@@ -33,6 +33,12 @@ const firstNumber = (s: string) => {
 /** Extract positioned text lines per page (items clustered onto visual rows). */
 export async function extractPdfPages(buffer: Buffer): Promise<PositionedLine[][]> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // Hand pdf.js its worker code directly. Left alone it looks for pdf.worker.mjs on disk at run time, and a
+  // deployed build that traces only statically imported files does not ship it — the PDF then fails to open
+  // on the live site even though it opens fine locally.
+  const g = globalThis as { pdfjsWorker?: unknown };
+  // @ts-expect-error -- the worker module ships without type declarations
+  if (!g.pdfjsWorker) g.pdfjsWorker = await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer), disableFontFace: true }).promise;
   const pages: PositionedLine[][] = [];
   for (let p = 1; p <= doc.numPages; p++) {

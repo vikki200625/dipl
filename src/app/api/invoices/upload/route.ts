@@ -52,7 +52,10 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error("Invoice PDF upload failed:", err);
     const msg = err instanceof Error ? err.message : "";
-    if (/invalid|password|encrypted|worker/i.test(msg))
+    // A fault in the server's own PDF reader is not the user's file: say so, so it is reported rather than blamed on the PDF.
+    if (/worker|cannot find module|DOMMatrix|Path2D|ImageData|canvas/i.test(msg))
+      return errorResponse("The server's PDF reader could not start — this is not a problem with your file. Please tell the administrator, and capture this bill manually for now.", "PDF_READER_UNAVAILABLE", 500);
+    if (/invalid|password|encrypted/i.test(msg))
       return errorResponse("That PDF could not be read (it may be scanned or password-protected) — capture it manually instead", "UNREADABLE_PDF", 422);
     return errorResponse("Could not read that PDF — capture it manually, or try again", "UNREADABLE_PDF", 422);
   }
