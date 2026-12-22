@@ -66,10 +66,40 @@ export async function transferableMaterials(projectId: string) {
     billingType: m.billingType,
     balance: m.balance,
     rate: m.rate,
+    rateExact: m.rateExact,
+    remainingBands: m.remainingBands,
   }));
 }
 
-type ResolvedLine = { materialId: string; quantity: number; rate: number; billingType: "billable" | "non-billable" };
+type ResolvedLine = {
+  materialId: string;
+  quantity: number;
+  rate: number;
+  /** Exact text of `rate`. */
+  rateText?: string;
+  /** For a project source: the batches still at site, oldest first. */
+  bands?: { quantity: number; rate: string }[];
+  billingType: "billable" | "non-billable";
+};
+
+/** Takes `qty` off the front of the batches (oldest first); any part they do not cover is at `fallback`. Exact. */
+function takeBands(bands: { quantity: number; rate: string }[], qty: number, fallback: string): IPriceBand[] {
+  const out: IPriceBand[] = [];
+  let need = X.exact(qty);
+  const push = (q: X.Exact, rate: X.Exact) => {
+    const value = X.mul(q, rate);
+    out.push({ rate: X.toNumber(rate), rateExact: X.toText(rate), quantity: X.toNumber(q), value: X.toNumber(value), valueExact: X.toText(value) });
+  };
+  for (const b of bands) {
+    if (!(X.cmp(need, X.exact(0)) > 0)) break;
+    const take = X.min(need, X.exact(b.quantity));
+    if (X.isZero(take)) continue;
+    push(take, X.exact(b.rate));
+    need = X.sub(need, take);
+  }
+  if (X.cmp(need, X.exact(0)) > 0) push(need, X.exact(fallback));
+  return out;
+}
 type PartyRef = { _id: mongoose.Types.ObjectId; name: string };
 type MaterialDoc = { _id: mongoose.Types.ObjectId; productId: string; name: string; make?: string; size?: string; unit: string; sheet?: string; countedUnit?: string; countedUnitSize?: number; billingType?: string };
 
@@ -136,7 +166,7 @@ async function resolveTransferLines(input: CreateTransferInput, freed: Map<strin
       if (l.quantity > balance + EPS)
         throw new TransferError(`Only ${balance} ${m.unit} of ${m.name} (${nature === "non-billable" ? "non-billable" : "billable"}) available at ${fromProject!.name}`);
       // Preserve the source row's billing nature on both legs of the transfer.
-      return { materialId: l.material, quantity: l.quantity, rate: row?.rate ?? 0, billingType: nature };
+      return { materialId: l.material, quantity: l.quantity, rate: row?.rate ?? 0, rateText: row?.rateExact, bands: row?.remainingBands, billingType: nature };
     });
   } else {
     const logs = await InventoryLog.find({ material: { $in: ids } }).lean();
@@ -210,9 +240,8 @@ async function writeTransferLines(
       bands = await consumeLots(m._id, r.quantity, String(log?.purchasePriceExact ?? r.rate));
       await refreshStockValue(m._id);
     } else {
-      const rate = X.exact(r.rate);
-      const value = X.mul(X.exact(r.quantity), rate);
-      bands = [{ rate: r.rate, rateExact: X.toText(rate), quantity: r.quantity, value: X.toNumber(value), valueExact: X.toText(value) }];
+      // Out of a project: the oldest batch still at site goes first, each at its own rate.
+      bands = takeBands(r.bands ?? [], r.quantity, r.rateText ?? String(r.rate));
     }
 
     for (const band of bands) {

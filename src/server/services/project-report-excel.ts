@@ -9,6 +9,8 @@ const TOTAL_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgC
 const OVER_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDEAEA" } };
 const SUMMARY_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFDEAEA" } };
 const RUPEE_FMT = '"₹"#,##0';
+/** Exact money: whole rupees show as ₹5,000.00, and any further decimals the price really has are kept. */
+const RUPEE_EXACT_FMT = '"₹"#,##0.00##########';
 const RED = { argb: "FFB42318" };
 const GREEN = { argb: "FF1F7A4D" };
 const INK = { argb: "FF16140E" };
@@ -187,8 +189,8 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
       balanceValue: m.balanceValue || null,
       unit: m.unit,
     });
-    row.getCell("rate").numFmt = RUPEE_FMT;
-    row.getCell("balanceValue").numFmt = RUPEE_FMT;
+    row.getCell("rate").numFmt = RUPEE_EXACT_FMT;
+    row.getCell("balanceValue").numFmt = RUPEE_EXACT_FMT;
     if (over) {
       row.eachCell((cell) => (cell.fill = OVER_FILL));
       row.font = { color: RED };

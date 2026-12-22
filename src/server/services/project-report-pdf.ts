@@ -1,10 +1,12 @@
 import PDFDocument from "pdfkit";
 import path from "path";
 import type { ProjectOverviewData } from "./project-overview";
-import { countedUnitOf } from "@/lib/format";
+import { countedUnitOf, inrText } from "@/lib/format";
 
 // PDFKit's built-in fonts (Helvetica etc.) only cover WinAnsi — no ₹ glyph — so the PDF
 // uses "Rs." instead of the ₹ symbol used on screen, to avoid missing-glyph boxes.
+/** Exact money for the material table: every digit kept, at least two decimals. */
+const rsText = (text: string | undefined, fallback: number) => inrText(text, fallback).replace("₹", "Rs. ").replace("−", "-");
 const rs = (n: number) => (n < 0 ? "-Rs. " : "Rs. ") + Math.round(Math.abs(n)).toLocaleString("en-IN");
 const rsShort = (n: number) => {
   const abs = Math.abs(n);
@@ -258,13 +260,13 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
   sectionTitle(doc, "Material position — billable", "Expected is what the job was planned to need; Allocated/Consumed/Returned come from the stock ledger. Free issues are listed separately below.");
   const matCols: Col[] = [
     { label: "Material", width: 140, render: (r) => `${r.name as string}\n${r.sku as string}` },
-    { label: "Rate", width: 46, align: "right", render: (r) => rs(r.rate as number) },
+    { label: "Rate", width: 46, align: "right", render: (r) => rsText(r.rateExact as string | undefined, r.rate as number) },
     { label: "Expected", width: 50, align: "right", render: (r) => ((r.planned as number) ? qty(r.planned as number, r.unit as string) : "—") },
     { label: "Alloc.", width: 62, align: "right", render: (r) => ((r.allocated as number) ? qty(r.allocated as number, r.unit as string) : "—") },
     { label: "Consumed", width: 54, align: "right", render: (r) => qty(r.consumed as number, r.unit as string) },
     { label: "Return", width: 54, align: "right", render: (r) => ((r.returned as number) ? qty(r.returned as number, r.unit as string) : "—") },
     { label: "Balance", width: 48, align: "right", render: (r) => ((r.balance as number) ? qty(r.balance as number, r.unit as string) : "—") },
-    { label: "Value", width: 61, align: "right", render: (r) => ((r.balanceValue as number) ? rs(r.balanceValue as number) : "—") },
+    { label: "Value", width: 61, align: "right", render: (r) => ((r.balanceValue as number) ? rsText(r.balanceValueExact as string | undefined, r.balanceValue as number) : "—") },
   ];
   const overRows = billable.filter((m) => m.planned > 0 && m.allocated > m.planned);
   drawTable(

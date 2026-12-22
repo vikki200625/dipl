@@ -23,6 +23,10 @@ export interface MaterialRow {
   countedUnitSize?: number;
   category: string;
   rate: number;
+  /** Exact text of `rate` (the price of the next unused batch). */
+  rateExact?: string;
+  /** What is still at site, oldest batch first, each at its own exact rate — never blended. */
+  remainingBands?: { quantity: number; rate: string }[];
   planned: number;
   allocated: number;
   consumed: number;
@@ -266,6 +270,8 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     m: { name: string; size?: string; unit: string; category: string; countedUnit?: string; countedUnitSize?: number };
   }>([
     { $match: { project: { $in: ids } } },
+    // Arrival order, then creation order: the batches of one item are costed oldest-first, deterministically.
+    { $sort: { deliveredAt: 1, date: 1, createdAt: 1, _id: 1 } },
     {
       $group: {
         _id: {
@@ -475,6 +481,11 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
       consumed: r4(row.consumed),
       returned: r4(row.returned),
       rate,
+      rateExact: returnedFifo.rest[0]?.rate ?? ordered[ordered.length - 1]?.rate ?? fallback,
+      remainingBands: [
+        ...returnedFifo.rest,
+        ...(X.cmp(gap, X.exact(0)) > 0 ? [{ quantity: X.toNumber(gap), rate: fallback }] : []),
+      ],
       balance: r4(balance),
       balanceValue: X.toNumber(balanceValue),
       balanceValueExact: X.toText(balanceValue),

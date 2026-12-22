@@ -55,13 +55,20 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
     apiFetch("/api/inventory/project-materials").then((j) => j.success && setGroups(j.data));
   }, []);
 
+  // Start from a clean slate each time the dialog opens (adjusted during render, not in an effect).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setPicked({});
+      setQtys({});
+      setError("");
+      setSearch("");
+    }
+  }
+
   useEffect(() => {
-    if (!open) return;
-    setPicked({});
-    setQtys({});
-    setError("");
-    setSearch("");
-    load();
+    if (open) load();
   }, [open, load]);
 
   async function dispatch(g: ProjectGroup) {

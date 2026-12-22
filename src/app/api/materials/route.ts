@@ -55,14 +55,22 @@ export async function GET(req: NextRequest) {
       Material.distinct("sheet", { isActive: true }),
       Material.distinct("category", { isActive: true }),
       InventoryLog.aggregate([
-        { $group: { _id: null, totalValue: { $sum: "$totalValue" }, totalQty: { $sum: "$quantity" } } },
+        {
+          $group: {
+            _id: null,
+            // Exact decimal sum of the lot-based values — never the rounded numeric mirror.
+            totalValue: { $sum: { $toDecimal: { $ifNull: ["$totalValueExact", { $toString: "$totalValue" }] } } },
+            totalQty: { $sum: "$quantity" },
+          },
+        },
       ]),
     ]);
     return successResponse({
       total: totalCount,
       sheets,
       categories,
-      stockValue: valueAgg[0]?.totalValue ?? 0,
+      stockValue: Number(valueAgg[0]?.totalValue?.toString() ?? 0),
+      stockValueExact: valueAgg[0]?.totalValue?.toString() ?? "0",
       stockQty: valueAgg[0]?.totalQty ?? 0,
     });
   }
