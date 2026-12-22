@@ -12,6 +12,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const user = await getAuthenticatedUser();
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
   if (!user.permissions.includes("project.edit")) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  // A Project Manager may only change the projects assigned to them.
+  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
+    return errorResponse("Project not found", "NOT_FOUND", 404);
   if (!mongoose.isValidObjectId(id) || !(await Project.exists({ _id: id, isDeleted: { $ne: true } })))
     return errorResponse("Project not found", "NOT_FOUND", 404);
 

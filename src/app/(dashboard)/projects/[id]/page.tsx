@@ -523,6 +523,7 @@ export default function ProjectDetailPage() {
           unit: m.unit,
           rate: m.rate,
           category: m.category,
+          size: m.size,
           billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
         })),
     [d]

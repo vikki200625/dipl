@@ -103,3 +103,56 @@ export async function consumeLots(
 export function bandsValue(bands: IPriceBand[]): X.Exact {
   return bands.reduce((acc, b) => X.add(acc, X.exact(b.valueExact ?? b.value)), X.exact(0));
 }
+
+/**
+ * A count correction downward: take the oldest lots first (FIFO, like a dispatch) and
+ * remember on each lot how much the correction took, so a later upward correction can
+ * put exactly those units back at their own rate.
+ */
+export async function removeForCorrection(material: mongoose.Types.ObjectId | string, quantity: number): Promise<IPriceBand[]> {
+  const bands = await consumeLots(material, quantity, "0");
+  for (const b of bands) if (b.lot) await StockLot.updateOne({ _id: b.lot }, { $inc: { correctionRemoved: b.quantity } });
+  return bands;
+}
+
+/**
+ * A count correction upward. Units an earlier correction took out go back first, into the
+ * same lots at their original rates, oldest lot first (the reverse of how they were taken),
+ * so undoing a mistaken correction never re-prices stock. Only what is left beyond that is
+ * genuinely new stock and becomes a new lot at the current price.
+ */
+export async function restoreForCorrection(input: {
+  material: mongoose.Types.ObjectId;
+  productId: string;
+  quantity: number;
+  rate: string | number;
+  referenceNo: string;
+}): Promise<void> {
+  let need = X.exact(input.quantity);
+  const lots = await StockLot.find({ material: input.material, correctionRemoved: { $gt: 0 } })
+    .sort({ receivedAt: 1, createdAt: 1, _id: 1 })
+    .lean<{ _id: mongoose.Types.ObjectId; remaining: number; correctionRemoved: number }[]>();
+  for (const lot of lots) {
+    if (!(X.cmp(need, X.exact(0)) > 0)) break;
+    const back = X.min(need, X.exact(lot.correctionRemoved));
+    const res = await StockLot.updateOne(
+      { _id: lot._id, remaining: lot.remaining, correctionRemoved: lot.correctionRemoved },
+      {
+        $set: {
+          remaining: X.toNumber(X.add(X.exact(lot.remaining), back)),
+          correctionRemoved: X.toNumber(X.sub(X.exact(lot.correctionRemoved), back)),
+        },
+      }
+    );
+    if (res.modifiedCount !== 1) continue;
+    need = X.sub(need, back);
+  }
+  if (X.cmp(need, X.exact(0)) > 0)
+    await receiveLot({
+      material: input.material,
+      productId: input.productId,
+      quantity: X.toNumber(need),
+      rate: input.rate,
+      referenceNo: input.referenceNo,
+    });
+}

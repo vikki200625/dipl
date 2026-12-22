@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
-import { inrRate, inrText, qty, shortDate } from "@/lib/format";
+import { inrRate, inrText, qty, shortDate, inrFull } from "@/lib/format";
 import { mulTexts, sumTexts } from "@/lib/exact-money";
 
 interface Vendor {
@@ -69,16 +69,6 @@ interface InvoiceRow {
   gstPercent: number;
   amount: number;
 }
-/** Exact decimal text as ₹ with Indian digit grouping — every digit kept, nothing rounded. */
-function rupeesExact(text: string): string {
-  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
-  if (!m) return `₹${text}`;
-  const [, sign, int, frac] = m;
-  const grouped = int.length <= 3 ? int : int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + int.slice(-3);
-  const f = frac ? frac.replace(/0+$/, "") : "";
-  return `${sign}₹${grouped}${f ? "." + f : ""}`;
-}
-
 /** Before-GST, GST and after-GST amounts with the working shown, all in exact decimals (display rounds to 2). */
 function AmountCalc({ quantity, rate, gstPercent }: { quantity: number; rate: number; gstPercent: number | null }) {
   const before = mulTexts(quantity, rate);
@@ -87,18 +77,18 @@ function AmountCalc({ quantity, rate, gstPercent }: { quantity: number; rate: nu
   return (
     <div className="space-y-0.5 text-[12px] leading-snug text-ink-600">
       <div>
-        <span className="text-ink-500">Before GST:</span> {quantity} × {rupeesExact(String(rate))} ={" "}
-        <span className="font-medium text-ink-900">{rupeesExact(before)}</span>
+        <span className="text-ink-500">Before GST:</span> {quantity} × {inrFull(String(rate))} ={" "}
+        <span className="font-medium text-ink-900">{inrFull(before)}</span>
       </div>
       {gst !== null && after !== null ? (
         <>
           <div>
-            <span className="text-ink-500">GST {gstPercent}%:</span> {rupeesExact(before)} × {gstPercent}% ={" "}
-            <span className="font-medium text-ink-900">{rupeesExact(gst)}</span>
+            <span className="text-ink-500">GST {gstPercent}%:</span> {inrFull(before)} × {gstPercent}% ={" "}
+            <span className="font-medium text-ink-900">{inrFull(gst)}</span>
           </div>
           <div>
-            <span className="text-ink-500">After GST:</span> {rupeesExact(before)} + {rupeesExact(gst)} ={" "}
-            <span className="font-semibold text-ink-900">{rupeesExact(after)}</span>
+            <span className="text-ink-500">After GST:</span> {inrFull(before)} + {inrFull(gst)} ={" "}
+            <span className="font-semibold text-ink-900">{inrFull(after)}</span>
           </div>
         </>
       ) : (
@@ -122,9 +112,9 @@ function BilledTotals({ invoices, unit }: { invoices: InvoiceRow[]; unit: string
       <div className="font-semibold text-ink-900">
         Total billed across {invoices.length} bill{invoices.length === 1 ? "" : "s"}: {qty(items, unit)}
       </div>
-      <div>Before GST: {befores.map((b) => rupeesExact(b)).join(" + ")} = <span className="font-medium text-ink-900">{rupeesExact(before)}</span></div>
-      <div>GST: {gsts.map((g) => rupeesExact(g)).join(" + ")} = <span className="font-medium text-ink-900">{rupeesExact(gst)}</span></div>
-      <div>After GST: {rupeesExact(before)} + {rupeesExact(gst)} = <span className="font-semibold text-ink-900">{rupeesExact(after)}</span></div>
+      <div>Before GST: {befores.map((b) => inrFull(b)).join(" + ")} = <span className="font-medium text-ink-900">{inrFull(before)}</span></div>
+      <div>GST: {gsts.map((g) => inrFull(g)).join(" + ")} = <span className="font-medium text-ink-900">{inrFull(gst)}</span></div>
+      <div>After GST: {inrFull(before)} + {inrFull(gst)} = <span className="font-semibold text-ink-900">{inrFull(after)}</span></div>
     </div>
   );
 }
@@ -686,7 +676,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
                         <tr key={l._id} className={l.remaining <= 0 ? "text-ink-400" : "text-ink-700"}>
                           <td className="whitespace-nowrap px-4 py-3">{shortDate(l.receivedAt)}</td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px]">{l.referenceNo ?? "—"}</td>
-                          <td className="whitespace-nowrap px-4 py-3 font-medium">{rupeesExact(l.rateExact ?? String(l.rate))}</td>
+                          <td className="whitespace-nowrap px-4 py-3 font-medium">{inrFull(l.rateExact ?? String(l.rate))}</td>
                           <td className="whitespace-nowrap px-4 py-3">{qty(l.quantity, d.material.unit)}</td>
                           <td className="whitespace-nowrap px-4 py-3">{qty(taken, d.material.unit)}</td>
                           <td className="whitespace-nowrap px-4 py-3 font-medium">{l.remaining <= 0 ? "Used up" : qty(l.remaining, d.material.unit)}</td>
@@ -733,7 +723,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
                         <p className="mt-1 text-[12px] text-ink-500">
                           From batches:{" "}
                           {m.priceBands
-                            .map((b) => `${qty(b.quantity, d.material.unit)} @ ${rupeesExact(b.rateExact ?? String(b.rate))}${b.referenceNo ? ` (${b.referenceNo})` : ""}`)
+                            .map((b) => `${qty(b.quantity, d.material.unit)} @ ${inrFull(b.rateExact ?? String(b.rate))}${b.referenceNo ? ` (${b.referenceNo})` : ""}`)
                             .join(" + ")}
                         </p>
                       )}

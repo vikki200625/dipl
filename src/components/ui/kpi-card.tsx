@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { clsx } from "clsx";
 import type { LucideIcon } from "lucide-react";
 import { useCountUp } from "@/hooks/use-count-up";
@@ -16,6 +17,9 @@ interface KpiCardProps {
   decimals?: number;
   prefix?: string;
   suffix?: string;
+  /** Makes the card tappable: opens something (onClick) or goes to a page (href). */
+  onClick?: () => void;
+  href?: string;
 }
 
 const toneCls = {
@@ -38,6 +42,8 @@ export function KpiCard({
   decimals = 0,
   prefix,
   suffix,
+  onClick,
+  href,
 }: KpiCardProps) {
   const numeric = typeof value === "number" ? value : 0;
   const counted = useCountUp(numeric);
@@ -48,11 +54,18 @@ export function KpiCard({
         : Math.round(counted).toLocaleString("en-IN")
       : value;
 
-  return (
-    <div
-      className={clsx("card-pad", animate && "ceo-rise ceo-hover ceo-shine", className)}
-      style={animate ? { animationDelay: `${index * 60}ms` } : undefined}
-    >
+  const tappable = !!onClick || !!href;
+  const cls = clsx(
+    "card-pad block text-left",
+    // Buttons centre their content vertically; keep tappable cards top-aligned like the rest.
+    onClick && "flex flex-col justify-start",
+    animate && "ceo-rise ceo-hover ceo-shine",
+    tappable && "w-full cursor-pointer transition-colors hover:bg-paper-100/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink-900",
+    className
+  );
+  const style = animate ? { animationDelay: `${index * 60}ms` } : undefined;
+  const body = (
+    <>
       <div className="flex items-start justify-between gap-3">
         <div className="label">{title}</div>
         {Icon && (
@@ -77,6 +90,23 @@ export function KpiCard({
         </div>
       )}
       {animate && <div className="ceo-accent" style={{ animationDelay: `${index * 60 + 300}ms` }} />}
+    </>
+  );
+  if (href)
+    return (
+      <Link href={href} className={cls} style={style}>
+        {body}
+      </Link>
+    );
+  if (onClick)
+    return (
+      <button type="button" onClick={onClick} className={cls} style={style}>
+        {body}
+      </button>
+    );
+  return (
+    <div className={cls} style={style}>
+      {body}
     </div>
   );
 }

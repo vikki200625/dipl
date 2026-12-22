@@ -43,10 +43,14 @@ export async function GET(req: NextRequest) {
   await connectDB();
   const user = await getAuthenticatedUser();
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
-  if (!user.permissions.includes("product.view"))
+  // Anyone who raises requirements (e.g. a Project Manager) may search the godown to pick
+  // items, but only through a pick-list view: no purchase prices, stock values or summary.
+  const fullView = user.permissions.includes("product.view");
+  if (!fullView && !user.permissions.includes("purchase_request.create"))
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   const params = req.nextUrl.searchParams;
+  if (!fullView && params.get("summary") === "true") return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   // Summary mode — return counts per sheet/category + total stock value
   if (params.get("summary") === "true") {
@@ -128,6 +132,25 @@ export async function GET(req: NextRequest) {
       addedAt: log?.addedAt ?? null,
     };
   });
+
+  if (!fullView) {
+    const picker = enriched.map((m) => ({
+      _id: m._id,
+      productId: m.productId,
+      name: m.name,
+      size: m.size,
+      make: m.make,
+      modelNo: m.modelNo,
+      category: m.category,
+      subCategory: m.subCategory,
+      unit: m.unit,
+      billingType: m.billingType,
+      countedUnit: m.countedUnit,
+      countedUnitSize: m.countedUnitSize,
+      available: m.available,
+    }));
+    return paginatedResponse(picker, total, page, limit);
+  }
 
   return paginatedResponse(enriched, total, page, limit);
 }

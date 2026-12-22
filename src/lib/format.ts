@@ -136,3 +136,13 @@ export function ordinal(n: number) {
   const v = n % 100;
   return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
 }
+
+/** Exact decimal text as ₹ with Indian digit grouping — every digit kept, nothing rounded. */
+export function inrFull(text: string): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!m) return `₹${text}`;
+  const [, sign, int, frac] = m;
+  const grouped = int.length <= 3 ? int : int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + int.slice(-3);
+  const f = frac ? frac.replace(/0+$/, "") : "";
+  return `${sign}₹${grouped}${f ? "." + f : ""}`;
+}

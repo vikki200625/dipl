@@ -7,6 +7,10 @@ import { AuditLog } from "@/server/models/audit-log";
 import { Material } from "@/server/models/material";
 import { computeEconomics } from "@/server/services/project-economics";
 import { listDeleted } from "@/server/services/recycle";
+import { DeliveryIssue } from "@/server/models/delivery-issue";
+import { MaterialShortage } from "@/server/models/material-shortage";
+import { billStatusFor } from "@/server/services/bill-status";
+import { boqUsage } from "@/server/services/boq-overrun";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 
 export async function GET() {
@@ -49,7 +53,7 @@ export async function GET() {
     ProjectSiteLog.countDocuments({ type: "dispatch", date: todayFilter }),
     ProjectSiteLog.find({ type: "dispatch", date: todayFilter })
       .populate("project", "projectId name")
-      .populate("material", "name unit")
+      .populate("material", "name size unit")
       .sort({ date: -1 })
       .limit(10)
       .lean(),
@@ -236,6 +240,43 @@ export async function GET() {
     };
   });
 
+  // Issues reported from site over the WhatsApp bot ("Report an issue" on a delivery message), per project.
+  const [openIssues, issuesToday, issueDetails, openShortages, billOrders] = await Promise.all([
+    DeliveryIssue.countDocuments({ status: "open" }),
+    DeliveryIssue.countDocuments({ createdAt: todayFilter }),
+    DeliveryIssue.find({ status: "open" })
+      .select("-photo")
+      .populate("project", "projectId name")
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean(),
+    MaterialShortage.countDocuments({ status: "open" }),
+    PrimaryOrder.find({ isDeleted: { $ne: true }, status: { $in: ["partial", "delivered"] } })
+      .select("lines")
+      .lean<{ _id: unknown; lines?: { lineId?: string; quantity?: number; receivedQty?: number }[] }[]>(),
+  ]);
+  const issueProjects = new Set(
+    (await DeliveryIssue.distinct("project", { status: "open" })).map((id: unknown) => String(id))
+  ).size;
+  const billsPending = [...(await billStatusFor(billOrders)).values()].filter((b) => b.pending).length;
+
+  // Projects where an item has been asked for beyond its expected (BOQ) quantity.
+  const overItems = [...(await boqUsage()).values()].filter((u) => u.asked > u.planned);
+  const overProjectDocs = overItems.length
+    ? await Project.find({ _id: { $in: [...new Set(overItems.map((u) => u.projectId))] }, isDeleted: { $ne: true } })
+        .select("projectId name")
+        .lean<{ _id: unknown; projectId: string; name: string }[]>()
+    : [];
+  const overBoq = overProjectDocs
+    .map((p) => {
+      const items = overItems
+        .filter((u) => u.projectId === String(p._id))
+        .map((u) => ({ name: u.name, size: u.size, unit: u.unit, planned: u.planned, asked: u.asked, over: Math.round((u.asked - u.planned) * 10000) / 10000 }))
+        .sort((a, b) => b.over / b.planned - a.over / a.planned);
+      return { id: String(p._id), projectId: p.projectId, name: p.name, items };
+    })
+    .sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
+
   return successResponse({
     deletions,
     deletionCount: deletions.length,
@@ -254,6 +295,13 @@ export async function GET() {
       poValueToday: totalPOValue,
       totalPOs,
       totalPOsValue,
+      openIssues,
+      issuesToday,
+      issueProjects,
+      issueDetails,
+      openShortages,
+      billsPending,
+      overBoq,
     },
     inventory: {
       addedToday: newMaterialsToday + stockReturnsToday,

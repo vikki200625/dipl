@@ -79,7 +79,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
   ADMIN: [...ALL_PERMISSIONS],
   // Project Manager is scoped to the Projects page only, and within it to the
   // specific projects assigned on their user record (see User.assignedProjects).
-  PROJECT_MANAGER: ["project.view"],
+  // On those projects they also edit expected materials, raise requirements, confirm
+  // arrivals and transfer material; every one of those routes enforces the assigned-project scope.
+  PROJECT_MANAGER: ["project.view", "project.edit", "purchase_request.create", "inventory.transfer"],
   // Procurement sees Projects, Inventory, GRN, Procurement, Profitability, Reports,
   // Low stock, Stock ledger, Dispatched, Delivery issues, SKU master and Challans —
   // view-only everywhere except raising a PO (see ROLE_PAGE_ALLOWLIST in navigation.ts).

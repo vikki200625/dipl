@@ -12,14 +12,17 @@ import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { usePermission } from "@/hooks/use-permission";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import { PO_LETTERHEAD } from "@/config/brand";
-import { inr, qtyDual, countedUnitOf, shortDate } from "@/lib/format";
+import { inr, inrFull, qtyDual, countedUnitOf, shortDate } from "@/lib/format";
+import { mulTexts, sumTexts } from "@/lib/exact-money";
 import { rupeesInWords } from "@/lib/number-words";
+import { ChallanPricingSummary } from "./challan-pricing-summary";
 
 interface Line {
   _id: string;
   productId: string;
   quantity: number;
   rate: number;
+  rateExact?: string;
   value: number;
   deliveryStatus: "in_transit" | "delivered";
   billingType?: "billable" | "non-billable";
@@ -325,6 +328,10 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
   const totalQty = rows.reduce((s, r) => s + r.quantity, 0);
   const totalTaxable = rows.reduce((s, r) => s + r.taxable, 0);
   const grand = rows.reduce((s, r) => s + r.total, 0);
+  // What the goods on this challan cost us at their batch rates, free issue included (exact, screen only).
+  const costOf = (r: { quantity: number; rate: number; rateExact?: string }) => mulTexts(r.quantity, r.rateExact ?? String(r.rate ?? 0));
+  const costTotal = sumTexts(rows.map(costOf));
+  const freeCostTotal = sumTexts(rows.filter((r) => r.free).map(costOf));
   const sent = rows.filter((r) => r.deliveryStatus === "in_transit").length;
   const paperRows = Math.max(5, rows.length);
 
@@ -406,8 +413,8 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                           <th className="th w-10">#</th>
                           <th className="th">Description</th>
                           <th className="th text-right">Qty</th>
+                          <th className="th text-right">Rate (batch)</th>
                           <th className="th text-right">Taxable value</th>
-                          <th className="th text-right">Total</th>
                           <th className="th">Status</th>
                         </tr>
                       </thead>
@@ -427,8 +434,17 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                               )}
                             </td>
                             <td className="tdn">{qtyDual(r.quantity, r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize)}</td>
-                            <td className="tdn">{r.free ? "—" : inr(r.taxable)}</td>
-                            <td className="tdn font-medium">{r.free ? "—" : inr(r.total)}</td>
+                            <td className="tdn">{inrFull(r.rateExact ?? String(r.rate ?? 0))}</td>
+                            <td className="tdn">
+                              {r.free ? (
+                                <span className="text-ink-400" title="Free issue — at cost, not charged">
+                                  {inrFull(costOf(r))}
+                                  <span className="block text-[11px]">at cost, not charged</span>
+                                </span>
+                              ) : (
+                                inr(r.taxable)
+                              )}
+                            </td>
                             <td className="td">
                               <Chip tone={r.free ? "green" : r.deliveryStatus === "delivered" ? "green" : "blue"}>
                                 {r.free ? "Free issue" : r.deliveryStatus === "delivered" ? "Delivered" : "In transit"}
@@ -437,11 +453,27 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                           </tr>
                         ))}
                       </tbody>
+                      <tfoot>
+                        <tr className="bg-paper-100/60 font-semibold text-ink-900">
+                          <td className="td" colSpan={2}>Total</td>
+                          <td className="tdn">{totalQty.toLocaleString("en-IN")}</td>
+                          <td className="tdn" />
+                          <td className="tdn">{inrFull(sumTexts(rows.map(costOf)))}</td>
+                          <td className="td" />
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper-200 px-5 py-3 text-[13px]">
                     <span className="text-ink-400">{rupeesInWords(grand)}</span>
                     <span className="font-semibold text-ink-900 tnum">Total {inr(grand)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper-200 bg-paper-100/60 px-5 py-3 text-[13px]">
+                    <span className="text-ink-500">
+                      Cost of goods sent, at batch rates
+                      {freeCostTotal !== "0" && <> · free issue {inrFull(freeCostTotal)}</>}
+                    </span>
+                    <span className="font-semibold text-ink-900 tnum">{inrFull(costTotal)}</span>
                   </div>
                 </section>
               </div>
@@ -485,6 +517,8 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                     {consigneeStateLabel && ` · ${consigneeStateLabel}`}
                   </div>
                 </section>
+
+                <ChallanPricingSummary rows={rows} gstPercent={g} intraState={intraState} />
               </div>
             </div>
           </>

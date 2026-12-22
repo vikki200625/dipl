@@ -23,6 +23,11 @@ interface Material {
   delivered: number;
   complimentary: boolean;
   available: number;
+  /** Expected (BOQ) quantity for this project, null when the item is not on the BOQ. */
+  planned: number | null;
+  asked: number | null;
+  /** The part of `requested` beyond the expected quantity. */
+  overBoq: number;
   requests: { id: string; day: string; quantity: number }[];
 }
 interface ProjectGroup {
@@ -206,7 +211,17 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
                             {m.requested > 0 ? (
                               <span className="inline-flex items-center gap-1">
                                 {short && <AlertTriangle className="h-3.5 w-3.5 text-warn" aria-label="More than in stock" />}
-                                {qtyDual(m.requested, m.unit, m.name, m.countedUnit, m.countedUnitSize)}
+                                {m.overBoq > 0 ? (
+                                  <span
+                                    title={`${m.overBoq} over the BOQ: expected ${m.planned}, asked ${m.asked} in all`}
+                                  >
+                                    {m.requested - m.overBoq}
+                                    <span className="font-semibold text-neg">+{m.overBoq}</span> {m.unit}
+                                    <span className="ml-1 text-[11px] text-neg">over BOQ</span>
+                                  </span>
+                                ) : (
+                                  qtyDual(m.requested, m.unit, m.name, m.countedUnit, m.countedUnitSize)
+                                )}
                               </span>
                             ) : (
                               "—"

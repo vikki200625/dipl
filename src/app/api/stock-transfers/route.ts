@@ -35,7 +35,9 @@ export function parseTransferBody(body: Record<string, unknown>): CreateTransfer
 export function transferInPmScope(user: { role: string; assignedProjects?: unknown[] }, input: CreateTransferInput): boolean {
   if (user.role !== "PROJECT_MANAGER") return true;
   const assigned = (user.assignedProjects || []).map(String);
-  if (input.fromType === "project" && !assigned.includes(String(input.fromProject))) return false;
+  // Taking stock out of the godown is a dispatch: a PM raises a Requirement for that instead.
+  if (input.fromType !== "project") return false;
+  if (!assigned.includes(String(input.fromProject))) return false;
   if (input.toType === "project" && !assigned.includes(String(input.toProject))) return false;
   return true;
 }

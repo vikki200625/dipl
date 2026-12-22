@@ -2,6 +2,7 @@ import { connectDB } from "@/server/db/connection";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+import { boqUsage, boqKey, overPart } from "@/server/services/boq-overrun";
 
 interface Group {
   _id: { project: unknown; material: unknown };
@@ -58,6 +59,8 @@ export async function GET() {
     .select("material quantityToDispatch")
     .lean<{ material: unknown; quantityToDispatch: number }[]>();
   const available = new Map(logs.map((l) => [String(l.material), l.quantityToDispatch]));
+  // Expected (BOQ) vs asked, so the dialog can show the part of a request that goes over the BOQ.
+  const usage = await boqUsage([...new Set(groups.map((g) => String(g.project._id)))]);
 
   const projects = new Map<string, { project: Group["project"]; materials: unknown[]; pending: number }>();
   for (const g of groups) {
@@ -67,6 +70,7 @@ export async function GET() {
     const key = String(g.project._id);
     const entry = projects.get(key) ?? { project: g.project, materials: [], pending: 0 };
     entry.pending += g.requested;
+    const boq = usage.get(boqKey(key, g.material.productId));
     entry.materials.push({
       materialId: String(g.material._id),
       productId: g.material.productId,
@@ -81,6 +85,9 @@ export async function GET() {
       complimentary: g.complimentary,
       rate: g.rate,
       available: available.get(String(g.material._id)) ?? 0,
+      planned: boq?.planned ?? null,
+      asked: boq?.asked ?? null,
+      overBoq: overPart(g.requested, boq),
       requests: g.requests.map((r) => ({ id: String(r.id), day: r.day, quantity: r.quantity })),
     });
     projects.set(key, entry);

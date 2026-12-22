@@ -52,7 +52,7 @@ async function sync() {
   }
 
   const adminId = await upsertRole("ADMIN", "Admin", "Full system access", ALL_PERMISSIONS);
-  await upsertRole("PROJECT_MANAGER", "Project Manager", "View their assigned projects only", ["project.view"]);
+  await upsertRole("PROJECT_MANAGER", "Project Manager", "Their assigned projects: view, edit, raise requirements, confirm arrivals, transfer material", ["project.view", "project.edit", "purchase_request.create", "inventory.transfer"]);
   await upsertRole("PROCUREMENT", "Procurement", "Projects, inventory, GRN, procurement, profitability and reports", [
     "project.view",
     "inventory.view",

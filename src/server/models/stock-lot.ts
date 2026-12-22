@@ -15,6 +15,7 @@ export interface IStockLot extends Document {
   productId: string;                 // copied from Material for quick lookup
   quantity: number;                  // received quantity
   remaining: number;                 // not yet issued to a project
+  correctionRemoved?: number;        // taken out by count corrections and not yet put back
   rate: number;                      // numeric mirror of rateExact, for legacy reads only
   rateExact?: string;                // exact per-unit PO rate as decimal text — the source of truth
   referenceNo?: string;              // PO / order number
@@ -31,6 +32,7 @@ const StockLotSchema = new Schema<IStockLot>(
     productId: { type: String, required: true, trim: true },
     quantity: { type: Number, required: true, min: 0 },
     remaining: { type: Number, required: true, min: 0 },
+    correctionRemoved: { type: Number, min: 0 },
     rate: { type: Number, required: true, default: 0 },
     rateExact: { type: String, trim: true },
     referenceNo: { type: String, trim: true },

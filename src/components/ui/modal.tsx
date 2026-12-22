@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 interface ModalProps {
@@ -38,7 +39,7 @@ export function Modal({ open, onClose, title, children, maxWidth = "max-w-lg" }:
 
   if (!open) return null;
 
-  return (
+  const dialog = (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
       <div className="fixed inset-0 bg-[#0e0c0a]/50 backdrop-blur-[1px]" onClick={onClose} />
       <div className={`relative w-full ${maxWidth} card shadow-lift max-h-[92dvh] flex flex-col`}>
@@ -56,4 +57,7 @@ export function Modal({ open, onClose, title, children, maxWidth = "max-w-lg" }:
       </div>
     </div>
   );
+  // Render at the end of <body>: an ancestor with a transform (entrance animations, hover lifts)
+  // would otherwise trap the fixed backdrop inside that ancestor instead of covering the screen.
+  return typeof document === "undefined" ? dialog : createPortal(dialog, document.body);
 }

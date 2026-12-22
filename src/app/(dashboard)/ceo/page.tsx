@@ -14,6 +14,10 @@ import {
   ShoppingCart,
   Truck,
   Trash2,
+  MessageSquareWarning,
+  FileWarning,
+  PackageX,
+  ReceiptText,
 } from "lucide-react";
 import {
   Area,
@@ -36,11 +40,13 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { ActiveChallansCard } from "@/components/challans/active-challans-card";
 import { OverdueDeliveriesCard } from "@/components/procurement/overdue-deliveries-card";
 import { Reveal } from "@/components/ceo/reveal";
+import { PulseMoreModal, type MoreKind, type OverBoqProject } from "@/components/ceo/pulse-more-modal";
+import { PulseDetailsModal, type PulseDetails, type PulseKind } from "@/components/ceo/pulse-details-modal";
 import { apiFetch } from "@/hooks/use-api";
 import { inrShort, shortDate } from "@/lib/format";
 import { useCountUp } from "@/hooks/use-count-up";
 
-interface TodayData {
+interface TodayData extends PulseDetails {
   dispatches: number;
   posRaised: number;
   posDueToday: number;
@@ -51,6 +57,12 @@ interface TodayData {
   poValueToday: number;
   totalPOs: number;
   totalPOsValue: number;
+  openIssues?: number;
+  issuesToday?: number;
+  issueProjects?: number;
+  openShortages?: number;
+  billsPending?: number;
+  overBoq?: OverBoqProject[];
 }
 
 interface Financial {
@@ -342,6 +354,8 @@ function ProjectChart({ projects }: { projects: Analytics["topProjects"] }) {
 export default function CeoDashboardPage() {
   const [data, setData] = useState<CeoData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [pulse, setPulse] = useState<PulseKind | null>(null);
+  const [more, setMore] = useState<MoreKind | null>(null);
 
   useEffect(() => {
     apiFetch("/api/dashboard/ceo").then((j) => {
@@ -401,6 +415,86 @@ export default function CeoDashboardPage() {
         }
       />
 
+      <Reveal delay={0}>
+      <section>
+        <SectionHeader title="Today's pulse" description="What moved today across operations." />
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+          <ActiveChallansCard />
+          <OverdueDeliveriesCard />
+          <KpiCard title="Dispatches today" value={t.dispatches} icon={Send} animate index={0} subtitle="Materials dispatched from inventory" tone={t.dispatches > 0 ? "pos" : "default"} onClick={() => setPulse("dispatches")} />
+          <KpiCard title="POs raised today" value={t.posRaised} icon={ShoppingCart} animate index={1} subtitle={t.poValueToday > 0 ? `Worth ${inrShort(t.poValueToday)}` : "No orders placed"} tone={t.posRaised > 0 ? "pos" : "default"} onClick={() => setPulse("posRaised")} />
+          <KpiCard title="Deliveries due today" value={t.posDueToday} icon={Truck} animate index={2} subtitle="POs expected to arrive today" tone={t.posDueToday > 0 ? "warn" : "default"} onClick={() => setPulse("posDue")} />
+          <KpiCard title="New projects" value={t.newProjects} icon={FolderKanban} animate index={3} subtitle={`${t.activeProjects} active total`} tone={t.newProjects > 0 ? "pos" : "default"} onClick={() => setPulse("newProjects")} />
+          <KpiCard title="Low stock items" value={t.lowStock} icon={AlertTriangle} animate index={4} subtitle="Below reorder threshold" tone={t.lowStock > 0 ? "neg" : "pos"} onClick={() => setMore("lowStock")} />
+          <KpiCard title="In transit" value={t.pendingDeliveries} icon={Clock} animate index={5} subtitle="Dispatched, awaiting site delivery" tone={t.pendingDeliveries > 0 ? "warn" : "default"} onClick={() => setMore("inTransit")} />
+          <KpiCard title="Today's PO value" value={t.poValueToday > 0 ? inrShort(t.poValueToday) : "—"} icon={Activity} animate index={6} subtitle="Total purchase orders placed today" onClick={() => setPulse("posRaised")} />
+          <KpiCard title="Total POs" value={t.totalPOs} icon={FileStack} animate index={6} subtitle={t.totalPOsValue > 0 ? `${inrShort(t.totalPOsValue)} lifetime` : "No orders placed yet"} onClick={() => setMore("totalPos")} />
+          <KpiCard title="Deleted (30d)" value={data.deletionCount ?? deletions.length} icon={Trash2} animate index={7} subtitle="Projects and POs in recycle" tone={(data.deletionCount ?? 0) > 0 ? "warn" : "default"} onClick={() => setMore("deleted")} />
+          <KpiCard
+            title="Materials added today"
+            value={inventory?.addedToday ?? 0}
+            icon={PackagePlus}
+            animate
+            index={8}
+            subtitle={`${inventory?.newMaterialsToday ?? 0} new · ${inventory?.returnsToday ?? 0} returns`}
+            tone={(inventory?.addedToday ?? 0) > 0 ? "pos" : "default"}
+            onClick={() => setMore("materialsAdded")}
+          />
+          <KpiCard
+            title="Reported issues"
+            value={t.openIssues ?? 0}
+            icon={MessageSquareWarning}
+            animate
+            index={9}
+            subtitle={(t.openIssues ?? 0) > 0 ? `Open · ${t.issueProjects ?? 0} project${t.issueProjects === 1 ? "" : "s"} · ${t.issuesToday ?? 0} today` : "From site, via WhatsApp"}
+            tone={(t.openIssues ?? 0) > 0 ? "neg" : "pos"}
+            onClick={() => setPulse("issues")}
+          />
+          <KpiCard
+            title="Material shortages"
+            value={t.openShortages ?? 0}
+            icon={PackageX}
+            animate
+            index={10}
+            subtitle="Project needs not yet ordered"
+            tone={(t.openShortages ?? 0) > 0 ? "warn" : "default"}
+            onClick={() => setMore("shortages")}
+          />
+          <KpiCard
+            title="Bills pending"
+            value={t.billsPending ?? 0}
+            icon={ReceiptText}
+            animate
+            index={11}
+            subtitle="Delivered, supplier bill not captured"
+            tone={(t.billsPending ?? 0) > 0 ? "warn" : "default"}
+            onClick={() => setMore("billsPending")}
+          />
+          <KpiCard
+            title="Over the BOQ"
+            value={t.overBoq?.length ?? 0}
+            icon={FileWarning}
+            animate
+            index={12}
+            subtitle={
+              (t.overBoq?.length ?? 0) > 0
+                ? `Projects · ${t.overBoq!.reduce((n, p) => n + p.items.length, 0)} items asked beyond expected`
+                : "Every project within its BOQ"
+            }
+            tone={(t.overBoq?.length ?? 0) > 0 ? "neg" : "pos"}
+            onClick={() => setMore("overBoq")}
+          />
+        </div>
+        <PulseDetailsModal
+          kind={pulse}
+          count={pulse === "issues" ? t.openIssues ?? 0 : pulse === "dispatches" ? t.dispatches : pulse === "posRaised" ? t.posRaised : pulse === "posDue" ? t.posDueToday : t.newProjects}
+          data={t}
+          onClose={() => setPulse(null)}
+        />
+        <PulseMoreModal kind={more} onClose={() => setMore(null)} deleted={deletions} added={materialTrail} overBoq={t.overBoq} />
+      </section>
+      </Reveal>
+
       <Hero f={f} />
 
       <Reveal delay={60}>
@@ -436,36 +530,10 @@ export default function CeoDashboardPage() {
       </section>
       </Reveal>
 
-      <Reveal delay={180}>
-      <section>
-        <SectionHeader title="Today's pulse" description="What moved today across operations." />
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-          <ActiveChallansCard />
-          <OverdueDeliveriesCard />
-          <KpiCard title="Dispatches today" value={t.dispatches} icon={Send} animate index={0} subtitle="Materials dispatched from inventory" tone={t.dispatches > 0 ? "pos" : "default"} />
-          <KpiCard title="POs raised today" value={t.posRaised} icon={ShoppingCart} animate index={1} subtitle={t.poValueToday > 0 ? `Worth ${inrShort(t.poValueToday)}` : "No orders placed"} tone={t.posRaised > 0 ? "pos" : "default"} />
-          <KpiCard title="Deliveries due today" value={t.posDueToday} icon={Truck} animate index={2} subtitle="POs expected to arrive today" tone={t.posDueToday > 0 ? "warn" : "default"} />
-          <KpiCard title="New projects" value={t.newProjects} icon={FolderKanban} animate index={3} subtitle={`${t.activeProjects} active total`} tone={t.newProjects > 0 ? "pos" : "default"} />
-          <KpiCard title="Low stock items" value={t.lowStock} icon={AlertTriangle} animate index={4} subtitle="Below reorder threshold" tone={t.lowStock > 0 ? "neg" : "pos"} />
-          <KpiCard title="In transit" value={t.pendingDeliveries} icon={Clock} animate index={5} subtitle="Dispatched, awaiting site delivery" tone={t.pendingDeliveries > 0 ? "warn" : "default"} />
-          <KpiCard title="Today's PO value" value={t.poValueToday > 0 ? inrShort(t.poValueToday) : "—"} icon={Activity} subtitle="Total purchase orders placed today" />
-          <KpiCard title="Total POs" value={t.totalPOs} icon={FileStack} animate index={6} subtitle={t.totalPOsValue > 0 ? `${inrShort(t.totalPOsValue)} lifetime` : "No orders placed yet"} />
-          <KpiCard title="Deleted (30d)" value={data.deletionCount ?? deletions.length} icon={Trash2} animate index={7} subtitle="Projects and POs in recycle" tone={(data.deletionCount ?? 0) > 0 ? "warn" : "default"} />
-          <KpiCard
-            title="Materials added today"
-            value={inventory?.addedToday ?? 0}
-            icon={PackagePlus}
-            animate
-            index={8}
-            subtitle={`${inventory?.newMaterialsToday ?? 0} new · ${inventory?.returnsToday ?? 0} returns`}
-            tone={(inventory?.addedToday ?? 0) > 0 ? "pos" : "default"}
-          />
-        </div>
-      </section>
-      </Reveal>
 
       <Reveal delay={210}>
         <section>
+          <span id="inventory-trail" />
           <SectionHeader
             title="Inventory addition trail"
             description={`${inventory?.addedToday ?? 0} added today · ${inventory?.added30Days ?? 0} in the last 30 days — what was added, when, by whom and why.`}

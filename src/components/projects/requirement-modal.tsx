@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
-import { Check, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, Check, Search, Trash2, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
@@ -17,6 +17,7 @@ export interface RequirementMaterial {
   unit: string;
   rate: number;
   category?: string;
+  size?: string;
   /** Default billing tag for this material. */
   billingType?: "billable" | "non-billable";
 }
@@ -89,6 +90,7 @@ export function RequirementModal({
   const [extraOpen, setExtraOpen] = useState(false);
   const [extraSearch, setExtraSearch] = useState("");
   const [extraHits, setExtraHits] = useState<CatalogHit[]>([]);
+  const [extraSearched, setExtraSearched] = useState("");
 
   useEffect(() => {
     const term = extraSearch.trim();
@@ -96,7 +98,9 @@ export function RequirementModal({
     let live = true;
     const t = setTimeout(() => {
       apiFetch(`/api/materials?limit=15&search=${encodeURIComponent(term)}`).then((j) => {
-        if (live && j.success) setExtraHits(j.data);
+        if (!live) return;
+        setExtraHits(j.success ? j.data : []);
+        setExtraSearched(term);
       });
     }, 250);
     return () => {
@@ -105,21 +109,49 @@ export function RequirementModal({
     };
   }, [extraSearch, extraOpen]);
 
+  // Roles without catalogue access (e.g. Project Manager) still raise requirements from the
+  // project's own expected materials; only the whole-catalogue extra search is unavailable.
+  const [catalogBlocked, setCatalogBlocked] = useState(false);
   useEffect(() => {
     if (!open) return;
-    apiFetchAll("/api/materials").then(
-      (j) =>
-        j.success &&
-        setCatalog(
-          Object.fromEntries(
-            j.data.map((m: CatalogDetail & { _id: string }) => [
-              m._id,
-              { category: m.category, subCategory: m.subCategory, make: m.make, modelNo: m.modelNo, size: m.size, available: m.available },
-            ])
-          )
+    apiFetchAll("/api/materials").then((j) => {
+      if (!j.success) {
+        setCatalogBlocked(true);
+        return;
+      }
+      setCatalog(
+        Object.fromEntries(
+          j.data.map((m: CatalogDetail & { _id: string }) => [
+            m._id,
+            { category: m.category, subCategory: m.subCategory, make: m.make, modelNo: m.modelNo, size: m.size, available: m.available },
+          ])
         )
-    );
+      );
+    });
   }, [open]);
+
+  // Expected (BOQ) quantity and what was already asked for, by item code — to warn on going over.
+  const [boq, setBoq] = useState<Record<string, { planned: number; asked: number }>>({});
+  useEffect(() => {
+    if (!open) return;
+    apiFetch(`/api/projects/${projectId}/boq-usage`).then((j) => setBoq(j.success ? j.data : {}));
+  }, [open, projectId]);
+
+  /** Warn only: a request may go over the BOQ, but it should never do so unnoticed. */
+  function overNote(l: Line) {
+    const u = boq[l.sku];
+    const q = Number(l.quantity) || 0;
+    if (!u || q <= 0 || u.asked + q <= u.planned) return null;
+    const over = Math.round((u.asked + q - u.planned) * 10000) / 10000;
+    return (
+      <div className="mt-1 flex items-start gap-1 text-[11.5px] leading-snug text-neg" role="alert">
+        <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+        <span>
+          Over the BOQ by <b>{over} {l.unit}</b>: expected {u.planned}, already asked {u.asked}, this request {q}.
+        </span>
+      </div>
+    );
+  }
 
   // reset when the dialog is reopened
   const [openedWith, setOpenedWith] = useState(false);
@@ -142,7 +174,7 @@ export function RequirementModal({
     (m) =>
       !lines.some((l) => l.productId === m.productId) &&
       matchesSearch(
-        [m.name, m.sku, m.category, catalog[m.productId]?.size, catalog[m.productId]?.make, catalog[m.productId]?.modelNo],
+        [m.name, m.sku, m.category, catalog[m.productId]?.size ?? m.size, catalog[m.productId]?.make, catalog[m.productId]?.modelNo],
         search,
       ),
   );
@@ -324,7 +356,7 @@ export function RequirementModal({
             {dropdownOpen && results.length > 0 && (
               <div className="absolute z-10 mt-1 w-full max-h-96 overflow-y-auto card divide-y divide-paper-200 shadow-lg">
                 {results.map((m, i) => {
-                  const detail = catalog[m.productId];
+                  const detail = catalog[m.productId] ?? { size: m.size, category: m.category };
                   const specs = [detail?.make, detail?.modelNo, detail?.size].filter(Boolean).join(" · ");
                   return (
                     <button
@@ -373,17 +405,25 @@ export function RequirementModal({
                 {extraOpen ? "Hide" : "Add additional material"}
               </button>
             </div>
-            {extraOpen && (
+            {extraOpen && catalogBlocked && (
+              <p className="text-[12px] text-ink-500">
+                Your role can&apos;t search the full catalogue. Ask the office to add the item to this project&apos;s expected materials, then pick it above.
+              </p>
+            )}
+            {extraOpen && !catalogBlocked && (
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
                 <input
                   type="text"
                   autoFocus
-                  placeholder="Search the whole catalogue by name or code…"
+                  placeholder="Search godown items by name, size or code…"
                   value={extraSearch}
                   onChange={(e) => setExtraSearch(e.target.value)}
                   className="field !pl-8"
                 />
+                {extraSearch.trim().length > 0 && extraSearched === extraSearch.trim() && extraHits.length === 0 && (
+                  <p className="mt-1.5 text-[12px] text-ink-400">No godown items match &ldquo;{extraSearch.trim()}&rdquo;.</p>
+                )}
                 {extraSearch.trim().length > 0 && extraHits.length > 0 && (
                   <div className="absolute z-10 mt-1 w-full max-h-56 overflow-y-auto card divide-y divide-paper-200 shadow-lg">
                     {extraHits
@@ -396,11 +436,14 @@ export function RequirementModal({
                           className="w-full text-left px-3 py-2 flex items-center justify-between gap-3 hover:bg-paper-100"
                         >
                           <div className="min-w-0">
-                            <div className="text-[13px] font-medium text-ink-900 truncate">{h.name}</div>
-                            <div className="text-[11.5px] text-ink-400 font-mono">
-                              {h.productId}
-                              {h.size && ` · ${h.size}`}
+                            <div className="text-[13px] font-medium text-ink-900 truncate">
+                              {h.name}
+                              {h.size && <span className="font-normal text-ink-500"> · {h.size}</span>}
                             </div>
+                            <div className="text-[11.5px] text-ink-400 font-mono">{h.productId}</div>
+                          </div>
+                          <div className={clsx("shrink-0 text-right text-[12px] tnum", h.available > 0 ? "text-ink-700" : "text-neg")}>
+                            {h.available > 0 ? `${h.available} ${h.unit} in godown` : "Out of stock"}
                           </div>
                         </button>
                       ))}
@@ -427,6 +470,7 @@ export function RequirementModal({
                           {l.billingType === "non-billable" && <Chip tone="green">Non-billable</Chip>}
                         </div>
                         <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
+                        {overNote(l)}
                       </div>
                       <button
                         type="button"
@@ -504,7 +548,8 @@ export function RequirementModal({
                   </thead>
                   <tbody>
                     {lines.map((l, i) => {
-                      const detail = catalog[l.productId];
+                      const own = materials.find((m) => m.productId === l.productId);
+                      const detail = catalog[l.productId] ?? (own ? { size: own.size, category: own.category } : undefined);
                       const specs = [detail?.category, detail?.make, detail?.modelNo, detail?.size].filter(Boolean).join(" · ");
                       return (
                         <tr key={l.productId}>
@@ -516,6 +561,7 @@ export function RequirementModal({
                               </div>
                               <div className="text-[11px] text-ink-400 font-mono">{l.sku}</div>
                               {specs && <div className="text-[11px] text-ink-400">{specs}</div>}
+                              {overNote(l)}
                             </div>
                           </td>
                           <td className="px-2 py-1.5">
@@ -588,6 +634,16 @@ export function RequirementModal({
               className={clsx("field", !expectedDate && "!border-neg")}
             />
           </div>
+
+          {lines.some((l) => overNote(l)) && (
+            <div className="flex items-start gap-2 rounded-lg border border-neg/30 bg-neg/5 px-3 py-2 text-[12.5px] text-neg" role="alert">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                {lines.filter((l) => overNote(l)).length} item(s) go over this project&apos;s BOQ. You can still raise the
+                requirement; inventory will see the extra quantity marked in red.
+              </span>
+            </div>
+          )}
 
           {error && <p className="text-[12.5px] text-neg">{error}</p>}
 

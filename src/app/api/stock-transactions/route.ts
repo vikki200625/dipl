@@ -67,6 +67,8 @@ export async function POST(req: NextRequest) {
   const permission = TYPE_PERMISSION[type];
   if (!permission) return errorResponse("Unknown movement type", "VALIDATION_ERROR", 400);
   if (!user.permissions.includes(permission)) return errorResponse("Forbidden", "FORBIDDEN", 403);
+  // Project Managers move material only through project-scoped transfers, never raw godown ledger rows.
+  if (user.role === "PROJECT_MANAGER") return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   try {
     const txn = await recordMovement({ type, product, warehouse, quantity, project, site, notes, userId: user.id });

@@ -12,7 +12,7 @@ import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { Inventory } from "@/server/models/inventory";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
-import { receiveLot, consumeLots } from "@/server/services/stock-lots";
+import { removeForCorrection, restoreForCorrection } from "@/server/services/stock-lots";
 import { refreshStockValue, stockValueOf } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
 
@@ -435,8 +435,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       log.quantity = quantity;
       log.quantityToDispatch = quantity - sentOut;
       quantityDelta = delta;
-      // Each count change is costed as a batch: an increase is a new lot at the price in effect,
-      // a decrease takes the oldest lots first (FIFO), exactly like a dispatch.
+      // Each count change is costed by batch: a decrease takes the oldest lots first (FIFO), exactly
+      // like a dispatch; an increase first restores what earlier corrections took, then adds a new lot.
       // Run only after the stock line has saved, so a failed save never leaves lots changed on their own.
       const rate = log.purchasePriceExact ?? log.purchasePrice;
       const reasonText = quantityReason;
@@ -446,15 +446,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           for (const l of e.lots) await StockLot.updateOne({ _id: l.lot }, { $inc: { remaining: l.quantity } });
           await ProjectSiteLog.updateOne({ _id: e._id }, { $set: { reserved: false, priceBands: [] } });
         }
+        // Up: first put back what earlier corrections took out, at those lots' own rates;
+        // only stock beyond that is new and priced at the current rate. Down: oldest lots first.
         return delta > 0
-          ? receiveLot({
+          ? restoreForCorrection({
               material: material._id,
               productId: material.productId,
               quantity: delta,
               rate,
               referenceNo: `Count correction: ${reasonText}`,
             })
-          : consumeLots(material._id, -delta, "0");
+          : removeForCorrection(material._id, -delta);
       };
     }
   }
