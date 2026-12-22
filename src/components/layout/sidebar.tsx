@@ -10,6 +10,7 @@ import { navigation, ROLE_PAGE_ALLOWLIST, getHomeHref } from "@/config/navigatio
 import { BRAND } from "@/config/brand";
 import { LogoMark, IconThemeToggle } from "@/components/brand";
 import { Modal } from "@/components/ui/modal";
+import { apiFetch } from "@/hooks/use-api";
 import { GlobalSearch } from "./global-search";
 
 const COLLAPSIBLE_GROUPS = new Set(navigation.map((g) => g.label));
@@ -40,6 +41,27 @@ export function Sidebar() {
     ? [{ label: "Workspace", items: navigation.flatMap((g) => g.items).filter((i) => allowedHrefs.includes(i.href)) }]
     : navigation;
   const homeHref = getHomeHref(role);
+  const showsDispatches = permissions.includes("inventory.view") && (!allowedHrefs || allowedHrefs.includes("/dispatches"));
+  const [activeChallans, setActiveChallans] = useState(0);
+
+  // Same source as the "Active challans" card, so the two numbers always agree.
+  // Re-read on navigation and when the tab regains focus to keep it current.
+  useEffect(() => {
+    if (!showsDispatches) return;
+    let live = true;
+    const load = () =>
+      apiFetch("/api/challans/active")
+        .then((j) => {
+          if (live && j.success) setActiveChallans(j.data.length);
+        })
+        .catch(() => {});
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", load);
+    };
+  }, [showsDispatches, pathname]);
   const initial = session?.user?.name?.trim().charAt(0).toUpperCase() || "?";
 
   function toggleGroup(label: string) {
@@ -142,6 +164,15 @@ export function Sidebar() {
                       >
                         <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} />
                         <span className="truncate">{item.label}</span>
+                        {item.href === "/dispatches" && activeChallans > 0 && (
+                          <span
+                            title={`${activeChallans} active challan${activeChallans === 1 ? "" : "s"}`}
+                            className="ml-auto shrink-0 min-w-5 rounded-full bg-ink-900 px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none text-paper-50 tnum"
+                          >
+                            {activeChallans}
+                            <span className="sr-only"> active challans</span>
+                          </span>
+                        )}
                       </Link>
                     );
                   })}

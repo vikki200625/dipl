@@ -168,8 +168,11 @@ export default function DispatchesPage() {
       bucket.total += r.value;
       map.set(key, bucket);
     }
+    // newest on top: the project with the most recent dispatch leads
+    const latest = (rows: Dispatch[]) => rows.reduce((m, r) => (r.date > m ? r.date : m), "");
     return [...map.values()]
-      .sort((a, b) => b.total - a.total)
+      .map((g) => ({ ...g, latest: latest(g.rows) }))
+      .sort((a, b) => b.latest.localeCompare(a.latest) || b.total - a.total)
       .map((g) => ({ ...g, days: byDate(g.rows) }));
   }, [filtered]);
 
