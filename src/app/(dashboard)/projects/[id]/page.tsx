@@ -29,7 +29,8 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { inr, inrRate, inrShort, qty, qtyDual, shortDate } from "@/lib/format";
+import { inr, inrExact, inrPaise, inrRate, inrShort, inrText, priceBandText, qty, qtyDual, shortDate } from "@/lib/format";
+import { sumTexts } from "@/lib/exact-money";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 import { ProjectFormModal, type ProjectInput } from "../project-form";
 import { RequirementModal, type RequirementMaterial } from "@/components/projects/requirement-modal";
@@ -87,6 +88,14 @@ const MOVE_LABEL: Record<string, { label: string; tone: "blue" | "green" | "ambe
 const sourceLabel = (s: "vendor" | "inventory") => (s === "vendor" ? "Vendor" : "DIPL Godown");
 const sourceLabels = (m: MaterialRow) =>
   (m.issueSources.length ? m.issueSources : m.allocated > 0 || m.consumed > 0 ? (["inventory"] as const) : []).map(sourceLabel).join(" / ");
+
+/** Exact lot rates behind this material's movements — never a blended average. */
+const rateDisplay = (m: MaterialRow) =>
+  priceBandText(m.priceBreakdown) ??
+  (m.priceBreakdown.length === 1 ? inrExact(m.priceBreakdown[0].rate) : inrExact(m.rate));
+
+/** Exact allocated cost = sum of the lot bands themselves (paise-accurate), not qty × an average rate. */
+const bandValueText = (m: MaterialRow) => m.allocatedValueExact ?? String(m.allocatedValue);
 
 const COST_TONE: Record<string, "amber" | "violet" | "slate" | "blue"> = {
   labour: "amber",
@@ -181,9 +190,9 @@ function PriceBands({ bands, unit }: { bands: MaterialRow["priceBreakdown"]; uni
         <tbody>
           {bands.map((b, i) => (
             <tr key={`${b.rate}-${b.date?.toISOString?.() ?? ""}-${i}`}>
-              <td className="td !py-1 !text-[11.5px]">{inrRate(b.rate)}</td>
+              <td className="td !py-1 !text-[11.5px]">{inrText(b.rateExact, b.rate)}</td>
               <td className="tdn !py-1 !text-[11.5px]">{qty(b.quantity, unit)}</td>
-              <td className="tdn !py-1 !text-[11.5px] font-medium">{inr(b.value)}</td>
+              <td className="tdn !py-1 !text-[11.5px] font-medium">{inrText(b.valueExact, b.value)}</td>
               <td className="tdn !py-1 !text-[11.5px] text-ink-500">{b.date ? shortDate(b.date) : "—"}</td>
             </tr>
           ))}
@@ -779,7 +788,7 @@ export default function ProjectDetailPage() {
                     </div>
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
-                    <MaterialStat label="Rate" value={inrRate(m.rate)} muted />
+                    <MaterialStat label="Rate" value={rateDisplay(m)} muted />
                     <MaterialStat
                       label="Expected"
                       value={m.planned ? qtyDual(m.planned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}
@@ -793,7 +802,7 @@ export default function ProjectDetailPage() {
                     <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
                     <MaterialStat label="Returned" value={m.returned ? qtyDual(m.returned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} muted />
                     <MaterialStat label="At site" value={m.balance ? qtyDual(m.balance, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} strong />
-                    <MaterialStat label="Value" value={m.balanceValue ? inr(m.balanceValue) : "—"} strong className="col-span-2" />
+                    <MaterialStat label="Value" value={m.balanceValue ? inrText(m.balanceValueExact, m.balanceValue) : "—"} strong className="col-span-2" />
                     <MaterialStat
                       label="Arrived"
                       value={m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
@@ -871,10 +880,7 @@ export default function ProjectDetailPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="tdn text-ink-500">
-                          {inrRate(m.rate)}
-                          {m.priceBreakdown.length > 1 && <div className="text-[9.5px] text-ink-400">weighted avg</div>}
-                        </td>
+                        <td className="tdn text-ink-500">{rateDisplay(m)}</td>
                         <td className="tdn">
                           {m.planned ? (
                             <>
@@ -893,7 +899,7 @@ export default function ProjectDetailPage() {
                         <td className="tdn">{qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
                         <td className="tdn text-ink-500">{m.returned ? qtyDual(m.returned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
                         <td className="tdn font-medium">{m.balance ? qtyDual(m.balance, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
-                        <td className="tdn font-semibold">{m.balanceValue ? inr(m.balanceValue) : "—"}</td>
+                        <td className="tdn font-semibold">{m.balanceValue ? inrText(m.balanceValueExact, m.balanceValue) : "—"}</td>
                         <td className="tdn text-ink-500">
                           {m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
                         </td>
@@ -918,11 +924,11 @@ export default function ProjectDetailPage() {
                     <td className="tdn font-semibold text-ink-500">
                       {inr(billableMaterials.reduce((s, m) => s + m.planned * m.rate, 0))}
                     </td>
-                    <td className="tdn font-semibold">{inr(e.materialAllocated)}</td>
-                    <td className="tdn font-semibold">{inr(e.materialConsumed)}</td>
-                    <td className="tdn font-semibold">{inr(e.materialReturned)}</td>
+                    <td className="tdn font-semibold">{inrPaise(e.materialAllocated)}</td>
+                    <td className="tdn font-semibold">{inrPaise(e.materialConsumed)}</td>
+                    <td className="tdn font-semibold">{inrPaise(e.materialReturned)}</td>
                     <td className="tdn" />
-                    <td className="tdn font-semibold">{inr(e.atSite)}</td>
+                    <td className="tdn font-semibold">{inrPaise(e.atSite)}</td>
                     <td className="tdn" />
                   </tr>
                 </tfoot>
@@ -953,8 +959,8 @@ export default function ProjectDetailPage() {
                   <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
                     <MaterialStat label="Allocated" value={m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} />
                     <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
-                    <MaterialStat label="Cost rate" value={inrRate(m.rate)} muted />
-                    <MaterialStat label="Cost value" value={inr(m.allocated * m.rate)} strong />
+                    <MaterialStat label="Cost rate" value={rateDisplay(m)} muted />
+                    <MaterialStat label="Cost value" value={inrText(bandValueText(m))} strong />
                     <MaterialStat
                       label="Arrived"
                       value={m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
@@ -993,8 +999,8 @@ export default function ProjectDetailPage() {
                         </td>
                         <td className="tdn">{m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
                         <td className="tdn">{qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
-                        <td className="tdn text-ink-500">{inrRate(m.rate)}</td>
-                        <td className="tdn font-medium">{inr(m.allocated * m.rate)}</td>
+                        <td className="tdn text-ink-500">{rateDisplay(m)}</td>
+                        <td className="tdn font-medium">{inrText(bandValueText(m))}</td>
                         <td className="td text-[11px] text-ink-500">
                           {sourceLabels(m) || "—"}
                           {m.vendors.length > 0 && <div className="text-ink-400">{m.vendors.join(", ")}</div>}
@@ -1012,7 +1018,7 @@ export default function ProjectDetailPage() {
                       <td className="tdn font-semibold">{qty(freeMaterials.reduce((s, m) => s + m.allocated, 0))}</td>
                       <td className="tdn font-semibold">{qty(freeMaterials.reduce((s, m) => s + m.consumed, 0))}</td>
                       <td className="tdn" />
-                      <td className="tdn font-semibold">{inr(freeMaterials.reduce((s, m) => s + m.allocated * m.rate, 0))}</td>
+                      <td className="tdn font-semibold">{inrText(sumTexts(freeMaterials.map(bandValueText)))}</td>
                       <td className="td" />
                       <td className="td" />
                       <td className="tdn" />

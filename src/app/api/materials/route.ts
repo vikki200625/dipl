@@ -5,6 +5,9 @@ import { InventoryLog } from "@/server/models/inventory-log";
 import { getAuthenticatedUser, errorResponse, paginatedResponse, successResponse, parsePaginationParams, searchCondition } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import { allocateMaterialCode } from "@/server/services/material-code";
+import { receiveLot } from "@/server/services/stock-lots";
+import { refreshStockValue } from "@/server/services/stock-value";
+import * as X from "@/lib/exact-money";
 
 /** Fields a catalogue search matches against (contains, per token — see searchCondition). */
 const SEARCH_FIELDS = ["name", "productId", "size", "make", "modelNo"];
@@ -157,7 +160,15 @@ export async function POST(req: NextRequest) {
       return errorResponse("Billing type must be billable or non-billable", "VALIDATION_ERROR", 400);
 
     const qtyNum = Number(quantity) || 0;
-    const priceNum = Math.round((Number(purchasePrice) || 0) * 100) / 100;
+    // The typed price is kept exactly as entered — never rounded.
+    const typedPrice = purchasePrice === undefined || purchasePrice === null || purchasePrice === "" ? "0" : String(purchasePrice).trim();
+    let priceText: string;
+    try {
+      priceText = X.toText(X.assertStorable(X.exact(typedPrice)));
+    } catch {
+      return errorResponse("Enter a valid purchase price", "VALIDATION_ERROR", 400);
+    }
+    const priceNum = Number(priceText);
     if (!Number.isFinite(qtyNum) || qtyNum < 0) return errorResponse("Quantity cannot be negative", "VALIDATION_ERROR", 400);
     if (!Number.isFinite(priceNum) || priceNum < 0) return errorResponse("Purchase price cannot be negative", "VALIDATION_ERROR", 400);
 
@@ -186,9 +197,13 @@ export async function POST(req: NextRequest) {
       quantity: qtyNum,
       quantityToDispatch: qtyNum,
       purchasePrice: priceNum,
-      totalValue: Math.round(qtyNum * priceNum * 100) / 100,
+      purchasePriceExact: priceText,
+      totalValue: 0,
       addedAt: new Date(),
     });
+    // Opening stock is a price batch like any other, so it is costed FIFO from the first dispatch.
+    if (qtyNum > 0) await receiveLot({ material: material._id, productId: material.productId, quantity: qtyNum, rate: priceText, referenceNo: "Opening stock" });
+    await refreshStockValue(material._id);
 
     await createAuditLog({
       userId: user.id,

@@ -7,7 +7,9 @@ import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { MaterialShortage } from "@/server/models/material-shortage";
-import { consumeLots, weightedRate } from "@/server/services/stock-lots";
+import { consumeLots } from "@/server/services/stock-lots";
+import { refreshStockValue } from "@/server/services/stock-value";
+import * as X from "@/lib/exact-money";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -129,33 +131,47 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // bands on the entry so the project can show each purchase price separately.
     const stockMoves = !requestOnly || reserve > 0;
     const bands = !stockMoves || entryQty <= 0 ? [] : await consumeLots(material._id, entryQty, rate);
-    const effectiveRate = bands.length ? weightedRate(bands, rate) : rate;
+    if (stockMoves) await refreshStockValue(material._id);
 
-    const entry = await ProjectSiteLog.create({
-      project: project._id,
-      material: material._id,
-      productId: material.productId,
-      type: "dispatch",
-      quantity: entryQty,
-      rate: effectiveRate,
-      value: Math.round(entryQty * effectiveRate * 100) / 100,
-      priceBands: bands,
-      date: new Date(),
-      deliveryStatus: requestOnly ? "requested" : "in_transit",
-      reserved: requestOnly && reserve > 0,
-      expectedDate,
-      complimentary: nonBillable,
-      billingType,
-      referenceNo,
-      receiverName,
-      receiverPhone,
-      note: body.note,
-      createdBy: user.id,
-    });
+    // One row per price batch, FIFO: each row carries exactly one rate and its exact value,
+    // so no average is ever stored or shown. Stock with no lot falls back to the rate in effect.
+    const batches = bands.length
+      ? bands.map((b) => ({ quantity: b.quantity, rate: b.rateExact ?? String(b.rate), value: b.valueExact ?? String(b.value), priceBands: [b] }))
+      : [{ quantity: entryQty, rate: X.toText(X.exact(rate)), value: X.toText(X.mul(X.exact(entryQty), X.exact(rate))), priceBands: [] }];
+
+    const entries = [];
+    for (const batch of batches) {
+      entries.push(
+        await ProjectSiteLog.create({
+          project: project._id,
+          material: material._id,
+          productId: material.productId,
+          type: "dispatch",
+          quantity: batch.quantity,
+          rate: Number(batch.rate),
+          rateExact: batch.rate,
+          value: Number(batch.value),
+          valueExact: batch.value,
+          priceBands: batch.priceBands,
+          date: new Date(),
+          deliveryStatus: requestOnly ? "requested" : "in_transit",
+          reserved: requestOnly && reserve > 0,
+          expectedDate,
+          complimentary: nonBillable,
+          billingType,
+          referenceNo,
+          receiverName,
+          receiverPhone,
+          note: body.note,
+          createdBy: user.id,
+        })
+      );
+    }
+    const entry = entries[0];
 
     if (!requestOnly) {
-      const entryId = entry._id;
-      after(() => notifyInTransit([entryId]));
+      const entryIds = entries.map((e) => e._id);
+      after(() => notifyInTransit(entryIds));
     }
 
     await createAuditLog({
@@ -165,7 +181,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       recordId: entry._id.toString(),
       newValue: {
         project: project._id.toString(), material: material.productId, quantity: entryQty,
-        billingType, ...(referenceNo ? { referenceNo } : {}),
+        billingType, rows: entries.length, ...(referenceNo ? { referenceNo } : {}),
       },
     });
 
@@ -193,7 +209,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       });
     }
 
-    return successResponse({ entry, shortage, reserved: reserve, short: shortQty }, 201);
+    return successResponse({ entry, entries, shortage, reserved: reserve, short: shortQty }, 201);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not dispatch the material.";
     return errorResponse(message, "DISPATCH_ERROR", 500);

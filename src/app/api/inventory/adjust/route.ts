@@ -6,6 +6,8 @@ import { InventoryLog } from "@/server/models/inventory-log";
 import { Project } from "@/server/models/project";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { receiveLot } from "@/server/services/stock-lots";
+import { refreshStockValue } from "@/server/services/stock-value";
 
 /**
  * Adds quantity to a material already in the catalogue — stock coming back in
@@ -61,8 +63,16 @@ export async function POST(req: NextRequest) {
   }
   log.quantity += quantity;
   log.quantityToDispatch += quantity;
-  log.totalValue = log.quantity * log.purchasePrice;
   await log.save();
+  // Stock added here is a price batch of its own, at the price in effect (exact), so it is costed FIFO like a receipt.
+  await receiveLot({
+    material: material._id,
+    productId: material.productId,
+    quantity,
+    rate: log.purchasePriceExact ?? log.purchasePrice,
+    referenceNo: reason === "project_return" ? (project ? `Return from ${(project as { name: string }).name}` : note || "Return from project") : note || "Manual add",
+  });
+  await refreshStockValue(material._id);
 
   await createAuditLog({
     userId: user.id,

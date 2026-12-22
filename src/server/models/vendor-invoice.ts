@@ -20,6 +20,8 @@ export interface IPoShortageLine {
   invoicedQty: number;
   shortQty: number;
   excessQty: number;
+  /** not_sent | partial | full | already_complete — set by reconcilePo when this bill was captured. */
+  status?: "not_sent" | "partial" | "full" | "already_complete";
 }
 
 export interface IVendorInvoice extends Document {
@@ -110,6 +112,7 @@ const VendorInvoiceSchema = new Schema<IVendorInvoice>(
           invoicedQty: { type: Number, default: 0 },
           shortQty: { type: Number, default: 0 },
           excessQty: { type: Number, default: 0 },
+          status: { type: String, enum: ["not_sent", "partial", "full", "already_complete"] },
         },
       ],
       default: undefined,

@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { Material } from "@/server/models/material";
+import { StockLot } from "@/server/models/stock-lot";
 import { PrimaryOrder } from "@/server/models/primary-order";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { Product } from "@/server/models/product";
@@ -11,6 +12,9 @@ import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { Inventory } from "@/server/models/inventory";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { receiveLot, consumeLots } from "@/server/services/stock-lots";
+import { refreshStockValue, stockValueOf } from "@/server/services/stock-value";
+import * as X from "@/lib/exact-money";
 
 /**
  * Everything about one stock line: the material itself, what is on hand,
@@ -214,6 +218,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     (a, b) => +(b.lastDate ?? 0) - +(a.lastDate ?? 0) || Number(b.listedAsSupplier) - Number(a.listedAsSupplier)
   );
 
+  const stockText = X.toText(await stockValueOf(log.material, log.quantityToDispatch, log.purchasePriceExact ?? log.purchasePrice));
+
   return successResponse({
     material,
     stock: {
@@ -222,8 +228,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       quantityToDispatch: log.quantityToDispatch,
       sentOut: log.quantity - log.quantityToDispatch,
       purchasePrice: log.purchasePrice,
-      totalValue: log.quantity * log.purchasePrice,
-      availableValue: log.quantityToDispatch * log.purchasePrice,
+      purchasePriceExact: log.purchasePriceExact ?? String(log.purchasePrice),
+      // Value of the stock still in the warehouse: each price batch at its own exact rate. Never quantity × one price.
+      totalValue: Number(stockText),
+      totalValueExact: stockText,
+      availableValue: Number(stockText),
+      availableValueExact: stockText,
       addedAt: log.addedAt,
       updatedAt: log.updatedAt,
       note: log.note ?? null,
@@ -238,6 +248,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       type: s.type,
       quantity: s.quantity,
       rate: s.rate,
+      rateExact: s.rateExact,
+      value: s.value,
+      valueExact: s.valueExact,
       deliveryStatus: s.deliveryStatus,
       date: s.date,
       note: s.note ?? null,
@@ -306,6 +319,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (!rateReason) return errorResponse("Add a reason for the rate change", "VALIDATION_ERROR", 400);
     }
     log.purchasePrice = p;
+    // The exact price applies to stock added from now on. Lots already on hand keep the cost they were bought at.
+    log.purchasePriceExact = X.toText(X.assertStorable(X.exact(String(body.purchasePrice).trim())));
   }
 
   // Quantity on hand is a separate, higher-privilege field: a physical recount, damage,
@@ -314,6 +329,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const previousQuantity = log.quantity;
   let quantityDelta: number | undefined;
   let quantityReason: string | undefined;
+  let lotAction: (() => Promise<unknown>) | undefined;
   if (body.quantity !== undefined) {
     if (!user.permissions.includes("inventory.adjust")) return errorResponse("Forbidden", "FORBIDDEN", 403);
     const quantity = Number(body.quantity);
@@ -322,23 +338,71 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (Math.abs(delta) >= EPS) {
       quantityReason = text(body.quantityReason);
       if (!quantityReason) return errorResponse("Add a reason for the quantity change", "VALIDATION_ERROR", 400);
-      const sentOut = log.quantity - log.quantityToDispatch;
-      if (quantity < sentOut - EPS)
-        return errorResponse(
-          `Can't go below ${sentOut} ${material.unit} — that much has already left inventory for dispatch`,
-          "VALIDATION_ERROR",
-          400
-        );
+      let sentOut = log.quantity - log.quantityToDispatch;
+      // Units held for requirements that have not been dispatched yet are not physically gone.
+      // If the real count is below what has truly left, those requirements are turned back into
+      // plain requests (no stock held), so they can't be counted a second time later.
+      const toConvert: { _id: mongoose.Types.ObjectId; quantity: number; lots: { lot: mongoose.Types.ObjectId; quantity: number }[] }[] = [];
+      if (quantity < sentOut - EPS) {
+        const held = await ProjectSiteLog.find({
+          material: material._id,
+          type: "dispatch",
+          deliveryStatus: "requested",
+          reserved: true,
+        })
+          .sort({ createdAt: -1 })
+          .lean();
+        const heldQty = held.reduce((t, e) => t + e.quantity, 0);
+        if (quantity < sentOut - heldQty - EPS)
+          return errorResponse(
+            `Can't go below ${sentOut - heldQty} ${material.unit} — that much has already left inventory for dispatch`,
+            "VALIDATION_ERROR",
+            400
+          );
+        let need = sentOut - quantity;
+        for (const e of held) {
+          if (need <= EPS) break;
+          toConvert.push({
+            _id: e._id,
+            quantity: e.quantity,
+            lots: (e.priceBands ?? []).filter((b: { lot?: unknown }) => b.lot).map((b: { lot?: unknown; quantity: number }) => ({ lot: b.lot as mongoose.Types.ObjectId, quantity: b.quantity })),
+          });
+          need -= e.quantity;
+          sentOut -= e.quantity;
+        }
+      }
       log.quantity = quantity;
       log.quantityToDispatch = quantity - sentOut;
       quantityDelta = delta;
+      // Each count change is costed as a batch: an increase is a new lot at the price in effect,
+      // a decrease takes the oldest lots first (FIFO), exactly like a dispatch.
+      // Run only after the stock line has saved, so a failed save never leaves lots changed on their own.
+      const rate = log.purchasePriceExact ?? log.purchasePrice;
+      const reasonText = quantityReason;
+      lotAction = async () => {
+        // Give the held requirements' cost batches back first, then apply the count change itself.
+        for (const e of toConvert) {
+          for (const l of e.lots) await StockLot.updateOne({ _id: l.lot }, { $inc: { remaining: l.quantity } });
+          await ProjectSiteLog.updateOne({ _id: e._id }, { $set: { reserved: false, priceBands: [] } });
+        }
+        return delta > 0
+          ? receiveLot({
+              material: material._id,
+              productId: material.productId,
+              quantity: delta,
+              rate,
+              referenceNo: `Count correction: ${reasonText}`,
+            })
+          : consumeLots(material._id, -delta, "0");
+      };
     }
   }
-  log.totalValue = log.quantity * log.purchasePrice;
 
   try {
     await material.save();
     await log.save();
+    if (lotAction) await lotAction();
+    await refreshStockValue(material._id);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (msg.includes("E11000"))

@@ -1,6 +1,7 @@
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
-import { consumeLots, weightedRate } from "@/server/services/stock-lots";
+import { consumeLots } from "@/server/services/stock-lots";
+import { refreshStockValue } from "@/server/services/stock-value";
 import { createAuditLog } from "@/lib/audit";
 
 type Failure = { ok: false; status: number; code: string; message: string };
@@ -47,15 +48,40 @@ export async function markDispatchInTransit(id: string, userId: string): Promise
   // Only now, after the claim and the stock decrement both succeeded, draw down price
   // lots — this is the one irreversible step, so it runs last and only once per entry.
   // Reserved requirements already had their lots consumed when raised.
+  // FIFO, one row per price batch: the first batch stays on this entry and each further batch
+  // becomes its own in-transit row with its exact rate. Nothing is averaged.
   if (!entry.reserved && !(entry.priceBands?.length ?? 0)) {
-    const bands = await consumeLots(entry.material, entry.quantity, entry.rate);
+    const bands = await consumeLots(entry.material, entry.quantity, entry.rateExact ?? entry.rate);
     if (bands.length) {
-      const rate = weightedRate(bands, entry.rate);
+      const [first, ...rest] = bands;
       await ProjectSiteLog.updateOne(
         { _id: entry._id },
-        { $set: { priceBands: bands, rate, value: Math.round(entry.quantity * rate * 100) / 100 } }
+        {
+          $set: {
+            quantity: first.quantity,
+            rate: first.rate,
+            rateExact: first.rateExact,
+            value: first.value,
+            valueExact: first.valueExact,
+            priceBands: [first],
+          },
+        }
       );
+      for (const b of rest) {
+        const base = claimed.toObject() as Record<string, unknown>;
+        for (const k of ["_id", "createdAt", "updatedAt", "__v"]) delete base[k];
+        await ProjectSiteLog.create({
+          ...base,
+          quantity: b.quantity,
+          rate: b.rate,
+          rateExact: b.rateExact,
+          value: b.value,
+          valueExact: b.valueExact,
+          priceBands: [b],
+        });
+      }
     }
+    await refreshStockValue(entry.material);
   }
 
   await createAuditLog({

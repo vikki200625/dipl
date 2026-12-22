@@ -21,6 +21,8 @@ export interface LineDraft {
   primaryOrderLine?: string;
   /** Size carried from the PO line, shown even before/if the SKU list lacks this material. */
   size?: string;
+  /** The wording printed on the supplier's bill, kept so the choice can be remembered for that supplier. */
+  billText?: string;
 }
 
 export const blankLine = (): LineDraft => ({ product: "", quantity: "", rate: "", gstPercent: "18" });

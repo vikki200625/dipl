@@ -1,9 +1,10 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
-import { ProjectSiteLog } from "@/server/models/project-site-log";
+import { ProjectSiteLog, type IPriceBand } from "@/server/models/project-site-log";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import * as X from "@/lib/exact-money";
 
 /**
  * Sets the per-unit rate on a dispatch line raised without a price yet
@@ -31,20 +32,29 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return errorResponse("Dispatch not found", "NOT_FOUND", 404);
 
   const body = await req.json().catch(() => ({}));
-  const rate = Number(body.rate);
-  if (!Number.isFinite(rate) || rate < 0) return errorResponse("Enter a valid rate", "VALIDATION_ERROR", 400);
+  const rawRate = body.rate === undefined || body.rate === null || body.rate === "" ? NaN : Number(body.rate);
+  if (!Number.isFinite(rawRate) || rawRate < 0) return errorResponse("Enter a valid rate", "VALIDATION_ERROR", 400);
+  const rateX = X.exact(String(body.rate).trim());
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-  if (existing.deliveryStatus === "delivered" && Math.abs(rate - existing.rate) > 1e-6 && !reason)
+  const changed = X.cmp(rateX, X.exact(existing.rateExact ?? existing.rate)) !== 0;
+  // A row priced from stock lots takes its cost from those lots; typing a different rate over it
+  // would split the cost from the stock it came from. Only legacy rows without lots can be corrected here.
+  if (changed && (existing.priceBands ?? []).some((b: IPriceBand) => b.lot))
+    return errorResponse("This cost comes from stock price lots, so it can't be retyped on this dispatch", "VALIDATION_ERROR", 409);
+  if (existing.deliveryStatus === "delivered" && changed && !reason)
     return errorResponse("Add a reason for the rate change", "VALIDATION_ERROR", 400);
 
-  const value = Math.round(existing.quantity * rate * 100) / 100;
+  const rateText = X.toText(rateX);
+  const valueText = X.toText(X.mul(X.exact(existing.quantity), rateX));
   const entry = await ProjectSiteLog.findOneAndUpdate(
     { _id: id, type: "dispatch" },
     {
       $set: {
-        rate,
-        value,
-        priceBands: [{ rate, quantity: existing.quantity, value }],
+        rate: Number(rateText),
+        rateExact: rateText,
+        value: Number(valueText),
+        valueExact: valueText,
+        priceBands: [{ rate: Number(rateText), rateExact: rateText, quantity: existing.quantity, value: Number(valueText), valueExact: valueText }],
       },
     },
     { new: true }
@@ -60,7 +70,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     module: "project_site_logs",
     recordId: id,
     previousValue: { rate: existing.rate, value: existing.value, deliveryStatus: existing.deliveryStatus },
-    newValue: { rate, value, ...(reason ? { reason } : {}) },
+    newValue: { rate: rateText, value: valueText, ...(reason ? { reason } : {}) },
   });
 
   return successResponse(entry);

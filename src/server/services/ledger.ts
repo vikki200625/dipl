@@ -43,6 +43,11 @@ export interface LedgerRow {
   unit?: string;
   rate: number;
   value: number;
+  /** Exact rate / value as stored decimal text; absent on rows saved before exact values existed. */
+  rateExact?: string;
+  valueExact?: string;
+  /** Exact FIFO slices behind a site movement (qty × actual lot rate) — empty for plain ledger rows. */
+  priceBands?: { rate: number; quantity: number; value: number; rateExact?: string; valueExact?: string }[];
   warehouse?: { name?: string } | null;
   project?: { projectId?: string; name?: string } | null;
   createdBy?: { name?: string } | null;
@@ -130,6 +135,8 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
               createdBy: "$createdBy",
               notes: "$note",
               rate: "$rate",
+              rateExact: "$rateExact",
+              valueExact: "$valueExact",
               value: { $ifNull: ["$value", { $multiply: ["$quantity", { $ifNull: ["$rate", 0] }] }] },
               inTransit: { $eq: ["$deliveryStatus", "in_transit"] },
               billingType: {
@@ -207,8 +214,8 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
       },
     },
     // Old rows without a snapshot fall back to the catalogue price; new rows
-    // keep the rate stored on the movement (now the weighted average).
-    // Rounded so float dust never reaches the page (rates 4dp, money 2dp).
+    // keep the rate stored on the movement. Rows with exact text (rateExact / valueExact) show
+    // that text as it is; the rounded numbers below only serve rows saved before exact values.
     { $addFields: { displayRate: { $round: [{ $ifNull: ["$rate", "$catalogPrice"] }, 4] } } },
     {
       $addFields: {
@@ -258,6 +265,9 @@ export function ledgerPagePipeline(filters: LedgerFilters, skip: number, limit: 
               unit: 1,
               rate: "$displayRate",
               value: "$displayValue",
+              rateExact: 1,
+              valueExact: 1,
+              priceBands: { $ifNull: ["$priceBands", []] },
               warehouse: { $arrayElemAt: ["$wh", 0] },
               project: { $arrayElemAt: ["$pr", 0] },
               createdBy: { $arrayElemAt: ["$usr", 0] },

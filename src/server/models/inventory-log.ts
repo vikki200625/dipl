@@ -10,8 +10,10 @@ export interface IInventoryLog extends Document {
   sheet: string;                      // sheet name from the workbook
   quantity: number;                   // total ever received — never decreases
   quantityToDispatch: number;         // what's still available to send out — starts equal to quantity, drops as it's dispatched
-  purchasePrice: number;              // per-unit price
-  totalValue: number;                 // quantity × purchasePrice
+  purchasePrice: number;              // per-unit price (numeric mirror)
+  purchasePriceExact?: string;        // exact per-unit price as decimal text — applies to stock added from now on
+  totalValue: number;                 // numeric mirror of totalValueExact (sorting / legacy sums only)
+  totalValueExact?: string;           // exact value of stock still in the warehouse, from its price lots
   addedAt: Date;                      // date the entry was recorded
   note?: string;
   // No billingType here: one aggregate log per material can hold stock received
@@ -28,7 +30,9 @@ const InventoryLogSchema = new Schema<IInventoryLog>(
     quantity: { type: Number, required: true, default: 0, min: 0 },
     quantityToDispatch: { type: Number, required: true, default: 0, min: 0 },
     purchasePrice: { type: Number, required: true, default: 0, min: 0 },
+    purchasePriceExact: { type: String, trim: true },
     totalValue: { type: Number, default: 0, min: 0 },
+    totalValueExact: { type: String, trim: true },
     addedAt: { type: Date, default: Date.now },
     note: { type: String, trim: true },
   },

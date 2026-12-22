@@ -14,9 +14,11 @@ import mongoose, { Schema, type Document } from "mongoose";
  */
 /** A slice of a movement at one purchase price. Old rows have none and fall back to rate/quantity. */
 export interface IPriceBand {
-  rate: number;
+  rate: number; // numeric mirror of rateExact, for legacy sums only
+  rateExact?: string; // exact purchase rate as decimal text — the source of truth
   quantity: number;
-  value: number;
+  value: number; // numeric mirror of valueExact
+  valueExact?: string; // quantity × rateExact, exact decimal text
   lot?: mongoose.Types.ObjectId;           // ref → StockLot, when this came from received stock
   referenceNo?: string;                    // PO / order number it was received against
   date?: Date;                             // the day this price applied at site
@@ -28,8 +30,10 @@ export interface IProjectSiteLog extends Document {
   productId: string;                       // copied from Material for quick lookup
   type: "dispatch" | "consumed" | "returned";
   quantity: number;                        // always positive; type gives direction
-  rate: number;                            // per-unit purchase price at the time
-  value: number;                           // quantity × rate
+  rate: number;                            // per-unit purchase price at the time (numeric mirror)
+  rateExact?: string;                      // exact per-unit rate as decimal text — the source of truth
+  value: number;                           // quantity × rate (numeric mirror)
+  valueExact?: string;                     // exact quantity × rate as decimal text
   /** The prices this movement was actually made up of — one entry per PO rate. */
   priceBands: IPriceBand[];
   date: Date;                              // when it happened
@@ -69,8 +73,10 @@ export interface IProjectSiteLog extends Document {
 const PriceBandSchema = new Schema<IPriceBand>(
   {
     rate: { type: Number, required: true, default: 0 },
+    rateExact: { type: String, trim: true },
     quantity: { type: Number, required: true, min: 0 },
     value: { type: Number, default: 0 },
+    valueExact: { type: String, trim: true },
     lot: { type: Schema.Types.ObjectId, ref: "StockLot" },
     referenceNo: { type: String, trim: true },
     date: { type: Date },
@@ -91,6 +97,8 @@ const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
     quantity: { type: Number, required: true, min: 0 },
     rate: { type: Number, required: true, default: 0 },
     value: { type: Number, default: 0 },
+    rateExact: { type: String, trim: true },
+    valueExact: { type: String, trim: true },
     priceBands: { type: [PriceBandSchema], default: [] },
     date: { type: Date, required: true, default: Date.now },
     deliveryStatus: { type: String, enum: ["requested", "in_transit", "delivered"], default: "delivered" },

@@ -13,7 +13,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { useFetch, apiFetch } from "@/hooks/use-api";
-import { inr, inrRate, inrShort, qtyDual } from "@/lib/format";
+import { inrShort, inrText, qtyDual } from "@/lib/format";
 import { IncomingOrdersBell } from "@/components/inventory/incoming-orders-bell";
 import { LowStockAlertBell } from "@/components/inventory/low-stock-alert-bell";
 import { StockQuickView } from "@/components/inventory/stock-quick-view";
@@ -32,7 +32,10 @@ interface StockRow {
   sheet: string;
   quantity: number;
   purchasePrice: number;
+  purchasePriceExact?: string;
   totalValue: number;
+  totalValueExact?: string;
+  quantityToDispatch?: number;
 }
 
 interface Summary {
@@ -135,14 +138,14 @@ export default function InventoryStockPage() {
       key: "rate",
       label: "Rate",
       className: "text-right",
-      render: (r) => <span className="tnum">{inrRate(r.purchasePrice)}</span>,
+      render: (r) => <span className="tnum">{inrText(r.purchasePriceExact, r.purchasePrice)}</span>,
     },
     {
       key: "value",
       label: "Value",
       className: "text-right",
       render: (r) => (
-        <span className="tnum font-medium">{inr(r.purchasePrice * r.quantity)}</span>
+        <span className="tnum font-medium">{inrText(r.totalValueExact, r.totalValue)}</span>
       ),
     },
   ];

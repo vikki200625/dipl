@@ -6,6 +6,8 @@ import { ProjectCost } from "@/server/models/project-cost";
 import { BoqItem } from "@/server/models/boq-item";
 import { resolveCatalogItems } from "@/server/services/catalog";
 import type { IPriceBand } from "@/server/models/project-site-log";
+import * as X from "@/lib/exact-money";
+import { fifoCost, bandsCost, type CostBand } from "@/lib/fifo-cost";
 
 export const SITE_MOVES = ["site_issue", "consumed", "site_return", "dispatch", "returned"] as const;
 
@@ -26,7 +28,16 @@ export interface MaterialRow {
   consumed: number;
   returned: number;
   balance: number;
+  /** Cost of the delivered stock still at site: its price batches taken first-in-first-out, never an average. */
   balanceValue: number;
+  balanceValueExact: string;
+  /** Cost of what was delivered / consumed / returned, each unit at the rate of the batch it came from (FIFO). */
+  allocatedValue: number;
+  allocatedValueExact: string;
+  consumedValue: number;
+  consumedValueExact: string;
+  returnedValue: number;
+  returnedValueExact: string;
   /** billable rows are charged to the client; non-billable rows are free issues. */
   billingType: "billable" | "non-billable";
   /** e.g. "Tax Invoice 345/2026-27" for a free issue */
@@ -34,7 +45,7 @@ export interface MaterialRow {
   /** which catalogue this came from — the old Product/SKU master, or the Material catalogue */
   source: "product" | "material";
   /** Price applied at site on a given day: rate, quantity, value, date. */
-  priceBreakdown: { rate: number; quantity: number; value: number; date?: Date }[];
+  priceBreakdown: { rate: number; rateExact: string; quantity: number; value: number; valueExact: string; date?: Date }[];
   /** Free-issue provenance collected across the row's movements. */
   issueSources: ("vendor" | "inventory")[];
   vendors: string[];
@@ -55,6 +66,11 @@ export interface ProjectEconomics {
   materialAllocated: number;
   materialConsumed: number;
   materialReturned: number;
+  /** The same material figures as exact decimal text (nothing rounded). */
+  materialAllocatedExact: string;
+  materialConsumedExact: string;
+  materialReturnedExact: string;
+  atSiteExact: string;
   /** DIPL's cost of non-billable material CONSUMED at site — not charged to the client.
       Same consumed basis as materialConsumed, so billable = materialConsumed − nonBillableCost. */
   nonBillableCost: number;
@@ -99,6 +115,8 @@ interface MaterialAcc {
   source: "product" | "material";
   /** Un-grouped price slices from both collections; collapsed into priceBreakdown at the end. */
   bands: IPriceBand[];
+  /** Only the batches actually delivered to site, in arrival order — what consumed and returned units are costed from. */
+  allocBands: IPriceBand[];
   issueSources: ("vendor" | "inventory")[];
   vendors: string[];
   references: string[];
@@ -113,6 +131,40 @@ const materialKey = (projectId: string, code: string, billingType: "billable" | 
 /** Money to 2dp, quantities to 4dp — kills float dust (e.g. 229.52999999999997) at the source. */
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
+/**
+ * The price slices behind one site movement: its stored batches (with their exact text), or a single
+ * slice from the movement's own rate for old rows. The day is when it reached site, never when it was raised.
+ */
+const MOVEMENT_BANDS = {
+  $cond: [
+    { $gt: [{ $size: { $ifNull: ["$priceBands", []] } }, 0] },
+    {
+      $map: {
+        input: "$priceBands",
+        as: "b",
+        in: {
+          rate: "$$b.rate",
+          rateExact: "$$b.rateExact",
+          quantity: "$$b.quantity",
+          value: "$$b.value",
+          valueExact: "$$b.valueExact",
+          date: { $ifNull: ["$deliveredAt", "$date"] },
+        },
+      },
+    },
+    [
+      {
+        rate: "$rate",
+        rateExact: "$rateExact",
+        quantity: "$quantity",
+        value: { $multiply: ["$quantity", "$rate"] },
+        valueExact: "$valueExact",
+        date: { $ifNull: ["$deliveredAt", "$date"] },
+      },
+    ],
+  ],
+};
 
 /**
  * Build material rows from BOTH old ProjectMaterial AND new ProjectSiteLog collections,
@@ -146,8 +198,11 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
       acc.allocated += r.allocated;
       acc.consumed += r.consumed;
       acc.returned += r.returned;
-      if (r.allocated > 0)
-        acc.bands.push({ rate: item.purchasePrice, quantity: r.allocated, value: r.allocated * item.purchasePrice });
+      if (r.allocated > 0) {
+        const legacy = { rate: item.purchasePrice, quantity: r.allocated, value: Number(X.mulTexts(r.allocated, item.purchasePrice)) };
+        acc.bands.push(legacy);
+        acc.allocBands.push(legacy);
+      }
       const first = (r as { firstIssuedAt?: Date }).firstIssuedAt;
       if (first) acc.arrivalDates.push(first);
     } else {
@@ -171,7 +226,11 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         // Legacy rows only know the catalogue price; newer logs add their own bands below.
         bands:
           r.allocated > 0
-            ? [{ rate: item.purchasePrice, quantity: r.allocated, value: r.allocated * item.purchasePrice }]
+            ? [{ rate: item.purchasePrice, quantity: r.allocated, value: Number(X.mulTexts(r.allocated, item.purchasePrice)) }]
+            : [],
+        allocBands:
+          r.allocated > 0
+            ? [{ rate: item.purchasePrice, quantity: r.allocated, value: Number(X.mulTexts(r.allocated, item.purchasePrice)) }]
             : [],
         // Legacy ProjectMaterial rows were issued from godown stock (the old
         // StockTransaction flow) — there was never a vendor on them.
@@ -195,7 +254,8 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     consumed: number;
     returned: number;
     // One array of bands per counted movement; flattened below.
-    bands: { rate: number; quantity: number; value: number; date?: Date }[][];
+    bands: IPriceBand[][];
+    allocBands: IPriceBand[][];
     // One array of arrival dates per delivered movement; flattened below.
     arrivalDates: Date[][];
     sources: ("vendor" | "inventory")[];
@@ -250,33 +310,15 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
                   { $and: [{ $eq: ["$type", "dispatch"] }, { $eq: ["$deliveryStatus", "delivered"] }] },
                 ],
               },
-              {
-                $cond: [
-                  { $gt: [{ $size: { $ifNull: ["$priceBands", []] } }, 0] },
-                  {
-                    $map: {
-                      input: "$priceBands",
-                      as: "b",
-                      in: {
-                        rate: "$$b.rate",
-                        quantity: "$$b.quantity",
-                        value: "$$b.value",
-                        // The day it reached site, never the day the PO/requirement was raised.
-                        date: { $ifNull: ["$deliveredAt", "$date"] },
-                      },
-                    },
-                  },
-                  // Old logs have no bands: fall back to their single rate/quantity.
-                  [{
-                    rate: "$rate",
-                    quantity: "$quantity",
-                    value: { $multiply: ["$quantity", "$rate"] },
-                    date: { $ifNull: ["$deliveredAt", "$date"] },
-                  }],
-                ],
-              },
+              MOVEMENT_BANDS,
               [],
             ],
+          },
+        },
+        // Delivered batches only — the basis consumed and returned units are costed from.
+        allocBands: {
+          $push: {
+            $cond: [{ $and: [{ $eq: ["$type", "dispatch"] }, { $eq: ["$deliveryStatus", "delivered"] }] }, MOVEMENT_BANDS, []],
           },
         },
         arrivalDates: {
@@ -305,6 +347,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     const billingType = r._id.billingType as "billable" | "non-billable";
     const key = materialKey(String(r._id.project), r._id.productId, billingType);
     const rawBands = (r.bands ?? []).flat();
+    const rawAlloc = (r.allocBands ?? []).flat();
     const arrivals = (r.arrivalDates ?? []).flat().filter(Boolean) as Date[];
     const sources = (r.sources ?? []).filter(Boolean) as ("vendor" | "inventory")[];
     const references = (r.references ?? []).filter(Boolean) as string[];
@@ -314,16 +357,21 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
     const stockPrice = r.stock?.[0]?.purchasePrice ?? 0;
     const effectiveRate =
       billingType === "non-billable" && !(r.rate > 0) && stockPrice > 0 ? stockPrice : r.rate ?? 0;
-    const bands =
+    const withStockPrice = (list: IPriceBand[]) =>
       billingType === "non-billable" && stockPrice > 0
-        ? rawBands.map((b) => (b.rate > 0 ? b : { ...b, rate: stockPrice, value: b.quantity * stockPrice }))
-        : rawBands;
+        ? list.map((b) =>
+            b.rate > 0 ? b : { ...b, rate: stockPrice, rateExact: undefined, value: Number(X.mulTexts(b.quantity, stockPrice)), valueExact: undefined }
+          )
+        : list;
+    const bands = withStockPrice(rawBands);
+    const allocBands = withStockPrice(rawAlloc);
     const acc = merged.get(key);
     if (acc) {
       acc.allocated += r.allocated;
       acc.consumed += r.consumed;
       acc.returned += r.returned;
       acc.bands.push(...bands);
+      acc.allocBands.push(...allocBands);
       for (const day of arrivals)
         if (!acc.arrivalDates.some((d) => d.toISOString().slice(0, 10) === day.toISOString().slice(0, 10)))
           acc.arrivalDates.push(day);
@@ -354,6 +402,7 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
         referenceNo: r.referenceNo || undefined,
         source: "material" as const,
         bands,
+        allocBands,
         issueSources: sources,
         vendors,
         references,
@@ -364,43 +413,61 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
 
   return [...merged.values()].map((acc) => {
     const balance = Math.max(0, acc.allocated - acc.consumed - acc.returned);
+    // Old records can hold a missing or invalid number; it counts as zero instead of breaking the whole page.
+    const ex = (n: unknown) => X.exact(Number.isFinite(Number(n)) ? Number(n) : 0);
+    const rateTextOf = (b: IPriceBand) => b.rateExact ?? X.toText(ex(b.rate));
+    const dayOf = (b: IPriceBand) => (b.date ? new Date(b.date).toISOString().slice(0, 10) : "");
 
-    // One row per rate AND day — a material can be bought at different prices
-    // on different days, and the day recorded is when it arrived at site.
-    const byBand = new Map<string, { rate: number; quantity: number; value: number; date?: Date }>();
+    // One row per exact rate AND day — a material can be bought at different prices on different
+    // days, and the day recorded is when it arrived at site. Rates are never rounded or merged.
+    const byBand = new Map<string, { rate: string; quantity: X.Exact; date?: Date }>();
     for (const b of acc.bands) {
       if (!(b.quantity > 0)) continue;
-      const rate = Math.round(b.rate * 100) / 100;
+      const rate = rateTextOf(b);
       const date = b.date ? new Date(b.date) : undefined;
-      const day = date ? date.toISOString().slice(0, 10) : "";
-      const key = `${rate}\u0000${day}`;
-      const cur = byBand.get(key) ?? { rate, quantity: 0, value: 0, ...(date ? { date } : {}) };
-      cur.quantity += b.quantity;
-      cur.value += b.value;
+      const key = `${rate}\u0000${dayOf(b)}`;
+      const cur = byBand.get(key) ?? { rate, quantity: X.exact(0), ...(date ? { date } : {}) };
+      cur.quantity = X.add(cur.quantity, ex(b.quantity));
       byBand.set(key, cur);
     }
     const priceBreakdown = [...byBand.values()]
       .map((b) => {
-        const quantity = r4(b.quantity);
+        const value = X.mul(b.quantity, X.exact(b.rate));
         return {
-          rate: b.rate,
-          quantity,
-          value: r2(quantity * b.rate),
+          rate: Number(b.rate),
+          rateExact: b.rate,
+          quantity: X.toNumber(b.quantity),
+          value: X.toNumber(value),
+          valueExact: X.toText(value),
           ...(b.date ? { date: b.date } : {}),
         };
       })
       .sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0) || a.rate - b.rate);
-    const bandQty = priceBreakdown.reduce((s, b) => s + b.quantity, 0);
 
-    // Rate is the weighted average cost, for billable and non-billable alike —
-    // DIPL pays for non-billable items too, they just aren't charged to the client.
-    const rate =
-      bandQty > 0
-        ? Math.round((priceBreakdown.reduce((s, b) => s + b.value, 0) / bandQty) * 10000) / 10000
-        : acc.rate;
+    // Cost by batch, first in first out: delivered batches in arrival order; consumed units take
+    // the oldest batch first, then returned units, and what is left is the stock still at site.
+    // Each unit costs its own batch's rate — there is no blended average anywhere.
+    const fallback = X.toText(ex(acc.rate));
+    const ordered: CostBand[] = acc.allocBands
+      .filter((b) => b.quantity > 0)
+      .map((b, i) => ({ b, i }))
+      .sort((x, y) => (x.b.date ? new Date(x.b.date).getTime() : 0) - (y.b.date ? new Date(y.b.date).getTime() : 0) || x.i - y.i)
+      .map(({ b }) => ({ quantity: b.quantity, rate: rateTextOf(b) }));
+    const orderedQty = ordered.reduce((sum, b) => X.add(sum, ex(b.quantity)), X.exact(0));
+    const uncoveredAlloc = X.sub(ex(acc.allocated), orderedQty);
+    let allocatedValue = bandsCost(ordered);
+    if (X.cmp(uncoveredAlloc, X.exact(0)) > 0) allocatedValue = X.add(allocatedValue, X.mul(uncoveredAlloc, X.exact(fallback)));
+    const consumedFifo = fifoCost(ordered, Number.isFinite(acc.consumed) ? acc.consumed : 0, fallback);
+    const returnedFifo = fifoCost(consumedFifo.rest, Number.isFinite(acc.returned) ? acc.returned : 0, fallback);
+    const restQty = returnedFifo.rest.reduce((sum, b) => X.add(sum, ex(b.quantity)), X.exact(0));
+    let balanceValue = bandsCost(returnedFifo.rest);
+    const gap = X.sub(ex(balance), restQty);
+    if (X.cmp(gap, X.exact(0)) > 0) balanceValue = X.add(balanceValue, X.mul(gap, X.exact(fallback)));
+    // The row's single rate is the price of the next batch to be used — a real price, never an average.
+    const rate = Number(returnedFifo.rest[0]?.rate ?? ordered[ordered.length - 1]?.rate ?? fallback);
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- internal slices are not part of the API row
-    const { bands: _bands, ...row } = acc;
+    const { bands: _bands, allocBands: _allocBands, ...row } = acc;
     return {
       ...row,
       planned: r4(row.planned),
@@ -409,7 +476,14 @@ async function materialRows(ids: Ids): Promise<Omit<MaterialRow, "projectCode">[
       returned: r4(row.returned),
       rate,
       balance: r4(balance),
-      balanceValue: r2(balance * rate),
+      balanceValue: X.toNumber(balanceValue),
+      balanceValueExact: X.toText(balanceValue),
+      allocatedValue: X.toNumber(allocatedValue),
+      allocatedValueExact: X.toText(allocatedValue),
+      consumedValue: X.toNumber(consumedFifo.value),
+      consumedValueExact: X.toText(consumedFifo.value),
+      returnedValue: X.toNumber(returnedFifo.value),
+      returnedValueExact: X.toText(returnedFifo.value),
       priceBreakdown,
     };
   });
@@ -459,14 +533,22 @@ export async function computeEconomics(filter: Record<string, unknown> = {}) {
     const boqInstall = r2(b?.install ?? 0);
     const contractValue = r2(b ? boqSupply + boqInstall : p.budget ?? 0);
     const earned = r2(contractValue * pct);
-    const materialConsumed = r2(mine.reduce((s, r) => s + r.consumed * r.rate, 0));
+    // Material money is summed exactly from each row's FIFO batch cost — no average rate, no rounding.
+    const sumExact = (rows: MaterialRow[], k: "consumedValueExact" | "allocatedValueExact" | "returnedValueExact" | "balanceValueExact") =>
+      X.sumTexts(rows.map((r) => r[k]));
+    const materialConsumedExact = sumExact(mine, "consumedValueExact");
+    const materialConsumed = Number(materialConsumedExact);
     const nonBillableRows = mine.filter((r) => r.billingType === "non-billable");
-    const nonBillableCost = r2(nonBillableRows.reduce((s, r) => s + r.consumed * r.rate, 0));
-    const nonBillableAllocated = r2(nonBillableRows.reduce((s, r) => s + r.allocated * r.rate, 0));
+    const nonBillableCost = Number(sumExact(nonBillableRows, "consumedValueExact"));
+    const nonBillableAllocated = Number(sumExact(nonBillableRows, "allocatedValueExact"));
+    const materialAllocatedExact = sumExact(mine, "allocatedValueExact");
+    const materialReturnedExact = sumExact(mine, "returnedValueExact");
+    const atSiteExact = sumExact(mine, "balanceValueExact");
     const labour = r2(costOf("labour"));
     const other = r2(costOf("transport") + costOf("overhead") + costOf("other"));
-    const totalCost = r2(materialConsumed + labour + other);
-    const contribution = r2(earned - totalCost);
+    const totalCostExact = X.toText(X.add(X.exact(materialConsumedExact), X.add(X.exact(labour), X.exact(other))));
+    const totalCost = Number(totalCostExact);
+    const contribution = X.toNumber(X.sub(X.exact(earned), X.exact(totalCostExact)));
     const materialEarned = r2(boqSupply * pct);
     const labourEarned = r2(boqInstall * pct);
 
@@ -479,12 +561,16 @@ export async function computeEconomics(filter: Record<string, unknown> = {}) {
       progress,
       contractValue,
       earned,
-      materialAllocated: r2(mine.reduce((s, r) => s + r.allocated * r.rate, 0)),
+      materialAllocated: Number(materialAllocatedExact),
+      materialAllocatedExact,
       materialConsumed,
+      materialConsumedExact,
       nonBillableCost,
       nonBillableAllocated,
-      materialReturned: r2(mine.reduce((s, r) => s + r.returned * r.rate, 0)),
-      atSite: r2(mine.reduce((s, r) => s + r.balanceValue, 0)),
+      materialReturned: Number(materialReturnedExact),
+      materialReturnedExact,
+      atSite: Number(atSiteExact),
+      atSiteExact,
       labour,
       other,
       totalCost,
@@ -495,7 +581,7 @@ export async function computeEconomics(filter: Record<string, unknown> = {}) {
         supply: boqSupply,
         install: boqInstall,
         materialEarned,
-        materialVariance: b && earned > 0 ? r2(materialConsumed - materialEarned) : null,
+        materialVariance: b && earned > 0 ? X.toNumber(X.sub(X.exact(materialConsumedExact), X.exact(materialEarned))) : null,
         labourEarned,
         labourVariance: b && earned > 0 ? r2(labour - labourEarned) : null,
       },

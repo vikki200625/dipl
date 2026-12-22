@@ -6,6 +6,8 @@ import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { receiveLot } from "@/server/services/stock-lots";
+import { refreshStockValue } from "@/server/services/stock-value";
+import * as X from "@/lib/exact-money";
 import { notifyInTransit } from "@/server/services/whatsapp";
 import { createAuditLog } from "@/lib/audit";
 
@@ -47,7 +49,6 @@ interface ReceiptLine {
 }
 
 const EPS = 1e-6;
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const remainingOf = (l: Pick<IPrimaryOrderLine, "quantity" | "receivedQty">) =>
   Math.max(0, (l.quantity ?? 0) - (l.receivedQty ?? 0));
 
@@ -172,21 +173,15 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
     if (order.destination === "inventory") {
       for (const line of receiptLines) {
         const existing = await InventoryLog.findOne({ material: line.material });
+        // The item's price is the latest receipt's exact rate — never a blend of everything held.
+        // What each batch cost lives on its own lot (created below).
+        const rateText = X.toText(X.assertStorable(X.exact(line.rate)));
         if (existing) {
-          const newQty = existing.quantity + line.quantity;
-          const newToDispatch = existing.quantityToDispatch + line.quantity;
-          const newTotalValue = r2(existing.totalValue + line.quantity * line.rate);
-          const weightedPrice = newQty > 0 ? newTotalValue / newQty : line.rate;
           await InventoryLog.updateOne(
             { _id: existing._id },
             {
-              $set: {
-                quantity: newQty,
-                quantityToDispatch: newToDispatch,
-                purchasePrice: weightedPrice,
-                totalValue: newTotalValue,
-                addedAt: now,
-              },
+              $inc: { quantity: line.quantity, quantityToDispatch: line.quantity },
+              $set: { purchasePrice: line.rate, purchasePriceExact: rateText, addedAt: now },
             }
           );
         } else {
@@ -197,7 +192,8 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
             quantity: line.quantity,
             quantityToDispatch: line.quantity,
             purchasePrice: line.rate,
-            totalValue: r2(line.quantity * line.rate),
+            purchasePriceExact: rateText,
+            totalValue: 0,
             addedAt: now,
           });
         }
@@ -210,6 +206,7 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
           vendor: order.vendor,
           receivedAt: now,
         });
+        await refreshStockValue(line.material);
       }
     } else if (order.destination === "project" && order.project) {
       const logs = receiptLines.map((line) => ({
@@ -219,9 +216,18 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         type: "dispatch" as const,
         quantity: line.quantity,
         rate: line.rate,
-        value: r2(line.quantity * line.rate),
+        rateExact: X.toText(X.exact(line.rate)),
+        value: Number(X.mulTexts(line.quantity, line.rate)),
+        valueExact: X.mulTexts(line.quantity, line.rate),
         priceBands: [
-          { rate: line.rate, quantity: line.quantity, value: r2(line.quantity * line.rate), referenceNo: order.orderNo },
+          {
+            rate: line.rate,
+            rateExact: X.toText(X.exact(line.rate)),
+            quantity: line.quantity,
+            value: Number(X.mulTexts(line.quantity, line.rate)),
+            valueExact: X.mulTexts(line.quantity, line.rate),
+            referenceNo: order.orderNo,
+          },
         ],
         billingType: line.billingType,
         complimentary: line.billingType === "non-billable",

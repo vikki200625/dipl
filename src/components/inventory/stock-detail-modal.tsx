@@ -3,10 +3,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { PageHeader } from "@/components/ui/page-header";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, inrRate, qty, shortDate } from "@/lib/format";
+import { inr, inrRate, inrText, qty, shortDate } from "@/lib/format";
 
 interface Vendor {
   vendorName: string;
@@ -88,8 +87,11 @@ interface Detail {
     quantityToDispatch: number;
     sentOut: number;
     purchasePrice: number;
+    purchasePriceExact?: string;
     totalValue: number;
+    totalValueExact?: string;
     availableValue: number;
+    availableValueExact?: string;
     addedAt: string;
     updatedAt: string;
     note: string | null;
@@ -135,10 +137,6 @@ function Field({ label, value }: { label: string; value?: ReactNode }) {
       <div className="text-[13px] text-ink-900">{value}</div>
     </div>
   );
-}
-
-function Th({ children }: { children: ReactNode }) {
-  return <th className="px-3 py-2 font-medium whitespace-nowrap">{children}</th>;
 }
 
 export default function StockDetailModal({ stockId }: { stockId: string }) {
@@ -301,7 +299,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
               <div className="rounded-xl border border-paper-200 bg-white p-5 transition-shadow hover:shadow-sm">
                 <p className="text-sm text-ink-500">Total stock value</p>
                 <p className="mt-3 break-words text-2xl font-semibold tracking-tight text-ink-900">
-                  {inr(d.stock.totalValue)}
+                  {inrText(d.stock.totalValueExact, d.stock.totalValue)}
                 </p>
                 <p className="mt-2 text-xs text-ink-400">
                   Current recorded valuation
@@ -335,9 +333,9 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
           {/* Valuation and stock information */}
           <Section title="Stock & valuation">
             <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-              <Field label="Purchase rate" value={inrRate(d.stock.purchasePrice)} />
-              <Field label="Total value" value={inr(d.stock.totalValue)} />
-              <Field label="Available value" value={inr(d.stock.availableValue)} />
+              <Field label="Latest purchase rate" value={inrText(d.stock.purchasePriceExact, d.stock.purchasePrice)} />
+              <Field label="Value in stock" value={inrText(d.stock.totalValueExact, d.stock.totalValue)} />
+              <Field label="Available value" value={inrText(d.stock.availableValueExact, d.stock.availableValue)} />
               <Field label="Last stocked" value={shortDate(d.stock.addedAt)} />
               <Field label="Stock note" value={d.stock.note} />
             </div>

@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
-import { extractPdfLines, parseSupplierInvoice, matchParsedInvoice } from "@/server/services/invoice-pdf";
+import { extractPdfPages, linesFromPages, parseSupplierInvoice, matchParsedInvoice } from "@/server/services/invoice-pdf";
 
 export const runtime = "nodejs";
 
@@ -35,8 +35,16 @@ export async function POST(req: NextRequest) {
     return errorResponse("That file is not a PDF", "VALIDATION_ERROR", 400);
 
   try {
-    const lines = await extractPdfLines(buffer);
-    const parsed = parseSupplierInvoice(lines);
+    const pages = await extractPdfPages(buffer);
+    const lines = linesFromPages(pages);
+    // A scanned/image-only PDF has no text layer to read — say so plainly instead of guessing.
+    if (lines.join(" ").trim().length < 40)
+      return errorResponse(
+        "This PDF has no readable text (it looks like a scanned image) — OCR is not built in, so please capture this bill manually.",
+        "UNREADABLE_PDF",
+        422
+      );
+    const parsed = parseSupplierInvoice(lines, pages);
     if (!parsed.invoiceNo && parsed.lines.length === 0)
       return errorResponse("Could not read an invoice number or any item lines from that PDF — is it a supplier TAX INVOICE?", "UNREADABLE_PDF", 422);
     const match = await matchParsedInvoice(parsed);

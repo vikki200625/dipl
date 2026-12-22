@@ -15,6 +15,7 @@ import { LineEditor, blankLine, lineTotals, type LineDraft, type SkuOption } fro
 import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { inr, inrExact, inrRate, inrShort, qty, shortDate } from "@/lib/format";
+import { reconcilePo, statusFromNumbers, type PoLineStatus } from "@/lib/po-reconcile";
 
 interface Invoice {
   _id: string;
@@ -49,10 +50,11 @@ interface PoShortageLine {
   invoicedQty: number;
   shortQty: number;
   excessQty: number;
+  status?: PoLineStatus;
 }
 
 interface UploadResult {
-  parsed: { invoiceNo?: string; invoiceDate?: string; customerRefNo?: string; sellerName?: string };
+  parsed: { invoiceNo?: string; invoiceDate?: string; customerRefNo?: string; sellerName?: string; challanNo?: string; warnings?: string[] };
   vendor?: { _id: string; vendorName: string };
   purchaseOrder?: { _id: string; poNumber: string; source: "purchase" | "primary"; destination?: string; projectName?: string };
   poLines: { lineId?: string; productId: string; sku?: string; name: string; quantity: number; receivedQty: number; rate: number }[];
@@ -127,71 +129,120 @@ function destinationLabel(inv: Invoice): string {
   return inv.warehouse?.name ?? "—";
 }
 
-/** Shortage of the current draft lines against a PO's remaining quantity, per PO line. */
-function computeShortage(
-  po: OpenPo,
-  draft: LineDraft[],
-  billedByLine: Map<string, number>
-): PoShortageLine[] {
-  return po.lines.map((l) => {
-    const remainingBefore =
-      po.source === "primary"
-        ? Math.max(0, l.quantity - (billedByLine.get(l.lineId ?? "") ?? 0))
-        : Math.max(0, l.quantity - (l.receivedQty ?? 0));
-    const pid = refId(l.product);
-    const invoicedQty = draft
-      .filter((d) => d.product === pid)
-      .reduce((s, d) => s + (Number(d.quantity) || 0), 0);
-    return {
-      sku: l.sku ?? (typeof l.product === "object" ? l.product?.sku : undefined),
-      name: l.name ?? (typeof l.product === "object" ? l.product?.name ?? "" : ""),
-      ordered: l.quantity,
-      remainingBefore,
-      invoicedQty,
-      shortQty: Math.max(0, remainingBefore - invoicedQty),
-      excessQty: Math.max(0, invoicedQty - remainingBefore),
-    };
-  });
+/**
+ * What this draft sends against each PO line, what is still outstanding after it,
+ * and anything the comparison cannot account for (shared rules: lib/po-reconcile).
+ * Blank draft rows are ignored, so an empty line is not reported as an error.
+ */
+function computeShortage(po: OpenPo, draft: LineDraft[], billedByLine: Map<string, number>): { rows: PoShortageLine[]; issues: string[] } {
+  const filled = draft.filter((d) => d.product || (Number(d.quantity) || 0) > 0);
+  const rec = reconcilePo(
+    po.lines.map((l) => {
+      const productId = refId(l.product);
+      const remainingBefore =
+        po.source === "primary"
+          ? l.quantity - (billedByLine.get(l.lineId ?? "") ?? 0)
+          : l.quantity - (l.receivedQty ?? 0);
+      return {
+        key: l.lineId ?? productId,
+        productId,
+        sku: l.sku ?? (typeof l.product === "object" ? l.product?.sku : undefined),
+        name: l.name ?? (typeof l.product === "object" ? l.product?.name ?? "" : ""),
+        ordered: l.quantity,
+        remainingBefore,
+      };
+    }),
+    filled.map((d) => ({ productId: d.product || undefined, quantity: Number(d.quantity) || 0 }))
+  );
+  const issues: string[] = [];
+  if (rec.noItem.length) issues.push(`${rec.noItem.length} bill line(s) have no item picked.`);
+  if (rec.unlinked.length) issues.push(`${rec.unlinked.length} bill line(s) are for items not on PO ${po.poNumber}.`);
+  if (rec.badQty.length) issues.push(`${rec.badQty.length} bill line(s) have a zero or empty quantity.`);
+  for (const r of rec.rows)
+    if (r.excessQty > 0) issues.push(`${r.name || r.sku || "An item"} is billed ${qty(r.excessQty)} over the PO balance.`);
+  return {
+    rows: rec.rows.map((r) => ({
+      sku: r.sku,
+      name: r.name,
+      ordered: r.ordered,
+      remainingBefore: r.remainingBefore,
+      invoicedQty: r.billedQty,
+      shortQty: r.remainingAfter,
+      excessQty: r.excessQty,
+      status: r.status,
+    })),
+    issues,
+  };
 }
 
-function ShortagePanel({ shortage, poNumber }: { shortage: PoShortageLine[]; poNumber?: string }) {
-  const shortCount = shortage.filter((s) => s.shortQty > 0).length;
-  const excessCount = shortage.filter((s) => s.excessQty > 0).length;
+const STATUS_LABEL: Record<PoLineStatus, { text: string; cls: string }> = {
+  full: { text: "Sent in full", cls: "text-ink-900" },
+  partial: { text: "Partially sent", cls: "text-amber-700" },
+  not_sent: { text: "Not sent", cls: "text-neg" },
+  already_complete: { text: "Already complete", cls: "text-ink-400" },
+};
+
+
+/**
+ * PO comparison for this bill. `issues` is passed only for a live check (the
+ * form); a stored snapshot has none, so no "verified" line is shown for it.
+ */
+function ShortagePanel({ shortage, poNumber, issues }: { shortage: PoShortageLine[]; poNumber?: string; issues?: string[] }) {
+  const counts: Record<PoLineStatus, number> = { full: 0, partial: 0, not_sent: 0, already_complete: 0 };
+  for (const s of shortage) counts[s.status ?? statusFromNumbers(s)]++;
+  const flagged = (issues?.length ?? 0) > 0;
   return (
-    <div className={clsx("mt-4 border px-4 py-3", shortCount || excessCount ? "border-red-200 bg-red-50/60" : "border-paper-200 bg-paper-100")}>
-      <div className="text-[13px] font-medium text-ink-900">
-        {shortCount
-          ? `${shortCount} item${shortCount === 1 ? "" : "s"} short against PO ${poNumber ?? ""} after this bill`
-          : excessCount
-            ? `Nothing short, but ${excessCount} item${excessCount === 1 ? "" : "s"} billed over the PO balance`
-            : `Nothing short against PO ${poNumber ?? ""} — this bill covers the full remaining quantity`}
+    <div className={clsx("mt-4 border px-4 py-3", flagged ? "border-amber-300 bg-amber-50/60" : "border-paper-200 bg-paper-100")}>
+      <div className="text-[13px] font-medium text-ink-900">PO {poNumber ?? ""} after this bill</div>
+      <div className="mt-1 flex flex-wrap gap-x-5 text-[12.5px] text-ink-700">
+        <span>Sent in full: <b className="tnum text-ink-900">{counts.full}</b></span>
+        <span>Partially sent: <b className="tnum text-amber-700">{counts.partial}</b></span>
+        <span>Not sent: <b className="tnum text-neg">{counts.not_sent}</b></span>
+        {counts.already_complete > 0 && <span>Already complete: <b className="tnum">{counts.already_complete}</b></span>}
       </div>
+      {issues && issues.length > 0 && (
+        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-[12px] text-amber-800">
+          {issues.map((m, i) => (
+            <li key={i}>{m}</li>
+          ))}
+        </ul>
+      )}
+      {issues && issues.length === 0 && (
+        <div className="mt-1 text-[12px] text-ink-600">Every bill line is matched to a PO item and nothing is over-billed.</div>
+      )}
+      {flagged && <div className="mt-1 text-[12px] font-medium text-amber-800">Fix the points above before relying on these numbers.</div>}
       <div className="mt-2 overflow-x-auto">
         <table className="w-full text-[12px]">
           <thead>
             <tr className="text-left text-ink-500">
               <th className="py-1 pr-3 font-medium">Item</th>
               <th className="py-1 pr-3 text-right font-medium">Ordered</th>
-              <th className="py-1 pr-3 text-right font-medium">Was remaining</th>
+              <th className="py-1 pr-3 text-right font-medium">Outstanding before</th>
               <th className="py-1 pr-3 text-right font-medium">On this bill</th>
-              <th className="py-1 text-right font-medium">Short</th>
+              <th className="py-1 pr-3 text-right font-medium">Outstanding after</th>
+              <th className="py-1 font-medium">Status</th>
             </tr>
           </thead>
           <tbody>
-            {shortage.map((s, i) => (
-              <tr key={i} className="border-t border-paper-200/70">
-                <td className="py-1 pr-3">
-                  {s.sku && <span className="font-mono text-ink-700">{s.sku}</span>}{" "}
-                  <span className="text-ink-600">{s.name}</span>
-                </td>
-                <td className="tnum py-1 pr-3 text-right">{qty(s.ordered)}</td>
-                <td className="tnum py-1 pr-3 text-right">{qty(s.remainingBefore)}</td>
-                <td className="tnum py-1 pr-3 text-right">{qty(s.invoicedQty)}</td>
-                <td className={clsx("tnum py-1 text-right font-semibold", s.shortQty > 0 ? "text-neg" : s.excessQty > 0 ? "text-amber-700" : "text-ink-400")}>
-                  {s.shortQty > 0 ? qty(s.shortQty) : s.excessQty > 0 ? `+${qty(s.excessQty)} over` : "—"}
-                </td>
-              </tr>
-            ))}
+            {shortage.map((s, i) => {
+              const st = s.status ?? statusFromNumbers(s);
+              return (
+                <tr key={i} className="border-t border-paper-200/70">
+                  <td className="py-1 pr-3">
+                    {s.sku && <span className="font-mono text-ink-700">{s.sku}</span>}{" "}
+                    <span className="text-ink-600">{s.name}</span>
+                  </td>
+                  <td className="tnum py-1 pr-3 text-right">{qty(s.ordered)}</td>
+                  <td className="tnum py-1 pr-3 text-right">{qty(s.remainingBefore)}</td>
+                  <td className="tnum py-1 pr-3 text-right">{qty(s.invoicedQty)}</td>
+                  <td className="tnum py-1 pr-3 text-right font-semibold">{qty(s.shortQty)}</td>
+                  <td className={clsx("py-1 font-medium", STATUS_LABEL[st].cls)}>
+                    {STATUS_LABEL[st].text}
+                    {s.excessQty > 0 && <span className="ml-1 text-amber-700">(+{qty(s.excessQty)} over)</span>}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -278,7 +329,8 @@ function CaptureModal({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [shortage, setShortage] = useState<PoShortageLine[] | null>(null);
+  /** Billed-so-far per PO line (logistics POs), so the live check knows each line's outstanding balance. */
+  const [poBilled, setPoBilled] = useState<Map<string, number>>(new Map());
   const [uploadNote, setUploadNote] = useState("");
   /** True once the current draft came from an uploaded PDF — picking a PO then must not refill the lines. */
   const uploadedRef = useRef(false);
@@ -292,7 +344,7 @@ function CaptureModal({
       setForm(blank);
       setLines([blankLine()]);
       setError("");
-      setShortage(null);
+      setPoBilled(new Map());
       setUploadNote("");
     }
   }
@@ -550,6 +602,7 @@ function CaptureModal({
               rate: String(l.rate),
               gstPercent: String(l.gstPercent),
               primaryOrderLine: l.productId ? lineIdByProduct.get(l.productId) : undefined,
+              billText: l.description,
             }))
           : [blankLine()]
       );
@@ -559,9 +612,11 @@ function CaptureModal({
         date: got.parsed.invoiceDate ?? f.date,
         vendor: got.vendor?._id ?? f.vendor,
         purchaseOrder: got.purchaseOrder?._id ?? "",
+        challanNumber: got.parsed.challanNo ?? f.challanNumber,
         notes: got.parsed.customerRefNo ? `Customer Ref ${got.parsed.customerRefNo}` : f.notes,
       }));
-      setShortage(got.purchaseOrder ? got.shortage : null);
+      // Billed-so-far per PO line: the server's receivedQty is min(ordered, billed) for logistics POs.
+      setPoBilled(new Map(got.poLines.filter((l) => l.lineId).map((l) => [l.lineId!, l.receivedQty])));
       const unmatched = got.lines.filter((l) => !l.productId);
       setUploadNote(
         [
@@ -571,6 +626,7 @@ function CaptureModal({
               ? `Read ${got.lines.length} item(s) from the PDF. Customer Ref ${got.parsed.customerRefNo} is not a PO on record — pick the PO below to see what's short.`
               : `Read ${got.lines.length} item(s) from the PDF.`,
           unmatched.length ? `${unmatched.length} item(s) need a SKU picked manually (highlighted in Lines below).` : "",
+          got.parsed.warnings?.length ? `Please verify: ${got.parsed.warnings.join(" ")}` : "",
         ]
           .filter(Boolean)
           .join(" ")
@@ -609,10 +665,8 @@ function CaptureModal({
     }
     // Lines read from an uploaded PDF stay as read — picking the PO only
     // (re)calculates what's short against it, it must not refill the lines.
-    if (uploadedRef.current) {
-      setShortage(computeShortage(po, lines, billedByLine));
-      return;
-    }
+    setPoBilled(billedByLine);
+    if (uploadedRef.current) return;
     const remainingToBill = po.lines
       .map((l) => ({ ...l, _remaining: Math.max(0, l.quantity - (billedByLine.get(l.lineId ?? "") ?? 0)) }))
       .filter((l) => l._remaining > 1e-6);
@@ -673,6 +727,7 @@ function CaptureModal({
         rate: Number(l.rate),
         gstPercent: Number(l.gstPercent),
         primaryOrderLine: l.primaryOrderLine || undefined,
+        billText: l.billText || undefined,
       }));
     if (!kept.length) {
       setSaving(false);
@@ -685,7 +740,7 @@ function CaptureModal({
       post,
       lines: kept,
       captureMethod: uploadedRef.current ? "upload" : "manual",
-      poShortage: uploadedRef.current && shortage ? shortage : undefined,
+      poShortage: uploadedRef.current && poCheck ? poCheck.rows : undefined,
     };
     const res = editing ? await apiPatch(`/api/invoices/${editing._id}`, body) : await apiPost("/api/invoices", body);
     setSaving(false);
@@ -697,6 +752,8 @@ function CaptureModal({
 
   const t = lineTotals(lines, true);
   const selectedPo = pos.find((p) => p._id === form.purchaseOrder);
+  // Live PO comparison: recalculated from the lines as they stand, so edits never leave it stale.
+  const poCheck = selectedPo ? computeShortage(selectedPo, lines, poBilled) : null;
   // A logistics-linked bill (captured against a project-bound PrimaryOrder, not a
   // regular warehouse PO) follows its order — vendor and warehouse aren't edited
   // here, since the order's own destination (inventory or project) decides where
@@ -796,7 +853,7 @@ function CaptureModal({
       <div className="mt-5">
         <LineEditor lines={lines} onChange={setLines} products={products} withGst />
       </div>
-      {shortage && shortage.length > 0 && <ShortagePanel shortage={shortage} poNumber={selectedPo?.poNumber} />}
+      {poCheck && poCheck.rows.length > 0 && <ShortagePanel shortage={poCheck.rows} poNumber={selectedPo?.poNumber} issues={poCheck.issues} />}
       <FormTextarea label="Notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="mt-4" />
       <div className="mt-4 border-l-4 border-ink-900 bg-paper-100 px-4 py-3 text-[12.5px] leading-relaxed text-ink-600">
         The rate on the bill becomes the cost of every unit it brings in. Check each line against the printed bill —

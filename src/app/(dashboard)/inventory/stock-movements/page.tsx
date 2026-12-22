@@ -14,7 +14,8 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { Chip, type Tone } from "@/components/ui/status-badge";
 import { useFetch, apiFetch, apiPost } from "@/hooks/use-api";
 import { usePermissions } from "@/hooks/use-permission";
-import { inr, inrRate, qty } from "@/lib/format";
+import { inrText, priceBandText, qty } from "@/lib/format";
+import { mulTexts } from "@/lib/exact-money";
 
 interface Txn {
   _id: string;
@@ -42,6 +43,10 @@ interface Txn {
   unit?: string;
   rate?: number;
   value?: number;
+  /** Exact rate / value as stored decimal text; absent on rows saved before exact values existed. */
+  rateExact?: string;
+  valueExact?: string;
+  priceBands?: { rate: number; quantity: number; value: number; rateExact?: string; valueExact?: string }[];
   product?: { sku: string; name: string; size?: string; unit: string; purchasePrice?: number };
   warehouse?: { name: string };
   project?: { projectId: string; name: string };
@@ -281,14 +286,24 @@ function StockLedgerPage() {
       key: "rate",
       label: "Rate",
       className: "text-right",
-      render: (r) => <span className="tnum text-ink-500">{inrRate(r.rate ?? r.product?.purchasePrice ?? 0)}</span>,
+      // Exact lot slices behind the movement — never a blended average rate.
+      render: (r) => {
+        const bands = priceBandText(r.priceBands);
+        if (bands) return <span className="tnum whitespace-nowrap text-ink-500">{bands}</span>;
+        if (r.priceBands?.length === 1) return <span className="tnum text-ink-500">{inrText(r.priceBands[0].rateExact, r.priceBands[0].rate)}</span>;
+        return <span className="tnum text-ink-500">{inrText(r.rateExact, r.rate ?? r.product?.purchasePrice ?? 0)}</span>;
+      },
     },
     {
       key: "value",
       label: "Value",
       className: "text-right",
       render: (r) => (
-        <span className="tnum font-medium">{inr(r.value ?? r.quantity * (r.product?.purchasePrice ?? 0))}</span>
+        <span className="tnum font-medium">
+          {r.valueExact || r.value !== undefined
+            ? inrText(r.valueExact, r.value)
+            : inrText(mulTexts(r.quantity, r.product?.purchasePrice ?? 0))}
+        </span>
       ),
     },
     {

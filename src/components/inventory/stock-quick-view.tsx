@@ -9,7 +9,8 @@ import { Chip } from "@/components/ui/status-badge";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { apiFetch, apiPatch, apiDelete } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, inrRate, qtyDual, shortDate } from "@/lib/format";
+import { inrText, qtyDual, shortDate } from "@/lib/format";
+import { mulTexts } from "@/lib/exact-money";
 
 interface ProjectRef {
   _id: string;
@@ -29,13 +30,16 @@ interface Detail {
     countedUnitSize?: number;
     minStock: number;
   };
-  stock: { quantity: number; quantityToDispatch: number; purchasePrice: number; totalValue: number };
+  stock: { quantity: number; quantityToDispatch: number; purchasePrice: number; purchasePriceExact?: string; totalValue: number; totalValueExact?: string };
   projects: { project: ProjectRef; dispatched: number; inTransit: number; consumed: number; returned: number; lastAt: string }[];
   recentMovements: {
     _id: string;
     type: "dispatch" | "consumed" | "returned";
     quantity: number;
     rate: number;
+    rateExact?: string;
+    value?: number;
+    valueExact?: string;
     deliveryStatus: string;
     date: string;
     project: ProjectRef | null;
@@ -94,7 +98,7 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
       billingType: detail.material.billingType ?? "billable",
       minStock: String(detail.material.minStock ?? 0),
       purchasePrice: String(detail.stock.purchasePrice),
-      quantity: String(detail.stock.quantity),
+      quantity: String(detail.stock.quantityToDispatch),
       quantityReason: "",
       rateReason: "",
     });
@@ -102,7 +106,11 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
     setEditing(true);
   }
 
-  const quantityChanged = !!detail && Number(form.quantity) !== detail.stock.quantity;
+  // The correction edits what is physically available to dispatch. Units already sent (dispatched,
+  // delivered or committed to a requirement) are not touched; the server's lifetime total is
+  // rebuilt as sent + available.
+  const sentOut = detail ? detail.stock.quantity - detail.stock.quantityToDispatch : 0;
+  const quantityChanged = !!detail && Number(form.quantity) !== detail.stock.quantityToDispatch;
   const rateChanged = !!detail && Number(form.purchasePrice) !== detail.stock.purchasePrice;
 
   async function save() {
@@ -121,7 +129,7 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
       billingType: form.billingType,
       minStock: Number(form.minStock || 0),
       purchasePrice: Number(form.purchasePrice || 0),
-      quantity: Number(form.quantity || 0),
+      quantity: sentOut + Number(form.quantity || 0),
       quantityReason: form.quantityReason.trim() || undefined,
       rateReason: form.rateReason.trim() || undefined,
     });
@@ -170,8 +178,8 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Stat label="On hand" value={qtyDual(detail.stock.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
             <Stat label="Available" value={qtyDual(detail.stock.quantityToDispatch, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
-            <Stat label="Rate" value={inrRate(detail.stock.purchasePrice)} />
-            <Stat label="Value" value={inr(detail.stock.totalValue)} />
+            <Stat label="Rate (latest)" value={inrText(detail.stock.purchasePriceExact, detail.stock.purchasePrice)} />
+            <Stat label="Value in stock" value={inrText(detail.stock.totalValueExact, detail.stock.totalValue)} />
           </div>
 
           <section className="space-y-2">
@@ -240,8 +248,8 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
                           )}
                         </td>
                         <td className="tdn">{qtyDual(r.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
-                        <td className="tdn">{inrRate(r.rate)}</td>
-                        <td className="tdn">{inr(r.rate * r.quantity)}</td>
+                        <td className="tdn">{inrText(r.rateExact, r.rate)}</td>
+                        <td className="tdn">{inrText(r.valueExact ?? (r.value === undefined ? mulTexts(r.quantity, r.rateExact ?? r.rate) : undefined), r.value)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -305,7 +313,7 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
                 the adjust permission it is disabled with a plain explanation
                 instead of silently missing. */}
             <FormInput
-              label={`Quantity on hand (${form.unit})`}
+              label={`Available to dispatch — physical count (${form.unit})`}
               type="number"
               min={0}
               value={form.quantity}
@@ -325,22 +333,12 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
               />
             </div>
           )}
-          {canAdjust && (() => {
-            const sentOut = (detail?.stock.quantity ?? 0) - (detail?.stock.quantityToDispatch ?? 0);
-            const next = Number(form.quantity);
-            if (!quantityChanged || !(sentOut > 0) || next >= sentOut - 1e-6) return null;
-            return (
-              <p className="mt-3 text-[12px] text-neg">
-                Can&apos;t go below {sentOut.toLocaleString("en-IN")} {form.unit} — that much has already left inventory for dispatch.
-              </p>
-            );
-          })()}
           {canAdjust && quantityChanged && (
             <div className="mt-3">
               <p className="text-[12px] text-ink-500">
-                {Number(form.quantity) - (detail?.stock.quantity ?? 0) >= 0 ? "+" : ""}
-                {(Number(form.quantity) - (detail?.stock.quantity ?? 0)).toLocaleString("en-IN")} {form.unit} from the current{" "}
-                {(detail?.stock.quantity ?? 0).toLocaleString("en-IN")} {form.unit}
+                {Number(form.quantity) - (detail?.stock.quantityToDispatch ?? 0) >= 0 ? "+" : ""}
+                {(Number(form.quantity) - (detail?.stock.quantityToDispatch ?? 0)).toLocaleString("en-IN")} {form.unit} from the current{" "}
+                {(detail?.stock.quantityToDispatch ?? 0).toLocaleString("en-IN")} {form.unit} available
               </p>
               <FormInput
                 label="Reason for the quantity change"

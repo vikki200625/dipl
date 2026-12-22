@@ -5,7 +5,9 @@ import { Project } from "@/server/models/project";
 import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
-import { consumeLots, weightedRate } from "@/server/services/stock-lots";
+import { consumeLots } from "@/server/services/stock-lots";
+import { refreshStockValue } from "@/server/services/stock-value";
+import * as X from "@/lib/exact-money";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 
@@ -59,29 +61,42 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (taken.modifiedCount !== 1)
       return errorResponse("Stock changed before this could be issued; try again", "INSUFFICIENT_STOCK", 409);
 
-    const bands = await consumeLots(material._id, quantity, typedRate);
-    const rate = bands.length ? weightedRate(bands, typedRate) : typedRate;
+    const bands = await consumeLots(material._id, quantity, String(typedRate));
+    await refreshStockValue(material._id);
 
-    const entry = await ProjectSiteLog.create({
-      project: project._id,
-      material: material._id,
-      productId: material.productId,
-      type: "dispatch",
-      quantity,
-      rate,
-      value: Math.round(quantity * rate * 100) / 100,
-      priceBands: bands.map((b) => ({ ...b, date: now })),
-      billingType: "non-billable",
-      complimentary: true,
-      source: "inventory",
-      referenceNo,
-      date: now,
-      deliveryStatus: "delivered",
-      deliveredAt: now,
-      deliveredBy: mongoose.isValidObjectId(user.id) ? new mongoose.Types.ObjectId(user.id) : undefined,
-      note,
-      createdBy: user.id,
-    });
+    // FIFO, one row per price batch, each at its exact rate. Nothing is averaged.
+    const batches = bands.length
+      ? bands.map((b) => ({ quantity: b.quantity, rate: b.rateExact ?? String(b.rate), value: b.valueExact ?? String(b.value), priceBands: [{ ...b, date: now }] }))
+      : [{ quantity, rate: X.toText(X.exact(typedRate)), value: X.toText(X.mul(X.exact(quantity), X.exact(typedRate))), priceBands: [] }];
+
+    const entries = [];
+    for (const batch of batches)
+      entries.push(
+        await ProjectSiteLog.create({
+          project: project._id,
+          material: material._id,
+          productId: material.productId,
+          type: "dispatch",
+          quantity: batch.quantity,
+          rate: Number(batch.rate),
+          rateExact: batch.rate,
+          value: Number(batch.value),
+          valueExact: batch.value,
+          priceBands: batch.priceBands,
+          billingType: "non-billable",
+          complimentary: true,
+          source: "inventory",
+          referenceNo,
+          date: now,
+          deliveryStatus: "delivered",
+          deliveredAt: now,
+          deliveredBy: mongoose.isValidObjectId(user.id) ? new mongoose.Types.ObjectId(user.id) : undefined,
+          note,
+          createdBy: user.id,
+        })
+      );
+    const entry = entries[0];
+    const rate = batches[0].rate;
 
     await createAuditLog({
       userId: user.id,

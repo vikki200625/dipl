@@ -53,8 +53,15 @@ export async function GET(req: NextRequest) {
       countedUnitSize: "$mat.countedUnitSize",
       sheet: "$mat.sheet",
       quantity: 1,
+      quantityToDispatch: 1,
       purchasePrice: 1,
-      totalValue: { $multiply: ["$quantity", "$purchasePrice"] },
+      purchasePriceExact: 1,
+      // Value of stock still in the warehouse, from its price lots (exact text when stored).
+      // Lines not yet refreshed fall back to available quantity × stored price until they are.
+      totalValueExact: 1,
+      totalValue: {
+        $cond: [{ $ifNull: ["$totalValueExact", false] }, "$totalValue", { $multiply: ["$quantityToDispatch", "$purchasePrice"] }],
+      },
     },
   });
 

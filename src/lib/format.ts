@@ -12,6 +12,42 @@ export function inrRate(n: number) {
   return (n < 0 ? "−₹" : "₹") + formatted;
 }
 
+/**
+ * Money with paise shown only when the amount actually has paise:
+ * 1550 → ₹1,550; 103.33 → ₹103.33; 100.5 → ₹100.50. Display-only —
+ * the amount itself is rounded to 2dp first so float dust never shows.
+ */
+export function inrPaise(n: number) {
+  const v = r2(n);
+  if (Math.abs(v - Math.round(v)) < 0.005) return inr(v);
+  return inrExact(v);
+}
+
+/**
+ * Exact FIFO slices of a movement, e.g. "10 × ₹100.00 + 5 × ₹110.00" —
+ * the actual lot rates that make up the value, never a blended average.
+ * Returns null for a single band (the caller shows that one rate directly).
+ */
+export function priceBandText(bands?: { quantity: number; rate: number; rateExact?: string }[] | null): string | null {
+  if (!bands || bands.length < 2) return null;
+  return bands.map((b) => `${b.quantity} × ${inrText(b.rateExact, b.rate)}`).join(" + ");
+}
+
+/**
+ * An amount exactly as stored (decimal text): every digit kept, never rounded, at least 2 decimals
+ * (1003.7 → ₹1,003.70, 258.33325 → ₹258.33325), Indian digit grouping. Rows saved before exact
+ * values existed have no text, so the stored number is shown as it is.
+ */
+export function inrText(text?: string | null, fallback?: number | null): string {
+  const t = text ?? (fallback === undefined || fallback === null ? "" : String(fallback));
+  if (!t) return "—";
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(t);
+  if (!m) return fallback !== undefined && fallback !== null ? inrExact(fallback) : "—"; // exponent form etc.
+  const [, sign, int, frac = ""] = m;
+  const head = int.length <= 3 ? int : int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + int.slice(-3);
+  return `${sign ? "−" : ""}₹${head}.${frac.padEnd(2, "0")}`;
+}
+
 /** Money at exact 2dp (887.80 stays 887.80) — for invoice lines/totals where the paisa must match the bill. */
 export function inrExact(n: number) {
   const formatted = Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

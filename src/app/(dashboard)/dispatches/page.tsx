@@ -15,7 +15,8 @@ import { Chip, type Tone } from "@/components/ui/status-badge";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
 import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
-import { inr, inrRate, qty, shortDate } from "@/lib/format";
+import { inrText, priceBandText, qty, shortDate } from "@/lib/format";
+import { sumTexts } from "@/lib/exact-money";
 
 interface Dispatch {
   _id: string;
@@ -23,6 +24,10 @@ interface Dispatch {
   quantity: number;
   rate: number;
   value: number;
+  /** Exact rate / value as stored decimal text; absent on rows saved before exact values existed. */
+  rateExact?: string;
+  valueExact?: string;
+  priceBands?: { rate: number; quantity: number; value: number; rateExact?: string; valueExact?: string }[];
   date: string;
   note?: string;
   deliveryStatus?: "requested" | "in_transit" | "delivered";
@@ -40,6 +45,11 @@ interface DateGroup {
   rows: Dispatch[];
   total: number;
 }
+
+/** A row's value exactly as stored (text when present, else the saved number). */
+const valueOf = (r: Dispatch) => r.valueExact ?? r.value;
+/** Exact total of rows — summed from the stored values, nothing rounded. */
+const totalText = (rows: Dispatch[]) => inrText(sumTexts(rows.map(valueOf)));
 
 const STATUS_META: Record<string, { label: string; tone: Tone }> = {
   delivered: { label: "Delivered", tone: "green" },
@@ -79,7 +89,7 @@ export default function DispatchesPage() {
   const [sending, setSending] = useState(false);
   const [challanBusy, setChallanBusy] = useState(false);
   const [challanError, setChallanError] = useState("");
-  const [today, setToday] = useState<{ lines: number; value: number; projects: number } | null>(null);
+  const [today, setToday] = useState<{ lines: number; value: number; valueExact?: string; projects: number } | null>(null);
   const router = useRouter();
 
   function load() {
@@ -223,7 +233,7 @@ export default function DispatchesPage() {
       key: "total",
       label: "Total value",
       className: "text-right",
-      render: (g) => <span className="tnum font-semibold">{inr(g.total)}</span>,
+      render: (g) => <span className="tnum font-semibold">{totalText(g.rows)}</span>,
     },
   ];
 
@@ -250,7 +260,7 @@ export default function DispatchesPage() {
             !today
               ? "Loading…"
               : today.lines > 0
-                ? `${today.lines} material${today.lines === 1 ? "" : "s"} to ${today.projects} project${today.projects === 1 ? "" : "s"} · ${inr(today.value)}`
+                ? `${today.lines} material${today.lines === 1 ? "" : "s"} to ${today.projects} project${today.projects === 1 ? "" : "s"} · ${inrText(today.valueExact, today.value)}`
                 : "Nothing dispatched yet today"
           }
           tone={today && today.lines > 0 ? "pos" : "default"}
@@ -313,7 +323,7 @@ export default function DispatchesPage() {
                 <div>
                   <h2 className="font-serif text-[18px] text-ink-900">{g.project?.name ?? "Unassigned"}</h2>
                   <p className="text-[12px] text-ink-500">
-                    {g.rows.length} dispatch{g.rows.length === 1 ? "" : "es"} over {g.days.length} day{g.days.length === 1 ? "" : "s"} · {inr(g.total)}
+                    {g.rows.length} dispatch{g.rows.length === 1 ? "" : "es"} over {g.days.length} day{g.days.length === 1 ? "" : "s"} · {totalText(g.rows)}
                   </p>
                 </div>
                 {g.project && (
@@ -401,8 +411,13 @@ export default function DispatchesPage() {
                         </td>
                         <td className="tdn">{qty(r.quantity, r.material?.unit ?? "")}</td>
                         <td className="tdn text-ink-400">{qty(r.available ?? 0, r.material?.unit ?? "")}</td>
-                        <td className="tdn text-ink-500">{inrRate(r.rate)}</td>
-                        <td className="tdn font-semibold text-ink-900">{inr(r.value)}</td>
+                        <td className="tdn whitespace-nowrap text-ink-500">
+                          {priceBandText(r.priceBands) ??
+                            (r.priceBands?.length === 1
+                              ? inrText(r.priceBands[0].rateExact, r.priceBands[0].rate)
+                              : inrText(r.rateExact, r.rate))}
+                        </td>
+                        <td className="tdn font-semibold text-ink-900">{inrText(r.valueExact, r.value)}</td>
                         <td className="td text-ink-500">{r.createdBy?.name ?? "—"}</td>
                         <td className="td text-right">
                           {r.deliveryStatus === "requested" ? (
@@ -427,7 +442,7 @@ export default function DispatchesPage() {
                 <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-500">
                   Total · {selectedDay.rows.length} line{selectedDay.rows.length === 1 ? "" : "s"}
                 </span>
-                <span className="font-serif text-[19px] text-ink-900 tnum">{inr(selectedDay.total)}</span>
+                <span className="font-serif text-[19px] text-ink-900 tnum">{totalText(selectedDay.rows)}</span>
               </div>
             </div>
 

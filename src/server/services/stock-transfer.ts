@@ -8,6 +8,10 @@ import { StockTransfer, type TransferParty, type IStockTransfer, type IStockTran
 import { computeEconomics } from "@/server/services/project-economics";
 import { nextTransferNo, nextChallanNo } from "@/server/services/order-no";
 import { createAuditLog } from "@/lib/audit";
+import { consumeLots, receiveLot } from "@/server/services/stock-lots";
+import { refreshStockValue } from "@/server/services/stock-value";
+import * as X from "@/lib/exact-money";
+import type { IPriceBand } from "@/server/models/project-site-log";
 
 export type { TransferParty };
 
@@ -191,90 +195,118 @@ async function writeTransferLines(
   const lines: IStockTransferLine[] = [];
   for (const r of resolved) {
     const m = materialById.get(r.materialId)!;
-    const value = Math.round(r.quantity * r.rate * 100) / 100;
 
-    if (input.fromType === "project") {
-      await ProjectSiteLog.create({
-        project: fromProject!._id,
-        material: m._id,
-        productId: m.productId,
-        type: "returned",
-        quantity: r.quantity,
-        rate: r.rate,
-        value,
-        date,
-        billingType: r.billingType,
-        complimentary: r.billingType === "non-billable",
-        referenceNo: transferNo,
-        stockTransferNo: transferNo,
-        note: `Transferred to ${toLabel}`,
-        createdBy: userId,
-      });
-    } else {
+    // Price batches this move carries. Out of inventory they are the FIFO lots
+    // (one batch -> one line/row, never blended); out of a project it is the
+    // project's own next-batch rate.
+    let bands: IPriceBand[];
+    if (input.fromType === "inventory") {
       const taken = await InventoryLog.updateOne(
         { material: m._id, quantityToDispatch: { $gte: r.quantity - EPS } },
         { $inc: { quantityToDispatch: -r.quantity } }
       );
       if (taken.modifiedCount !== 1) throw new TransferError(`Insufficient stock available to move ${m.name} out of inventory`);
+      const log = await InventoryLog.findOne({ material: m._id }).lean();
+      bands = await consumeLots(m._id, r.quantity, String(log?.purchasePriceExact ?? r.rate));
+      await refreshStockValue(m._id);
+    } else {
+      const rate = X.exact(r.rate);
+      const value = X.mul(X.exact(r.quantity), rate);
+      bands = [{ rate: r.rate, rateExact: X.toText(rate), quantity: r.quantity, value: X.toNumber(value), valueExact: X.toText(value) }];
     }
 
-    if (input.toType === "project") {
-      // Left "in_transit", exactly like an ordinary dispatch: it only counts
-      // toward the destination project's Allocated total once someone there
-      // taps "Material arrived" to confirm it — the same approval step as
-      // every other delivery, not a free pass just because it's a transfer.
-      await ProjectSiteLog.create({
-        project: toProject!._id,
-        material: m._id,
-        productId: m.productId,
-        type: "dispatch",
-        quantity: r.quantity,
-        rate: r.rate,
-        value,
-        date,
-        deliveryStatus: "in_transit",
-        billingType: r.billingType,
-        complimentary: r.billingType === "non-billable",
-        source: "inventory",
-        referenceNo: transferNo,
-        stockTransferNo: transferNo,
-        note: `Transferred from ${fromLabel}`,
-        createdBy: userId,
-      });
-    } else {
-      let log = await InventoryLog.findOne({ material: m._id });
-      if (!log) {
-        log = new InventoryLog({
+    for (const band of bands) {
+      const rateText = band.rateExact ?? String(band.rate);
+      const valueText = band.valueExact ?? String(band.value);
+      const value = band.value;
+
+      if (input.fromType === "project") {
+        await ProjectSiteLog.create({
+          project: fromProject!._id,
           material: m._id,
           productId: m.productId,
-          sheet: m.sheet,
-          quantity: 0,
-          quantityToDispatch: 0,
-          purchasePrice: r.rate,
-          totalValue: 0,
-          addedAt: date,
+          type: "returned",
+          quantity: band.quantity,
+          rate: band.rate,
+          rateExact: rateText,
+          value,
+          valueExact: valueText,
+          date,
+          billingType: r.billingType,
+          complimentary: r.billingType === "non-billable",
+          referenceNo: transferNo,
+          stockTransferNo: transferNo,
+          note: `Transferred to ${toLabel}`,
+          createdBy: userId,
         });
       }
-      log.quantity += r.quantity;
-      log.quantityToDispatch += r.quantity;
-      log.totalValue = log.quantity * log.purchasePrice;
-      await log.save();
-    }
 
-    lines.push({
-      material: m._id,
-      productId: m.productId,
-      name: m.name,
-      make: m.make,
-      size: m.size,
-      unit: m.unit,
-      countedUnit: m.countedUnit,
-      countedUnitSize: m.countedUnitSize,
-      quantity: r.quantity,
-      rate: r.rate,
-      value,
-      billingType: r.billingType,
-    });
+      if (input.toType === "project") {
+        // Left "in_transit", exactly like an ordinary dispatch: it only counts
+        // toward the destination project's Allocated total once someone there
+        // taps "Material arrived" to confirm it — the same approval step as
+        // every other delivery, not a free pass just because it's a transfer.
+        await ProjectSiteLog.create({
+          project: toProject!._id,
+          material: m._id,
+          productId: m.productId,
+          type: "dispatch",
+          quantity: band.quantity,
+          rate: band.rate,
+          rateExact: rateText,
+          value,
+          valueExact: valueText,
+          priceBands: [band],
+          date,
+          deliveryStatus: "in_transit",
+          billingType: r.billingType,
+          complimentary: r.billingType === "non-billable",
+          source: "inventory",
+          referenceNo: transferNo,
+          stockTransferNo: transferNo,
+          note: `Transferred from ${fromLabel}`,
+          createdBy: userId,
+        });
+      } else {
+        let log = await InventoryLog.findOne({ material: m._id });
+        if (!log) {
+          log = new InventoryLog({
+            material: m._id,
+            productId: m.productId,
+            sheet: m.sheet,
+            quantity: 0,
+            quantityToDispatch: 0,
+            purchasePrice: band.rate,
+            purchasePriceExact: rateText,
+            totalValue: 0,
+            addedAt: date,
+          });
+        }
+        log.quantity += band.quantity;
+        log.quantityToDispatch += band.quantity;
+        log.purchasePrice = band.rate;
+        log.purchasePriceExact = rateText;
+        await log.save();
+        // The batch keeps its own cost: it becomes its own lot, never folded into an average.
+        await receiveLot({ material: m._id, productId: m.productId, quantity: band.quantity, rate: rateText, referenceNo: transferNo, receivedAt: date });
+        await refreshStockValue(m._id);
+      }
+
+      lines.push({
+        material: m._id,
+        productId: m.productId,
+        name: m.name,
+        make: m.make,
+        size: m.size,
+        unit: m.unit,
+        countedUnit: m.countedUnit,
+        countedUnitSize: m.countedUnitSize,
+        quantity: band.quantity,
+        rate: band.rate,
+        value,
+        billingType: r.billingType,
+      });
+    }
   }
   return { lines, challanNo };
 }
@@ -299,7 +331,7 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
     toType: input.toType,
     toProject: toProject?._id,
     lines,
-    totalValue: Math.round(lines.reduce((s, l) => s + l.value, 0) * 100) / 100,
+    totalValue: Number(X.sumTexts(lines.map((l) => l.value))),
     challanNo,
     senderName: input.senderName,
     senderPhone: input.senderPhone,
@@ -362,6 +394,9 @@ async function reverseTransferEffects(transfer: IStockTransfer) {
       await ProjectSiteLog.deleteMany({ project: transfer.fromProject, material: line.material, type: "returned", referenceNo: transfer.transferNo });
     } else {
       await InventoryLog.updateOne({ material: line.material }, { $inc: { quantityToDispatch: line.quantity } });
+      // Put the batch back at the cost it left with.
+      await receiveLot({ material: line.material, productId: line.productId, quantity: line.quantity, rate: line.rate, referenceNo: `${transfer.transferNo} (reversed)` });
+      await refreshStockValue(line.material);
     }
 
     if (transfer.toType === "project") {
@@ -371,8 +406,9 @@ async function reverseTransferEffects(transfer: IStockTransfer) {
       if (log) {
         log.quantity = Math.max(0, log.quantity - line.quantity);
         log.quantityToDispatch = Math.max(0, log.quantityToDispatch - line.quantity);
-        log.totalValue = log.quantity * log.purchasePrice;
         await log.save();
+        await consumeLots(line.material, line.quantity, "0");
+        await refreshStockValue(line.material);
       }
     }
   }
@@ -437,7 +473,7 @@ export async function updateStockTransfer(id: string, input: CreateTransferInput
     toType: input.toType,
     toProject: toProject?._id,
     lines,
-    totalValue: Math.round(lines.reduce((s, l) => s + l.value, 0) * 100) / 100,
+    totalValue: Number(X.sumTexts(lines.map((l) => l.value))),
     challanNo,
     senderName: input.senderName,
     senderPhone: input.senderPhone,

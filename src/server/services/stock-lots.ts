@@ -1,28 +1,31 @@
 import mongoose from "mongoose";
 import { StockLot } from "@/server/models/stock-lot";
 import type { IPriceBand } from "@/server/models/project-site-log";
-
-const r2 = (n: number) => Math.round(n * 100) / 100;
+import * as X from "@/lib/exact-money";
 
 interface ReceiveLotInput {
   material: mongoose.Types.ObjectId | string;
   productId: string;
   quantity: number;
-  rate: number;
+  /** Exact purchase rate as typed or stored (e.g. "110.37"). Never rounded. */
+  rate: string | number;
   referenceNo?: string;
   vendor?: mongoose.Types.ObjectId | string;
   warehouse?: mongoose.Types.ObjectId | string;
   receivedAt?: Date;
 }
 
-/** Record a received PO line as its own price lot. */
+/** Record a stock addition as its own price lot, at its exact rate. */
 export async function receiveLot(input: ReceiveLotInput) {
+  const rate = X.assertStorable(X.exact(input.rate));
+  if (X.toNumber(X.exact(input.quantity)) <= 0) throw new Error("A lot needs a quantity above zero");
   await StockLot.create({
     material: input.material,
     productId: input.productId,
     quantity: input.quantity,
     remaining: input.quantity,
-    rate: input.rate,
+    rate: X.toNumber(rate),
+    rateExact: X.toText(rate),
     referenceNo: input.referenceNo,
     vendor: input.vendor,
     warehouse: input.warehouse,
@@ -30,54 +33,73 @@ export async function receiveLot(input: ReceiveLotInput) {
   });
 }
 
+interface LotRow {
+  _id: mongoose.Types.ObjectId;
+  remaining: number;
+  rate: number;
+  rateExact?: string;
+  referenceNo?: string;
+}
+
 /**
- * Draw down the oldest available lots first and return the price bands that
- * make up this issue. Anything not covered by a lot (legacy/manual stock) is
- * returned as one fallback band at `fallbackRate`, so old behaviour is kept.
- * Lot updates are conditional so two simultaneous issues cannot spend the same lot.
+ * Draw down the oldest lots first (FIFO) and return one price band per lot used.
+ * Quantities and values are exact: nothing is rounded and nothing is averaged.
+ * Any quantity no lot covers (stock from before lots existed) becomes one band
+ * at `fallbackRate`. Each lot is updated compare-and-set, so two issues can never
+ * spend the same units.
  */
 export async function consumeLots(
   material: mongoose.Types.ObjectId | string,
   quantity: number,
-  fallbackRate = 0
+  fallbackRate: string | number = "0"
 ): Promise<IPriceBand[]> {
   const bands: IPriceBand[] = [];
-  let need = quantity;
-  if (!(need > 0)) return bands;
+  let need = X.exact(quantity);
+  if (!(X.cmp(need, X.exact(0)) > 0)) return bands;
 
   const lots = await StockLot.find({ material, remaining: { $gt: 0 } })
-    .sort({ receivedAt: 1, createdAt: 1 })
-    .lean<{ _id: mongoose.Types.ObjectId; remaining: number; rate: number; referenceNo?: string }[]>();
+    .sort({ receivedAt: 1, createdAt: 1, _id: 1 })
+    .lean<LotRow[]>();
 
   for (const lot of lots) {
-    if (need <= 0.000001) break;
-    const take = Math.min(need, lot.remaining);
-    if (!(take > 0)) continue;
+    if (X.isZero(need)) break;
+    const available = X.exact(lot.remaining);
+    if (X.cmp(available, X.exact(0)) <= 0) continue;
+    const take = X.min(need, available);
+    const left = X.sub(available, take);
+    // Compare-and-set on the remaining quantity we read: a concurrent issue that took it first makes this miss.
     const res = await StockLot.updateOne(
-      { _id: lot._id, remaining: { $gte: take } },
-      { $inc: { remaining: -take } }
+      { _id: lot._id, remaining: lot.remaining },
+      { $set: { remaining: X.toNumber(left) } }
     );
-    if (res.modifiedCount !== 1) continue; // another issue took this lot first
+    if (res.modifiedCount !== 1) continue;
+    const rate = X.exact(lot.rateExact ?? lot.rate);
     bands.push({
-      rate: lot.rate,
-      quantity: take,
-      value: r2(take * lot.rate),
+      rate: X.toNumber(rate),
+      rateExact: X.toText(rate),
+      quantity: X.toNumber(take),
+      value: X.toNumber(X.mul(take, rate)),
+      valueExact: X.toText(X.mul(take, rate)),
       lot: lot._id,
       ...(lot.referenceNo ? { referenceNo: lot.referenceNo } : {}),
     });
-    need = Math.max(0, need - take);
+    need = X.sub(need, take);
   }
 
-  if (need > 0.000001) {
-    bands.push({ rate: fallbackRate, quantity: need, value: r2(need * fallbackRate) });
+  if (!X.isZero(need)) {
+    const rate = X.exact(fallbackRate);
+    bands.push({
+      rate: X.toNumber(rate),
+      rateExact: X.toText(rate),
+      quantity: X.toNumber(need),
+      value: X.toNumber(X.mul(need, rate)),
+      valueExact: X.toText(X.mul(need, rate)),
+    });
   }
   return bands;
 }
 
-/** Weighted average rate of a movement's price bands, rounded to 4 decimals. */
-export function weightedRate(bands: IPriceBand[], fallback = 0) {
-  const qty = bands.reduce((s, b) => s + b.quantity, 0);
-  if (!(qty > 0)) return fallback;
-  const value = bands.reduce((s, b) => s + b.value, 0);
-  return Math.round((value / qty) * 10000) / 10000;
+/** Exact value of a set of bands: the sum of each band's exact value. */
+export function bandsValue(bands: IPriceBand[]): X.Exact {
+  return bands.reduce((acc, b) => X.add(acc, X.exact(b.valueExact ?? b.value)), X.exact(0));
 }

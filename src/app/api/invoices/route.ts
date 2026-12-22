@@ -16,6 +16,7 @@ import {
   parsePaginationParams,
   searchCondition,
 } from "@/lib/api-utils";
+import { learnAliases } from "@/server/services/invoice-pdf";
 import { createAuditLog } from "@/lib/audit";
 import { invoiceTotals, postInvoice, PostingError } from "@/server/services/procurement";
 
@@ -24,16 +25,21 @@ function sanitizeShortage(v: unknown) {
   if (!Array.isArray(v)) return undefined;
   const rows = v
     .filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
-    .map((r) => ({
-      sku: typeof r.sku === "string" ? r.sku : undefined,
-      name: String(r.name ?? "").slice(0, 300),
-      ordered: Number(r.ordered) || 0,
-      remainingBefore: Number(r.remainingBefore) || 0,
-      invoicedQty: Number(r.invoicedQty) || 0,
-      shortQty: Number(r.shortQty) || 0,
-      excessQty: Number(r.excessQty) || 0,
-    }))
-    .filter((r) => r.name);
+    .map((r) => {
+      const sku = typeof r.sku === "string" ? r.sku : undefined;
+      const status = ["not_sent", "partial", "full", "already_complete"].includes(String(r.status)) ? (r.status as string) : undefined;
+      return {
+        sku,
+        // Never drop a PO line from the snapshot just because its name is blank.
+        name: String(r.name || sku || "Item").slice(0, 300),
+        ordered: Number(r.ordered) || 0,
+        remainingBefore: Number(r.remainingBefore) || 0,
+        invoicedQty: Number(r.invoicedQty) || 0,
+        shortQty: Number(r.shortQty) || 0,
+        excessQty: Number(r.excessQty) || 0,
+        status,
+      };
+    });
   return rows.length ? rows : undefined;
 }
 
@@ -137,14 +143,16 @@ export async function POST(req: NextRequest) {
 
   const mapped: Array<{
     product: string | undefined;
-    itemModel: string;
+    itemModel: "Product" | "Material";
+    billText: string | undefined;
     quantity: number;
     rate: number;
     gstPercent: number;
     primaryOrderLine: string | undefined;
   }> = (Array.isArray(body.lines) ? body.lines : []).map(
-    (l: { product?: string; quantity?: unknown; rate?: unknown; gstPercent?: unknown; primaryOrderLine?: unknown }) => ({
+    (l: { product?: string; billText?: unknown; quantity?: unknown; rate?: unknown; gstPercent?: unknown; primaryOrderLine?: unknown }) => ({
       product: l.product,
+      billText: typeof l.billText === "string" ? l.billText : undefined,
       // Logistics-linked invoices are keyed to the real Material catalogue; standalone ones to Product.
       itemModel: primaryOrderId ? "Material" : "Product",
       quantity: Number(l.quantity),
@@ -249,6 +257,9 @@ export async function POST(req: NextRequest) {
     recordId: invoice._id.toString(),
     newValue: { invoiceNo, total: totals.total },
   });
+
+  // Remember how this supplier words each item, so the next bill fills itself in.
+  await learnAliases(String(body.vendor), lines);
 
   // Flag the logistics order so delivery knows its invoice is captured.
   if (primaryOrderId) {
