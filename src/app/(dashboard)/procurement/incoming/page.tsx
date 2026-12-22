@@ -71,6 +71,7 @@ interface PendingBill {
 interface VehicleItem {
   sku: string;
   name: string;
+  size?: string;
   quantity: number;
   unit: string;
   countedUnit?: string;
@@ -252,7 +253,7 @@ export default function IncomingOrdersPage() {
                               <>
                                 {v.items.slice(start, start + VEHICLE_ITEMS_PAGE_SIZE).map((it, i) => (
                                   <div key={`${it.sku}-${start + i}`} className="text-[11.5px] text-ink-600 truncate">
-                                    {qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)} · {it.name}
+                                    {qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)} · {it.name}{it.size ? ` · ${it.size}` : ""}
                                   </div>
                                 ))}
                                 {pages > 1 && (

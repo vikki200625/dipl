@@ -8,6 +8,7 @@ import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-
 interface VehicleItem {
   sku: string;
   name: string;
+  size?: string;
   quantity: number;
   unit: string;
   countedUnit?: string;
@@ -49,7 +50,7 @@ type LogDoc = {
   rate: number;
   value: number;
   date: Date;
-  material: { name: string; unit: string; countedUnit?: string; countedUnitSize?: number } | null;
+  material: { name: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number } | null;
 };
 
 const dayOf = (d: Date) => new Date(d).toISOString().slice(0, 10);
@@ -83,7 +84,7 @@ export async function GET() {
       $lt: new Date(new Date(`${days[days.length - 1]}T00:00:00.000Z`).getTime() + 86_400_000),
     },
   })
-    .populate("material", "name unit countedUnit countedUnitSize")
+    .populate("material", "name size unit countedUnit countedUnitSize")
     .sort({ date: 1 })
     .lean<LogDoc[]>();
 
@@ -98,6 +99,7 @@ export async function GET() {
     const items: VehicleItem[] = own.map((l) => ({
       sku: l.productId,
       name: l.material?.name ?? l.productId,
+      size: l.material?.size || undefined,
       quantity: l.quantity,
       unit: l.material?.unit ?? "",
       countedUnit: l.material?.countedUnit,

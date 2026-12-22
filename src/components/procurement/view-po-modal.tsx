@@ -98,6 +98,7 @@ export function ViewPoModal({ orderId, onClose }: { orderId: string | null; onCl
                     <tr key={l.material}>
                       <td className="td">
                         <div className="font-medium text-ink-900">{l.name}</div>
+                        {l.size ? <div className="text-[12px] font-medium text-ink-700">Size: {l.size}</div> : null}
                         <div className="font-mono text-[11.5px] text-ink-400">
                           {l.productId}
                           {l.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}

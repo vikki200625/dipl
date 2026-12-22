@@ -45,7 +45,7 @@ interface PoReceipt {
   receivedAt?: string;
   receivedBy?: string;
   challanNumber?: string;
-  lines?: { name: string; quantity: number; unit: string; countedUnit?: string; countedUnitSize?: number }[];
+  lines?: { name: string; size?: string; quantity: number; unit: string; countedUnit?: string; countedUnitSize?: number }[];
 }
 
 function Info({ icon, children }: { icon: ReactNode; children: ReactNode }) {
@@ -198,6 +198,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                         <tr>
                           <th className="th w-10">#</th>
                           <th className="th">Material</th>
+                          <th className="th">Size</th>
                           <th className="th">Billing</th>
                           <th className="th text-right">Ordered</th>
                           <th className="th text-right">Received</th>
@@ -220,6 +221,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                                 {l.make ? <div className="text-[11.5px] text-ink-400">{l.make}</div> : null}
                                 {l.remark ? <div className="text-[11.5px] italic text-ink-500">{l.remark}</div> : null}
                               </td>
+                              <td className="td font-medium text-ink-900">{l.size || "—"}</td>
                               <td className="td">
                                 {l.billingType === "non-billable" ? (
                                   <Chip tone="green">Non-billable</Chip>
@@ -326,6 +328,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                             {(r.lines ?? []).map((l, idx) => (
                               <span key={idx} className="mr-3 inline-block">
                                 {qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)} {l.name}
+                                {l.size ? ` · ${l.size}` : ""}
                               </span>
                             ))}
                           </div>

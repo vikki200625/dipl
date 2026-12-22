@@ -152,13 +152,13 @@ export async function getCeoReportData() {
 
     ProjectSiteLog.find({ type: "dispatch", deliveryStatus: "delivered", deliveredAt: win })
       .populate("project", "projectId name")
-      .populate("material", "name unit")
+      .populate("material", "name size unit")
       .select("project material quantity deliveredAt note")
       .sort({ deliveredAt: -1 })
       .lean(),
     ProjectSiteLog.find({ type: "dispatch", deliveredAt: win, note: { $regex: "^Short delivery:" } })
       .populate("project", "projectId name")
-      .populate("material", "name unit")
+      .populate("material", "name size unit")
       .select("project material quantity note deliveredAt")
       .sort({ deliveredAt: -1 })
       .lean(),
@@ -202,7 +202,7 @@ export async function getCeoReportData() {
     const actor = l.user as { name?: string } | null | undefined;
     return {
       id: String(l._id),
-      name: String(mat?.name ?? v.name ?? "—"),
+      name: [String(mat?.name ?? v.name ?? "—"), String(mat?.size ?? v.size ?? "").trim()].filter(Boolean).join(" · "),
       action: l.action as "create" | "adjust",
       quantity: l.action === "adjust" && Number.isFinite(Number(v.quantity)) ? Number(v.quantity) : null,
       by: actor?.name || "—",
@@ -255,7 +255,10 @@ export async function getCeoReportData() {
     id: String(e._id),
     projectName: (e.project as unknown as { projectId?: string; name?: string } | null)?.name ?? "—",
     projectCode: (e.project as unknown as { projectId?: string } | null)?.projectId ?? "—",
-    materialName: (e.material as unknown as { name?: string } | null)?.name ?? "—",
+    materialName: (() => {
+      const m = e.material as unknown as { name?: string; size?: string } | null;
+      return m?.name ? [m.name, m.size?.trim()].filter(Boolean).join(" · ") : "—";
+    })(),
     unit: (e.material as unknown as { unit?: string } | null)?.unit ?? "",
     quantity: e.quantity,
     deliveredAt: e.deliveredAt ? new Date(e.deliveredAt).toISOString() : null,
@@ -265,7 +268,10 @@ export async function getCeoReportData() {
     id: String(e._id),
     projectName: (e.project as unknown as { projectId?: string; name?: string } | null)?.name ?? "—",
     projectCode: (e.project as unknown as { projectId?: string } | null)?.projectId ?? "—",
-    materialName: (e.material as unknown as { name?: string } | null)?.name ?? "—",
+    materialName: (() => {
+      const m = e.material as unknown as { name?: string; size?: string } | null;
+      return m?.name ? [m.name, m.size?.trim()].filter(Boolean).join(" · ") : "—";
+    })(),
     unit: (e.material as unknown as { unit?: string } | null)?.unit ?? "",
     note: e.note ?? "",
     deliveredAt: e.deliveredAt ? new Date(e.deliveredAt).toISOString() : null,
