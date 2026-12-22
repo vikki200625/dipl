@@ -156,6 +156,36 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     byProject.set(key, row);
   }
 
+  // FIFO price batches: every lot of this item with what has left it and where it went.
+  type BandRef = { lot?: unknown; quantity: number; rate: number; rateExact?: string; referenceNo?: string };
+  const lotDocs = await StockLot.find({ material: log.material }).sort({ receivedAt: 1, _id: 1 }).lean();
+  const usage = new Map<string, Map<string, { project: unknown; dispatched: number; returned: number }>>();
+  for (const sl of siteLogs) {
+    if (sl.type === "consumed") continue;
+    const proj = sl.project as unknown as ProjectRef | null;
+    for (const b of ((sl.priceBands ?? []) as unknown as BandRef[])) {
+      if (!b.lot) continue;
+      const lotKey = String(b.lot);
+      const projKey = proj ? String(proj._id) : "none";
+      const perLot = usage.get(lotKey) ?? new Map();
+      const row = perLot.get(projKey) ?? { project: proj, dispatched: 0, returned: 0 };
+      if (sl.type === "dispatch") row.dispatched += b.quantity;
+      else row.returned += b.quantity;
+      perLot.set(projKey, row);
+      usage.set(lotKey, perLot);
+    }
+  }
+  const lots = lotDocs.map((l) => ({
+    _id: String(l._id),
+    receivedAt: l.receivedAt,
+    referenceNo: l.referenceNo ?? null,
+    rate: l.rate,
+    rateExact: l.rateExact ?? null,
+    quantity: l.quantity,
+    remaining: l.remaining,
+    issuedTo: [...(usage.get(String(l._id))?.values() ?? [])],
+  }));
+
   const lastPurchase = purchases.find((p) => p.status === "delivered") ?? null;
 
   // One card per vendor, combining every way this material ties to them.
@@ -279,7 +309,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       date: s.date,
       note: s.note ?? null,
       project: s.project,
+      priceBands: ((s.priceBands ?? []) as unknown as BandRef[]).map((b) => ({
+        quantity: b.quantity,
+        rate: b.rate,
+        rateExact: b.rateExact ?? null,
+        referenceNo: b.referenceNo ?? null,
+      })),
     })),
+    lots,
   });
 }
 

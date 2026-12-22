@@ -222,6 +222,17 @@ interface Detail {
     date: string;
     note: string | null;
     project: ProjectRef | null;
+    priceBands: { quantity: number; rate: number; rateExact: string | null; referenceNo: string | null }[];
+  }[];
+  lots: {
+    _id: string;
+    receivedAt: string;
+    referenceNo: string | null;
+    rate: number;
+    rateExact: string | null;
+    quantity: number;
+    remaining: number;
+    issuedTo: { project: ProjectRef | null; dispatched: number; returned: number }[];
   }[];
 }
 
@@ -654,6 +665,50 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
             </Section>
           ))}
 
+          {/* FIFO price batches */}
+          {d.lots.length > 0 && (
+            <Section title={`Price batches — oldest is issued first (${d.lots.length})`}>
+              <div className="overflow-x-auto rounded-lg border border-paper-200">
+                <table className="w-full min-w-max text-left text-sm">
+                  <thead className="bg-paper-100">
+                    <tr>
+                      {["Received", "PO", "Rate", "Received qty", "Taken out", "Left", "Where it went"].map((h) => (
+                        <th key={h} className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wide text-ink-500">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-paper-200">
+                    {d.lots.map((l) => {
+                      const taken = l.quantity - l.remaining;
+                      return (
+                        <tr key={l._id} className={l.remaining <= 0 ? "text-ink-400" : "text-ink-700"}>
+                          <td className="whitespace-nowrap px-4 py-3">{shortDate(l.receivedAt)}</td>
+                          <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px]">{l.referenceNo ?? "—"}</td>
+                          <td className="whitespace-nowrap px-4 py-3 font-medium">{rupeesExact(l.rateExact ?? String(l.rate))}</td>
+                          <td className="whitespace-nowrap px-4 py-3">{qty(l.quantity, d.material.unit)}</td>
+                          <td className="whitespace-nowrap px-4 py-3">{qty(taken, d.material.unit)}</td>
+                          <td className="whitespace-nowrap px-4 py-3 font-medium">{l.remaining <= 0 ? "Used up" : qty(l.remaining, d.material.unit)}</td>
+                          <td className="px-4 py-3 text-[12.5px]">
+                            {l.issuedTo.length === 0
+                              ? "—"
+                              : l.issuedTo.map((u, i) => (
+                                  <div key={i}>
+                                    {u.project ? `${u.project.projectId} · ${u.project.name}` : "—"}: {qty(u.dispatched, d.material.unit)}
+                                    {u.returned > 0 ? ` (${qty(u.returned, d.material.unit)} returned)` : ""}
+                                  </div>
+                                ))}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+          )}
+
           {/* Recent activity */}
           {d.recentMovements.length > 0 && (
             <Section title="Recent stock movements">
@@ -674,6 +729,14 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
                           ? " · In transit"
                           : ""}
                       </p>
+                      {m.priceBands.length > 0 && (
+                        <p className="mt-1 text-[12px] text-ink-500">
+                          From batches:{" "}
+                          {m.priceBands
+                            .map((b) => `${qty(b.quantity, d.material.unit)} @ ${rupeesExact(b.rateExact ?? String(b.rate))}${b.referenceNo ? ` (${b.referenceNo})` : ""}`)
+                            .join(" + ")}
+                        </p>
+                      )}
                     </div>
                     <span className="shrink-0 text-xs font-medium text-ink-500">
                       {shortDate(m.date)}
