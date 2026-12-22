@@ -6,7 +6,8 @@ import { PackageSearch, Search, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { apiFetch, apiFetchAll } from "@/hooks/use-api";
-import { inr, inrRate } from "@/lib/format";
+import { inr, inrFull, inrRate } from "@/lib/format";
+import * as X from "@/lib/exact-money";
 import { matchesSearch } from "@/lib/search";
 
 export interface PickerSku {
@@ -22,6 +23,68 @@ export interface PickerSku {
 export interface ExpectedItem {
   product: PickerSku;
   planned: string;
+}
+
+type Batches = Record<string, { latest: string | null; bands: { quantity: number; rate: string }[] }>;
+
+/** Price batches in the godown for these materials, refetched when the set of ids changes. */
+function useBatches(ids: string[]): Batches {
+  const key = [...new Set(ids)].sort().join(",");
+  const [state, setState] = useState<{ key: string; data: Batches }>({ key: "", data: {} });
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    apiFetch(`/api/materials/batches?ids=${key}`).then((j) => live && j.success && setState({ key, data: j.data }));
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return state.data;
+}
+
+interface Estimate {
+  value: X.Exact;
+  /** Quantity taken from each batch, oldest first; the last part may be beyond stock at the latest rate. */
+  parts: { quantity: number; rate: string; beyondStock?: boolean }[];
+}
+
+/**
+ * Cost of `qty` units the way stock actually leaves: oldest batch first, each unit at its own
+ * batch's rate. Only what the batches cannot cover is priced at the latest rate. No averages.
+ */
+function estimateOf(id: string, qty: number, batches: Batches, fallback?: number): Estimate {
+  const b = batches[id];
+  const latest = b?.latest ?? (fallback != null ? String(fallback) : "0");
+  let need = X.exact(qty > 0 ? qty : 0);
+  let value = X.exact(0);
+  const parts: Estimate["parts"] = [];
+  for (const band of b?.bands ?? []) {
+    if (X.cmp(need, X.exact(0)) <= 0) break;
+    const take = X.min(need, X.exact(band.quantity));
+    value = X.add(value, X.mul(take, X.exact(band.rate)));
+    parts.push({ quantity: X.toNumber(take), rate: band.rate });
+    need = X.sub(need, take);
+  }
+  if (X.cmp(need, X.exact(0)) > 0) {
+    value = X.add(value, X.mul(need, X.exact(latest)));
+    parts.push({ quantity: X.toNumber(need), rate: latest, beyondStock: (b?.bands.length ?? 0) > 0 });
+  }
+  return { value, parts };
+}
+
+function Working({ e }: { e: Estimate }) {
+  if (e.parts.length < 2 && !e.parts[0]?.beyondStock) return null;
+  return (
+    <div className="mt-0.5 text-[11px] font-normal text-ink-400">
+      {e.parts.map((p, i) => (
+        <span key={i}>
+          {i > 0 && " + "}
+          {p.quantity} @ {inrFull(p.rate)}
+          {p.beyondStock && " (beyond stock, latest rate)"}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function ProductPicker({
@@ -74,7 +137,12 @@ function ProductPicker({
     (p) => (!category || p.category === category) && matchesSearch([p.sku, p.name, p.size], search),
   );
   const selectedIds = Object.keys(picked);
-  const estimate = selectedIds.reduce((s, id) => s + (Number(picked[id]) || 0) * (products.find((p) => p._id === id)?.purchasePrice ?? 0), 0);
+  const pickerBatches = useBatches(open ? selectedIds : []);
+  const estimate = selectedIds.reduce(
+    (s, id) =>
+      X.add(s, estimateOf(id, Number(picked[id]) || 0, pickerBatches, products.find((p) => p._id === id)?.purchasePrice).value),
+    X.exact(0)
+  );
 
   function toggle(p: PickerSku) {
     setPicked((cur) => {
@@ -124,7 +192,7 @@ function ProductPicker({
               <th className="th w-10" />
               <th className="th">Material</th>
               <th className="th">Category</th>
-              <th className="th text-right">Rate</th>
+              <th className="th text-right">Latest rate</th>
               <th className="th w-32 text-right">Expected qty</th>
             </tr>
           </thead>
@@ -181,7 +249,7 @@ function ProductPicker({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <span className="text-[13px] text-ink-600">
           <span className="font-semibold text-ink-900">{selectedIds.length}</span> selected · estimated material{" "}
-          <span className="tnum font-semibold text-ink-900">{inr(estimate)}</span>
+          <span className="tnum font-semibold text-ink-900">{inrFull(X.toText(estimate))}</span>
         </span>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={onClose}>
@@ -205,7 +273,13 @@ export function ExpectedMaterials({
   contractValue?: number;
 }) {
   const [picking, setPicking] = useState(false);
-  const total = useMemo(() => items.reduce((s, i) => s + (Number(i.planned) || 0) * (i.product.purchasePrice ?? 0), 0), [items]);
+  const batches = useBatches(items.map((i) => i.product._id));
+  const estimates = useMemo(
+    () => items.map((i) => estimateOf(i.product._id, Number(i.planned) || 0, batches, i.product.purchasePrice)),
+    [items, batches]
+  );
+  const totalExact = estimates.reduce((s, e) => X.add(s, e.value), X.exact(0));
+  const total = X.toNumber(totalExact);
   const overBudget = !!contractValue && total > contractValue;
 
   return (
@@ -262,7 +336,8 @@ export function ExpectedMaterials({
                   </td>
                   <td className="tdn">{i.product.purchasePrice ? inrRate(i.product.purchasePrice) : "—"}</td>
                   <td className={clsx("tdn font-medium", overBudget && "text-neg")}>
-                    {inr((Number(i.planned) || 0) * (i.product.purchasePrice ?? 0))}
+                    {inrFull(X.toText(estimates[idx].value))}
+                    <Working e={estimates[idx]} />
                   </td>
                   <td className="px-1 py-1.5 text-center">
                     <button
@@ -280,9 +355,9 @@ export function ExpectedMaterials({
             <tfoot>
               <tr>
                 <td className="td font-semibold" colSpan={3}>
-                  {items.length} material{items.length === 1 ? "" : "s"} · estimated at current rates
+                  {items.length} material{items.length === 1 ? "" : "s"} · priced batch by batch, oldest first
                 </td>
-                <td className={clsx("tdn font-semibold", overBudget && "text-neg")}>{inr(total)}</td>
+                <td className={clsx("tdn font-semibold", overBudget && "text-neg")}>{inrFull(X.toText(totalExact))}</td>
                 <td />
               </tr>
               {!!contractValue && (
