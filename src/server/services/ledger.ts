@@ -35,6 +35,8 @@ export interface LedgerRow {
   vendorName?: string;
   invoiceId?: string;
   invoiceNo?: string;
+  /** Who received the goods, as recorded on the supplier bill. */
+  receivedBy?: string;
   challanId?: string;
   challanNo?: string;
   transferId?: string;
@@ -205,6 +207,13 @@ export function ledgerBasePipeline(filters: LedgerFilters): PipelineStage[] {
             { $arrayElemAt: ["$rcInv.invoiceNo", 0] },
           ],
         },
+        receivedBy: {
+          $cond: [
+            { $eq: ["$referenceType", "VendorInvoice"] },
+            { $arrayElemAt: ["$refInv.receivedBy", 0] },
+            { $arrayElemAt: ["$rcInv.receivedBy", 0] },
+          ],
+        },
         challanId: { $arrayElemAt: ["$genCh._id", 0] },
         challanNo: { $arrayElemAt: ["$genCh.challanNo", 0] },
         transferId: { $arrayElemAt: ["$st._id", 0] },
@@ -257,6 +266,7 @@ export function ledgerPagePipeline(filters: LedgerFilters, skip: number, limit: 
               vendorName: 1,
               invoiceId: 1,
               invoiceNo: 1,
+              receivedBy: 1,
               challanId: 1,
               challanNo: 1,
               transferId: 1,

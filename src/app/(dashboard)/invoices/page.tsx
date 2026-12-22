@@ -915,6 +915,7 @@ function ReviewModal({
               <span className="font-mono text-[12px]">PO {invoice.purchaseOrder?.poNumber ?? invoice.primaryOrder?.orderNo}</span>
             )}
             <span>into {destinationLabel(invoice)}</span>
+            <span>Received by <span className="font-medium text-ink-900">{invoice.receivedBy || "—"}</span></span>
           </div>
           <div className="border border-paper-200 overflow-x-auto">
             <table className="w-full">
@@ -969,11 +970,21 @@ function ReviewModal({
           {error && <p className="text-[13px] text-neg">{error}</p>}
           <div className="flex flex-wrap justify-between gap-2">
             {invoice.status === "posted" ? (
-              <Link href="/inventory/stock-movements" className="btn-ghost">
-                See it in the stock ledger →
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/invoices/${invoice._id}`} className="btn-ghost">
+                  See full details →
+                </Link>
+                <Link href="/inventory/stock-movements" className="btn-ghost">
+                  See it in the stock ledger →
+                </Link>
+              </div>
             ) : (
-              <span className="text-[12.5px] text-ink-500 self-center">Not in stock yet — confirm to post.</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href={`/invoices/${invoice._id}`} className="btn-ghost">
+                  See full details →
+                </Link>
+                <span className="text-[12.5px] text-ink-500">Not in stock yet — confirm to post.</span>
+              </div>
             )}
             <div className="flex gap-2">
               {canEdit && (invoice.status === "draft" || invoice.primaryOrder) && (
@@ -1054,6 +1065,16 @@ export default function InvoiceCapturePage() {
     },
     { key: "vendor", label: "Supplier", render: (r) => <span className="font-medium text-ink-900">{r.vendor?.vendorName}</span> },
     { key: "date", label: "Date", render: (r) => <span className="tnum whitespace-nowrap">{shortDate(r.date)}</span> },
+    {
+      key: "receivedBy",
+      label: "Received by",
+      render: (r) => (
+        <span className="whitespace-nowrap text-[12.5px] text-ink-700">
+          {r.receivedBy || "—"}
+          {r.receivedAt && <span className="block text-[11px] text-ink-400">{shortDate(r.receivedAt)}</span>}
+        </span>
+      ),
+    },
     { key: "po", label: "PO", render: (r) => <span className="font-mono text-[11.5px] text-ink-500">{r.purchaseOrder?.poNumber ?? r.primaryOrder?.orderNo ?? "—"}</span> },
     {
       key: "warehouse",

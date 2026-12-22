@@ -35,6 +35,7 @@ interface Txn {
   vendorName?: string;
   invoiceId?: string;
   invoiceNo?: string;
+  receivedBy?: string;
   challanId?: string;
   challanNo?: string;
   transferId?: string;
@@ -341,6 +342,11 @@ function StockLedgerPage() {
           </span>
         );
       },
+    },
+    {
+      key: "receivedBy",
+      label: "Received by",
+      render: (r) => <span className="whitespace-nowrap text-[12px]">{r.receivedBy || "—"}</span>,
     },
     { key: "user", label: "User", render: (r) => <span className="whitespace-nowrap text-[12px]">{r.createdBy?.name ?? "—"}</span> },
     {
