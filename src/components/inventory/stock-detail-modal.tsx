@@ -5,7 +5,8 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, inrRate, inrText, qty, shortDate } from "@/lib/format";
+import { inrRate, inrText, qty, shortDate } from "@/lib/format";
+import { mulTexts, sumTexts } from "@/lib/exact-money";
 
 interface Vendor {
   vendorName: string;
@@ -68,6 +69,66 @@ interface InvoiceRow {
   gstPercent: number;
   amount: number;
 }
+/** Exact decimal text as ₹ with Indian digit grouping — every digit kept, nothing rounded. */
+function rupeesExact(text: string): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!m) return `₹${text}`;
+  const [, sign, int, frac] = m;
+  const grouped = int.length <= 3 ? int : int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + int.slice(-3);
+  const f = frac ? frac.replace(/0+$/, "") : "";
+  return `${sign}₹${grouped}${f ? "." + f : ""}`;
+}
+
+/** Before-GST, GST and after-GST amounts with the working shown, all in exact decimals (display rounds to 2). */
+function AmountCalc({ quantity, rate, gstPercent }: { quantity: number; rate: number; gstPercent: number | null }) {
+  const before = mulTexts(quantity, rate);
+  const gst = gstPercent === null ? null : mulTexts(before, String(gstPercent / 100));
+  const after = gst === null ? null : sumTexts([before, gst]);
+  return (
+    <div className="space-y-0.5 text-[12px] leading-snug text-ink-600">
+      <div>
+        <span className="text-ink-500">Before GST:</span> {quantity} × {rupeesExact(String(rate))} ={" "}
+        <span className="font-medium text-ink-900">{rupeesExact(before)}</span>
+      </div>
+      {gst !== null && after !== null ? (
+        <>
+          <div>
+            <span className="text-ink-500">GST {gstPercent}%:</span> {rupeesExact(before)} × {gstPercent}% ={" "}
+            <span className="font-medium text-ink-900">{rupeesExact(gst)}</span>
+          </div>
+          <div>
+            <span className="text-ink-500">After GST:</span> {rupeesExact(before)} + {rupeesExact(gst)} ={" "}
+            <span className="font-semibold text-ink-900">{rupeesExact(after)}</span>
+          </div>
+        </>
+      ) : (
+        <div className="text-ink-400">PO value — GST comes with the bill</div>
+      )}
+    </div>
+  );
+}
+
+/** Everything billed for this item added up, each step shown. */
+function BilledTotals({ invoices, unit }: { invoices: InvoiceRow[]; unit: string }) {
+  if (invoices.length === 0) return null;
+  const befores = invoices.map((i) => mulTexts(i.quantity, i.rate));
+  const gsts = invoices.map((i, k) => mulTexts(befores[k], String((i.gstPercent ?? 0) / 100)));
+  const before = sumTexts(befores);
+  const gst = sumTexts(gsts);
+  const after = sumTexts([before, gst]);
+  const items = invoices.reduce((n, i) => n + i.quantity, 0);
+  return (
+    <div className="mt-3 space-y-1 rounded-lg border border-paper-200 bg-paper-100 px-4 py-3 text-[12.5px] text-ink-700">
+      <div className="font-semibold text-ink-900">
+        Total billed across {invoices.length} bill{invoices.length === 1 ? "" : "s"}: {qty(items, unit)}
+      </div>
+      <div>Before GST: {befores.map((b) => rupeesExact(b)).join(" + ")} = <span className="font-medium text-ink-900">{rupeesExact(before)}</span></div>
+      <div>GST: {gsts.map((g) => rupeesExact(g)).join(" + ")} = <span className="font-medium text-ink-900">{rupeesExact(gst)}</span></div>
+      <div>After GST: {rupeesExact(before)} + {rupeesExact(gst)} = <span className="font-semibold text-ink-900">{rupeesExact(after)}</span></div>
+    </div>
+  );
+}
+
 interface CombinedRow {
   key: string;
   invoice: InvoiceRow | null;
@@ -502,32 +563,34 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
             {
               title: `Invoices & purchase orders (${combined.length})`,
               empty: "No vendor invoices or purchase orders are linked to this material.",
-              headers: ["Invoice", "PO", "Vendor", "Ordered", "Billed", "Rate", "GST", "PO amount", "Bill amount", "PO status", "Bill status", "Date"],
-              rows: combined.map((r) => [
-                r.invoice ? (
-                  <Link href={`/invoices?invoice=${r.invoice.invoiceId}`} className="font-medium text-brand-700 underline-offset-2 hover:underline">
-                    {r.invoice.invoiceNo}
-                  </Link>
-                ) : null,
-                r.orderId && r.orderNo ? (
-                  <Link href={`/procurement/${r.orderId}`} className="font-medium text-brand-700 underline-offset-2 hover:underline">
-                    {r.orderNo}
-                  </Link>
-                ) : null,
-                r.vendorName ?? "—",
-                r.purchase ? qty(r.purchase.quantity, d.material.unit) : null,
-                r.invoice ? qty(r.invoice.quantity, d.material.unit) : null,
-                inrRate((r.invoice ?? r.purchase)!.rate),
-                r.invoice ? `${r.invoice.gstPercent}%` : null,
-                r.purchase ? inr(r.purchase.amount) : null,
-                r.invoice ? inr(r.invoice.amount) : null,
-                r.purchase
-                  ? `${r.purchase.status}${r.purchase.destination === "project" && r.purchase.project ? ` → ${r.purchase.project.projectId}` : ""}`
-                  : null,
-                r.invoice ? r.invoice.status : null,
-                shortDate(r.date),
-              ]),
+              headers: ["Invoice", "PO", "Vendor", "Ordered", "Total items billed", "Rate", "Amounts (with working)", "PO status", "Bill status", "Date"],
+              rows: combined.map((r) => {
+                const src = r.invoice ?? r.purchase!;
+                return [
+                  r.invoice ? (
+                    <Link href={`/invoices/${r.invoice.invoiceId}`} className="font-medium text-brand-700 underline-offset-2 hover:underline">
+                      {r.invoice.invoiceNo}
+                    </Link>
+                  ) : null,
+                  r.orderId && r.orderNo ? (
+                    <Link href={`/procurement/${r.orderId}`} className="font-medium text-brand-700 underline-offset-2 hover:underline">
+                      {r.orderNo}
+                    </Link>
+                  ) : null,
+                  r.vendorName ?? "—",
+                  r.purchase ? qty(r.purchase.quantity, d.material.unit) : null,
+                  r.invoice ? qty(r.invoice.quantity, d.material.unit) : null,
+                  inrRate(src.rate),
+                  <AmountCalc key="calc" quantity={src.quantity} rate={src.rate} gstPercent={r.invoice ? r.invoice.gstPercent ?? 0 : null} />,
+                  r.purchase
+                    ? `${r.purchase.status}${r.purchase.destination === "project" && r.purchase.project ? ` → ${r.purchase.project.projectId}` : ""}`
+                    : null,
+                  r.invoice ? r.invoice.status : null,
+                  shortDate(r.date),
+                ];
+              }),
               keys: combined.map((r) => r.key),
+              footer: <BilledTotals invoices={combined.flatMap((r) => (r.invoice ? [r.invoice] : []))} unit={d.material.unit} />,
             },
             {
               title: `Used in projects (${d.projects.length})`,
@@ -587,6 +650,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
                   </table>
                 </div>
               )}
+              {"footer" in table ? table.footer : null}
             </Section>
           ))}
 
