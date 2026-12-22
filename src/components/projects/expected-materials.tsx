@@ -309,7 +309,7 @@ export function ExpectedMaterials({
               <tr>
                 <th className="th">Material</th>
                 <th className="th w-32 text-right">Expected qty</th>
-                <th className="th text-right">Rate</th>
+                <th className="th text-right">Latest rate</th>
                 <th className="th text-right">Est. value</th>
                 <th className="th w-10" />
               </tr>
