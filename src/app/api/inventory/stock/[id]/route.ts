@@ -70,6 +70,22 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       .lean(),
   ]);
 
+  // Bills raised against a PO that is outside the 50 most recent POs still need their PO number.
+  const knownOrders = new Map<string, string>(orders.map((o) => [String(o._id), o.orderNo as string]));
+  const missingOrderIds = [
+    ...new Set(
+      invoices
+        .map((inv) => (inv.primaryOrder ? String(inv.primaryOrder) : ""))
+        .filter((oid) => oid && !knownOrders.has(oid))
+    ),
+  ];
+  if (missingOrderIds.length) {
+    const extra = await PrimaryOrder.find({ _id: { $in: missingOrderIds } })
+      .select("orderNo")
+      .lean<{ _id: unknown; orderNo: string }[]>();
+    for (const o of extra) knownOrders.set(String(o._id), o.orderNo);
+  }
+
   const invoiceRows = invoices.map((inv) => {
     const line = (inv.lines as { product: unknown; quantity: number; rate: number; gstPercent: number }[]).find((l) =>
       linkedIds.some((i) => String(i) === String(l.product))
@@ -77,6 +93,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return {
       invoiceId: String(inv._id),
       invoiceNo: inv.invoiceNo,
+      orderId: inv.primaryOrder ? String(inv.primaryOrder) : null,
+      orderNo: inv.primaryOrder ? knownOrders.get(String(inv.primaryOrder)) ?? null : null,
       status: inv.status,
       date: inv.date,
       vendor: inv.vendor as unknown as { _id: unknown; vendorName: string } | null,
@@ -198,13 +216,19 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     c.lowestRate = c.lowestRate === null ? rate : Math.min(c.lowestRate, rate);
   };
   for (const v of allVendors) if (lists(v)) cardFor(String(v._id));
+  // Quantity purchased counts each lot ONCE: the billed (posted-invoice) qty when
+  // the PO has a posted invoice, otherwise the ordered qty. Summing ordered +
+  // invoiced double-counted the same goods (e.g. 20 ordered + 20 billed = 40).
+  const postedInvoiceOrderIds = new Set(
+    invoiceRows.filter((i) => i.status === "posted" && i.orderId).map((i) => String(i.orderId)),
+  );
   for (const o of orders) {
     const v = o.vendor as unknown as { _id: unknown } | null;
     const c = v && cardFor(String(v._id));
     const line = purchases.find((p) => p.orderId === String(o._id));
     if (c && line) {
       c.orders += 1;
-      note(c, line.quantity, line.rate, new Date(o.deliveredAt ?? o.createdAt));
+      if (!postedInvoiceOrderIds.has(String(o._id))) note(c, line.quantity, line.rate, new Date(o.deliveredAt ?? o.createdAt));
     }
   }
   for (const i of invoiceRows) {

@@ -57,6 +57,8 @@ interface VendorCard {
 interface InvoiceRow {
   invoiceId: string;
   invoiceNo: string;
+  orderId: string | null;
+  orderNo: string | null;
   status: string;
   date: string;
   vendor: { vendorName: string } | null;
@@ -66,6 +68,50 @@ interface InvoiceRow {
   gstPercent: number;
   amount: number;
 }
+interface CombinedRow {
+  key: string;
+  invoice: InvoiceRow | null;
+  purchase: Purchase | null;
+  orderId: string | null;
+  orderNo: string | null;
+  vendorName: string | null;
+  date: string;
+}
+
+// One row per bill with its PO beside it; POs with no bill and bills with no PO keep their own row.
+function combineRows(invoices: InvoiceRow[], purchases: Purchase[]): CombinedRow[] {
+  const byOrder = new Map(purchases.map((p) => [p.orderId, p]));
+  const used = new Set<string>();
+  const rows: CombinedRow[] = invoices.map((i) => {
+    // A PO split over several bills shows its ordered qty/amount once, on the first bill.
+    const found = i.orderId ? byOrder.get(i.orderId) ?? null : null;
+    const p = found && !used.has(found.orderId) ? found : null;
+    if (found) used.add(found.orderId);
+    return {
+      key: `i-${i.invoiceId}`,
+      invoice: i,
+      purchase: p,
+      orderId: i.orderId,
+      orderNo: found?.orderNo ?? i.orderNo,
+      vendorName: i.vendor?.vendorName ?? p?.vendor?.vendorName ?? null,
+      date: i.date,
+    };
+  });
+  for (const p of purchases) {
+    if (used.has(p.orderId)) continue;
+    rows.push({
+      key: `p-${p.orderId}`,
+      invoice: null,
+      purchase: p,
+      orderId: p.orderId,
+      orderNo: p.orderNo,
+      vendorName: p.vendor?.vendorName ?? null,
+      date: p.deliveredAt ?? p.orderedAt,
+    });
+  }
+  return rows.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
 interface Detail {
   invoices: InvoiceRow[];
   vendors: VendorCard[];
@@ -144,6 +190,7 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
   const [state, setState] = useState<{ id: string; detail: Detail | null } | null>(null);
 
   const d = state && state.id === stockId ? state.detail : null;
+  const combined = d ? combineRows(d.invoices, d.purchases) : [];
   const lp = d?.lastPurchase ?? null;
   const currentForId = current && current.id === stockId ? current : null;
 
@@ -453,36 +500,34 @@ export default function StockDetailModal({ stockId }: { stockId: string }) {
           {/* Reusable table styling */}
           {[
             {
-              title: `Vendor invoices (${d.invoices.length})`,
-              empty: "No vendor invoices are linked to this material.",
-              headers: ["Invoice", "Vendor", "Qty", "Rate", "GST", "Amount", "Warehouse", "Status", "Date"],
-              rows: d.invoices.map((i) => [
-                i.invoiceNo,
-                i.vendor?.vendorName ?? "—",
-                qty(i.quantity, d.material.unit),
-                inrRate(i.rate),
-                `${i.gstPercent}%`,
-                inr(i.amount),
-                i.warehouse ?? "—",
-                i.status,
-                shortDate(i.date),
+              title: `Invoices & purchase orders (${combined.length})`,
+              empty: "No vendor invoices or purchase orders are linked to this material.",
+              headers: ["Invoice", "PO", "Vendor", "Ordered", "Billed", "Rate", "GST", "PO amount", "Bill amount", "PO status", "Bill status", "Date"],
+              rows: combined.map((r) => [
+                r.invoice ? (
+                  <Link href={`/invoices?invoice=${r.invoice.invoiceId}`} className="font-medium text-brand-700 underline-offset-2 hover:underline">
+                    {r.invoice.invoiceNo}
+                  </Link>
+                ) : null,
+                r.orderId && r.orderNo ? (
+                  <Link href={`/procurement/${r.orderId}`} className="font-medium text-brand-700 underline-offset-2 hover:underline">
+                    {r.orderNo}
+                  </Link>
+                ) : null,
+                r.vendorName ?? "—",
+                r.purchase ? qty(r.purchase.quantity, d.material.unit) : null,
+                r.invoice ? qty(r.invoice.quantity, d.material.unit) : null,
+                inrRate((r.invoice ?? r.purchase)!.rate),
+                r.invoice ? `${r.invoice.gstPercent}%` : null,
+                r.purchase ? inr(r.purchase.amount) : null,
+                r.invoice ? inr(r.invoice.amount) : null,
+                r.purchase
+                  ? `${r.purchase.status}${r.purchase.destination === "project" && r.purchase.project ? ` → ${r.purchase.project.projectId}` : ""}`
+                  : null,
+                r.invoice ? r.invoice.status : null,
+                shortDate(r.date),
               ]),
-              keys: d.invoices.map((i) => i.invoiceId),
-            },
-            {
-              title: `Purchase history (${d.purchases.length})`,
-              empty: "No purchase orders have been recorded for this material.",
-              headers: ["Order", "Vendor", "Qty", "Rate", "Amount", "Status", "Date"],
-              rows: d.purchases.map((p) => [
-                p.orderNo,
-                p.vendor?.vendorName ?? "—",
-                qty(p.quantity, d.material.unit),
-                inrRate(p.rate),
-                inr(p.amount),
-                `${p.status}${p.destination === "project" && p.project ? ` → ${p.project.projectId}` : ""}`,
-                shortDate(p.deliveredAt ?? p.orderedAt),
-              ]),
-              keys: d.purchases.map((p) => p.orderId),
+              keys: combined.map((r) => r.key),
             },
             {
               title: `Used in projects (${d.projects.length})`,
