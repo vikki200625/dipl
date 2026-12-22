@@ -106,24 +106,17 @@ export function PurchaseOrderPrintStyle() {
 
 /**
  * "Download" saves the paper version as a PDF through the browser's print dialog; the file
- * name follows the page title. Matches how the client names these themselves, e.g.
- * "PO 258 Ajmera Investment Co. , Evana Heights, Parel East. Dt. 12-12-2026".
+ * name follows the page title. Kept short on purpose: the PO number and the project name only,
+ * e.g. "PO 268 Matru Ashish Co.Op.Hou Soc.Ltd.".
  */
 export function downloadPurchaseOrderPdf(o: PurchaseOrder) {
   const previous = document.title;
   const serial = o.orderNo.match(/\d+/)?.[0] ?? o.orderNo;
   const toInventory = o.destination !== "project";
-  const siteName = toInventory ? "DIPL Godown" : (o.site?.name ?? o.project?.name ?? "");
-  const location = toInventory ? "" : (o.site?.city ?? o.project?.location ?? "");
-  const date = new Date(o.orderDate ?? o.createdAt)
-    .toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" })
-    .replace(/\//g, "-");
+  const projectName = toInventory ? "DIPL Godown" : (o.project?.name ?? o.site?.name ?? "");
 
   let title = `PO ${serial}`;
-  if (o.vendor?.vendorName) title += ` ${o.vendor.vendorName}`;
-  if (siteName) title += ` , ${siteName}`;
-  if (location) title += `, ${location}`;
-  title += `. Dt. ${date}`;
+  if (projectName) title += ` ${projectName}`;
 
   document.title = title;
   const restore = () => {
