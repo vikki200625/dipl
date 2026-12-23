@@ -41,20 +41,25 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   ],
   callbacks: {
     async jwt({ token, user }) {
-      if (user) token.id = user.id;
+      if (user) {
+        token.id = user.id;
+        token.signedInAt = Date.now();
+      }
       // Re-read role, permissions and project assignments from the DB on every request
       // (not just at sign-in) so an admin's changes apply immediately, without the
       // affected user having to sign out and back in.
       if (token.id) {
         await connectDB();
         const dbUser = await User.findById(token.id).lean();
-        if (dbUser && dbUser.isActive && !dbUser.isDeleted) {
-          const role = await Role.findById(dbUser.role).lean();
-          token.role = role?.code || "PROJECT_MANAGER";
+        const passwordChanged = (dbUser?.passwordChangedAt?.getTime() ?? 0) > (token.signedInAt ?? 0);
+        if (dbUser && dbUser.isActive && !dbUser.isDeleted && !passwordChanged) {
+          // A deleted or missing role grants nothing.
+          const role = await Role.findOne({ _id: dbUser.role, isDeleted: { $ne: true } }).lean();
+          token.role = role?.code || "";
           token.permissions = role?.permissions ? [...role.permissions] : [];
           token.assignedProjects = (dbUser.assignedProjects || []).map((p: { toString(): string }) => p.toString());
         } else {
-          // User was deactivated or deleted after this session was issued — strip all
+          // User was deactivated or deleted, or their password changed, after this session was issued — strip all
           // access immediately rather than letting a stale JWT stay privileged until it expires.
           token.role = "";
           token.permissions = [];

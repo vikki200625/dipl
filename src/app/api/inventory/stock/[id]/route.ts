@@ -358,10 +358,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const v = text(body[k]);
     if (v !== undefined) material[k] = v;
   }
+  // The rate and billing are catalogue terms: correcting a stock line is not enough to change them.
+  const canSetTerms = user.permissions.includes("product.edit");
   const billingType = text(body.billingType);
   if (billingType !== undefined) {
     if (billingType !== "billable" && billingType !== "non-billable")
       return errorResponse("Billing type must be billable or non-billable", "VALIDATION_ERROR", 400);
+    if (billingType !== (material.billingType ?? "billable") && !canSetTerms)
+      return errorResponse("You can't change whether a material is billable", "FORBIDDEN", 403);
     material.billingType = billingType;
   }
   if (body.minStock !== undefined) {
@@ -375,13 +379,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.purchasePrice !== undefined) {
     const p = Number(body.purchasePrice);
     if (!(p >= 0)) return errorResponse("Rate cannot be negative", "VALIDATION_ERROR", 400);
-    if (Math.abs(p - log.purchasePrice) >= EPS) {
+    const changed = Math.abs(p - log.purchasePrice) >= EPS;
+    if (changed && !canSetTerms) return errorResponse("You can't change the rate of a material", "FORBIDDEN", 403);
+    if (changed) {
       rateReason = text(body.rateReason);
       if (!rateReason) return errorResponse("Add a reason for the rate change", "VALIDATION_ERROR", 400);
     }
-    log.purchasePrice = p;
-    // The exact price applies to stock added from now on. Lots already on hand keep the cost they were bought at.
-    log.purchasePriceExact = X.toText(X.assertStorable(X.exact(String(body.purchasePrice).trim())));
+    if (canSetTerms) {
+      log.purchasePrice = p;
+      // The exact price applies to stock added from now on. Lots already on hand keep the cost they were bought at.
+      log.purchasePriceExact = X.toText(X.assertStorable(X.exact(String(body.purchasePrice).trim())));
+    }
   }
 
   // Quantity on hand is a separate, higher-privilege field: a physical recount, damage,

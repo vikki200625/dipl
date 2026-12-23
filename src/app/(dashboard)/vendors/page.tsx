@@ -8,6 +8,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { VendorDetailModal } from "@/components/procurement/vendor-detail-modal";
 
 interface Vendor {
@@ -41,6 +42,8 @@ const emptyForm = {
 };
 
 export default function VendorsPage() {
+  const canCreate = usePermission("vendor.create");
+  const canEdit = usePermission("vendor.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -111,7 +114,7 @@ export default function VendorsPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button
           variant="ghost"
           size="sm"
@@ -133,9 +136,11 @@ export default function VendorsPage() {
         title="Vendors"
         description="Suppliers, their terms and who to call."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add Vendor
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Vendor
+            </Button>
+          )
         }
       />
 
@@ -162,7 +167,7 @@ export default function VendorsPage() {
         loading={loading}
         error={error}
         onRowClick={(row) => setDetailId(row._id)}
-        emptyMessage="No vendors found. Click 'Add Vendor' to create one."
+        emptyMessage={canCreate ? "No vendors found. Click 'Add Vendor' to create one." : "No vendors found."}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 

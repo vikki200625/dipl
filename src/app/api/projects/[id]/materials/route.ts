@@ -48,8 +48,13 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   if (!mongoose.isValidObjectId(id) || !(await Project.exists({ _id: id, isDeleted: { $ne: true } })))
     return errorResponse("Project not found", "NOT_FOUND", 404);
 
-  if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
-    return errorResponse("Project not found", "NOT_FOUND", 404);
+  // Expected quantities are the limit a Project Manager's requests are checked against, so they can't raise them.
+  if (user.role === "PROJECT_MANAGER")
+    return errorResponse("Project Managers can't change expected materials. Raise a requirement instead.", "FORBIDDEN", 403);
+
+  // Creating projects lets you set up your own new project's list, not change someone else's.
+  if (!user.permissions.includes("project.edit") && !(await Project.exists({ _id: id, createdBy: user.id })))
+    return errorResponse("You can't edit this project's expected materials", "FORBIDDEN", 403);
 
   const body = await req.json();
   const items = (Array.isArray(body.items) ? body.items : []).map((i: { product?: string; planned?: unknown }) => ({

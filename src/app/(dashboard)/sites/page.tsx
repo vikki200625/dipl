@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 
 interface Site {
   _id: string;
@@ -77,6 +78,8 @@ const emptyForm = {
 };
 
 export default function SitesPage() {
+  const canCreate = usePermission("site.create");
+  const canEdit = usePermission("site.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -194,7 +197,7 @@ export default function SitesPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -209,9 +212,11 @@ export default function SitesPage() {
         title="Sites"
         description="Buildings under each project, and the stage each one is at."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add Site
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Site
+            </Button>
+          )
         }
       />
 
@@ -252,7 +257,7 @@ export default function SitesPage() {
         data={data}
         loading={loading}
         error={error}
-        emptyMessage="No sites found. Click 'Add Site' to create one."
+        emptyMessage={canCreate ? "No sites found. Click 'Add Site' to create one." : "No sites found."}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 

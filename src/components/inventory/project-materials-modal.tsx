@@ -18,7 +18,10 @@ interface Material {
   unit: string;
   countedUnit?: string;
   countedUnitSize?: number;
+  /** Asked for and not sent yet. */
   requested: number;
+  /** The part of `requested` whose stock is already set aside for this project. */
+  held: number;
   inTransit: number;
   delivered: number;
   complimentary: boolean;
@@ -28,7 +31,7 @@ interface Material {
   asked: number | null;
   /** The part of `requested` beyond the expected quantity. */
   overBoq: number;
-  requests: { id: string; day: string; quantity: number }[];
+  requests: { id: string; quantity: number; reserved: boolean }[];
 }
 interface ProjectGroup {
   project: { _id: string; projectId: string; name: string };
@@ -36,10 +39,14 @@ interface ProjectGroup {
   pending: number;
 }
 
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+/** What can go to this project now: stock set aside for it plus free stock. */
+const sendable = (m: Material) => r4(m.held + m.available);
+
 /**
- * Projects with their materials. Pending requests are sent as requested; any other
- * row can be sent straight from stock by typing a quantity. Once on their way, the
- * delivery challan is generated and opened.
+ * Projects with their materials. For a pending request, choose how much to send now (as much
+ * as stock allows is filled in); the rest stays pending. Any other row can be sent straight
+ * from stock by typing a quantity. Once on their way, the delivery challan is generated and opened.
  */
 export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: boolean; onClose: () => void; onChanged: () => void }) {
   const router = useRouter();
@@ -76,45 +83,70 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
     if (open) load();
   }, [open, load]);
 
+  /** Typed quantity, or for a pending request as much of it as stock allows. */
+  function qtyText(g: ProjectGroup, m: Material) {
+    return qtys[`${g.project._id}|${m.materialId}`] ?? (m.requested > 0 ? String(Math.min(m.requested, sendable(m))) : "");
+  }
+  const sendQty = (g: ProjectGroup, m: Material) => Number(qtyText(g, m));
+
   async function dispatch(g: ProjectGroup) {
     const chosen = g.materials.filter((m) => picked[`${g.project._id}|${m.materialId}`]);
     if (chosen.length === 0) return setError("Tick at least one material to dispatch.");
 
-    // Rows without a pending request go straight from stock — check every quantity before sending anything.
+    // Check every quantity before sending anything.
     for (const m of chosen) {
-      if (m.requests.length > 0) continue;
-      const n = Number(qtys[`${g.project._id}|${m.materialId}`]);
+      const n = sendQty(g, m);
       if (!(n > 0)) return setError(`${m.name}: enter a quantity to send.`);
-      if (n > m.available) return setError(`${m.name}: only ${qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock.`);
+      if (n > sendable(m)) return setError(`${m.name}: only ${qtyDual(sendable(m), m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock.`);
+      if (m.requested > 0 && n > m.requested)
+        return setError(`${m.name}: only ${qtyDual(m.requested, m.unit, m.name, m.countedUnit, m.countedUnitSize)} is pending.`);
     }
 
     setBusy(g.project._id);
     setError("");
 
-    const fail = (m: Material, msg?: string) => {
+    const fail = (msg: string) => {
       setBusy("");
+      setQtys({});
+      setPicked({});
       load();
       onChanged();
-      setError(`${m.name}: ${msg ?? "could not dispatch"}`);
+      setError(msg);
     };
 
     const days = new Set<string>();
-    for (const m of chosen) {
-      if (m.requests.length > 0) {
-        for (const r of m.requests) {
-          const res = await apiPatch(`/api/dispatches/${r.id}/send`, {});
-          if (res.success === false) return fail(m, res.error?.message);
-          days.add(r.day);
+    // Fill each material's quantity from its requests: stock already held for them first.
+    const items = chosen
+      .filter((m) => m.requests.length > 0)
+      .flatMap((m) => {
+        let left = sendQty(g, m);
+        const parts: { id: string; quantity: number }[] = [];
+        for (const r of [...m.requests].sort((a, b) => Number(b.reserved) - Number(a.reserved))) {
+          const take = r4(Math.min(left, r.quantity));
+          if (take <= 0) break;
+          parts.push({ id: r.id, quantity: take });
+          left = r4(left - take);
         }
-      } else {
-        const res = await apiPost(`/api/projects/${g.project._id}/dispatch`, {
-          material: m.materialId,
-          quantity: Number(qtys[`${g.project._id}|${m.materialId}`]),
-          requestOnly: false,
-        });
-        if (res.success === false) return fail(m, res.error?.message);
-        days.add(new Date(res.data.entry.date).toISOString().slice(0, 10));
+        return parts;
+      });
+    if (items.length > 0) {
+      const res = await apiPatch("/api/dispatches/send", { items });
+      if (res.success === false) return fail(res.error?.message ?? "Could not dispatch");
+      if (res.data.failed.length > 0) {
+        const f = res.data.failed[0] as { id: string; message: string };
+        const m = chosen.find((c) => c.requests.some((r) => r.id === f.id));
+        return fail(`${m?.name ?? "One item"}: ${f.message}.${res.data.sent > 0 ? " The other items were sent; open the challan from Challans." : ""}`);
       }
+      days.add(res.data.day);
+    }
+    for (const m of chosen.filter((c) => c.requests.length === 0)) {
+      const res = await apiPost(`/api/projects/${g.project._id}/dispatch`, {
+        material: m.materialId,
+        quantity: sendQty(g, m),
+        requestOnly: false,
+      });
+      if (res.success === false) return fail(`${m.name}: ${res.error?.message ?? "could not dispatch"}`);
+      days.add(new Date(res.data.entry.date).toISOString().slice(0, 10));
     }
 
     const challanIds: string[] = [];
@@ -174,7 +206,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
                     <tr>
                       <th className="th w-10" />
                       <th className="th">Material</th>
-                      <th className="th text-right">Requested</th>
+                      <th className="th text-right">Pending</th>
                       <th className="th text-right">In transit</th>
                       <th className="th text-right">Delivered</th>
                       <th className="th text-right">In stock</th>
@@ -184,11 +216,13 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
                   <tbody>
                     {g.materials.map((m) => {
                       const key = `${g.project._id}|${m.materialId}`;
-                      const short = m.requested > m.available;
+                      const canSend = sendable(m);
+                      const short = m.requested > canSend;
+                      const staysPending = r4(m.requested - (picked[key] ? sendQty(g, m) || 0 : 0));
                       return (
                         <tr key={key}>
                           <td className="td text-center">
-                            {canDispatch && (m.requested > 0 || m.available > 0) && (
+                            {canDispatch && canSend > 0 && (
                               <input
                                 type="checkbox"
                                 className="h-4 w-4 accent-ink-900"
@@ -229,20 +263,21 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
                           </td>
                           <td className="tdn">{m.inTransit > 0 ? qtyDual(m.inTransit, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
                           <td className="tdn">{m.delivered > 0 ? qtyDual(m.delivered, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
-                          <td className="tdn text-ink-500">{qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
+                          <td className="tdn text-ink-500">
+                            {qtyDual(canSend, m.unit, m.name, m.countedUnit, m.countedUnitSize)}
+                            {m.held > 0 && <div className="text-[11px] text-ink-400">{r4(m.held)} held for this project</div>}
+                          </td>
                           {canDispatch && (
                             <td className="px-2 py-1.5 text-right">
-                              {m.requested > 0 ? (
-                                <span className="text-[12px] text-ink-500">As requested</span>
-                              ) : m.available > 0 ? (
+                              {canSend > 0 ? (
                                 <div className="flex items-center justify-end gap-1.5">
                                   <input
                                     type="number"
                                     min={0}
-                                    max={m.available}
+                                    max={m.requested > 0 ? Math.min(m.requested, canSend) : canSend}
                                     aria-label={`Quantity of ${m.name} to send`}
                                     placeholder="0"
-                                    value={qtys[key] ?? ""}
+                                    value={qtyText(g, m)}
                                     onChange={(e) => {
                                       const v = e.target.value;
                                       setQtys((q) => ({ ...q, [key]: v }));
@@ -254,6 +289,11 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
                                 </div>
                               ) : (
                                 <span className="text-[12px] text-ink-400">No stock</span>
+                              )}
+                              {canSend > 0 && picked[key] && m.requested > 0 && staysPending > 0 && (
+                                <div className="mt-1 text-[11px] text-warn whitespace-nowrap">
+                                  {staysPending} {m.unit} will stay pending
+                                </div>
                               )}
                             </td>
                           )}

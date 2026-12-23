@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge, Meter } from "@/components/ui/status-badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
-import { usePermission } from "@/hooks/use-permission";
+import { BoqApprovals } from "@/components/projects/boq-approvals";
+import { canApproveOverBoq } from "@/config/permissions";
+import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { apiFetch } from "@/hooks/use-api";
 import { inr, inrShort, qty } from "@/lib/format";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
@@ -20,11 +22,12 @@ interface Data {
     total: number;
     active: number;
     onHold: number;
-    contractValue: number;
-    earned: number;
+    /** Contract value, revenue and contribution are missing for a Project Manager. */
+    contractValue?: number;
+    earned?: number;
     atSite: number;
     totalCost: number;
-    contribution: number;
+    contribution?: number;
   };
   projects: ProjectEconomics[];
   materials: MaterialRow[];
@@ -84,6 +87,7 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: "
 
 export default function ProjectsPage() {
   const canCreate = usePermission("project.create");
+  const canApprove = canApproveOverBoq(useUserRole());
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -109,7 +113,8 @@ export default function ProjectsPage() {
   if (!data) return <LoadingState />;
 
   const s = data.summary;
-  const earnedPct = s.contractValue ? (s.earned / s.contractValue) * 100 : 0;
+  const showMoney = s.contractValue !== undefined;
+  const earnedPct = s.contractValue ? ((s.earned ?? 0) / s.contractValue) * 100 : 0;
   const counts = Object.fromEntries(
     FILTERS.map((f) => [f.key, data.projects.filter((p) => matches(f.key, p.status)).length])
   );
@@ -118,9 +123,13 @@ export default function ProjectsPage() {
   return (
     <div className="space-y-10">
       <PageHeader
-        kicker={`${s.total} projects · contract to contribution`}
-        title="Jobs, from BOQ to contribution"
-        description="Every scope on the books: material allocated, consumed on site, and the live contribution that follows."
+        kicker={showMoney ? `${s.total} projects · contract to contribution` : `${s.total} projects`}
+        title={showMoney ? "Jobs, from BOQ to contribution" : "Your projects"}
+        description={
+          showMoney
+            ? "Every scope on the books: material allocated, consumed on site, and the live contribution that follows."
+            : "Progress, material and site costs on the projects assigned to you."
+        }
         actions={
           canCreate && (
             <Link href="/projects/new">
@@ -132,22 +141,28 @@ export default function ProjectsPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      {canApprove && <BoqApprovals onDecided={load} />}
+
+      <div className={clsx("grid grid-cols-2 gap-3 sm:gap-4", showMoney && "lg:grid-cols-4")}>
         <KpiCard title="Active projects" value={s.active} subtitle={`of ${s.total} total · ${s.onHold} on hold or delayed`} />
-        <KpiCard title="Total contract value" value={inrShort(s.contractValue)} subtitle="BOQ total where a BOQ exists" />
-        <KpiCard
-          title="Revenue earned to date"
-          value={inrShort(s.earned)}
-          tone="pos"
-          subtitle={`${earnedPct.toFixed(1)}% of contract value`}
-        />
+        {showMoney && (
+          <>
+            <KpiCard title="Total contract value" value={inrShort(s.contractValue ?? 0)} subtitle="BOQ total where a BOQ exists" />
+            <KpiCard
+              title="Revenue earned to date"
+              value={inrShort(s.earned ?? 0)}
+              tone="pos"
+              subtitle={`${earnedPct.toFixed(1)}% of contract value`}
+            />
+          </>
+        )}
         <KpiCard title="Material at site" value={inrShort(s.atSite)} subtitle="allocated, not yet consumed or returned" />
       </div>
 
       <section>
         <SectionHeader
-          title="Project-wise economics"
-          description="Contract value, material and live contribution, project by project. Open a project for its BOQ and material ledger."
+          title={showMoney ? "Project-wise economics" : "Project by project"}
+          description={`${showMoney ? "Contract value, material and live contribution, project by project. " : ""}Open a project for its BOQ and material ledger.`}
           actions={
             <>
               <select
@@ -213,19 +228,25 @@ export default function ProjectsPage() {
                   </div>
                 </div>
                 <div className="px-5 py-4 grid grid-cols-2 gap-x-4 gap-y-3.5 flex-1">
-                  <Figure label="Contract value" value={inrShort(p.contractValue)} />
-                  <Figure label="Earned revenue" value={inrShort(p.earned)} />
+                  {showMoney && (
+                    <>
+                      <Figure label="Contract value" value={inrShort(p.contractValue)} />
+                      <Figure label="Earned revenue" value={inrShort(p.earned)} />
+                    </>
+                  )}
                   <Figure label="Material consumed" value={inrShort(p.materialConsumed)} />
                   <Figure label="At-site stock" value={inrShort(p.atSite)} />
                   <Figure label="Labour + other" value={inrShort(p.labour + p.other)} />
-                  <Figure
-                    label="Contribution"
-                    value={`${inrShort(p.contribution)}${p.margin != null ? ` · ${(p.margin * 100).toFixed(1)}%` : ""}`}
-                    tone={p.earned === 0 ? undefined : p.contribution >= 0 ? "pos" : "neg"}
-                  />
+                  {showMoney && (
+                    <Figure
+                      label="Contribution"
+                      value={`${inrShort(p.contribution)}${p.margin != null ? ` · ${(p.margin * 100).toFixed(1)}%` : ""}`}
+                      tone={p.earned === 0 ? undefined : p.contribution >= 0 ? "pos" : "neg"}
+                    />
+                  )}
                 </div>
                 <div className="px-5 pb-5">
-                  <CostBar p={p} />
+                  {showMoney && <CostBar p={p} />}
                   <div className="mt-2 flex items-center justify-between text-[11px] text-ink-400">
                     <span>
                       {p.boq.materialVariance != null && p.boq.materialVariance > 0 ? (
@@ -245,18 +266,20 @@ export default function ProjectsPage() {
             ))}
           </div>
         )}
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-500">
-          {[
-            ["bg-brand-500", "Material"],
-            ["bg-amber-500", "Labour"],
-            ["bg-violet-500", "Other cost"],
-            ["bg-pos", "Contribution"],
-          ].map(([cls, l]) => (
-            <span key={l} className="inline-flex items-center gap-1.5">
-              <span className={clsx("h-2 w-2 rounded-full", cls)} /> {l}
-            </span>
-          ))}
-        </div>
+        {showMoney && (
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-500">
+            {[
+              ["bg-brand-500", "Material"],
+              ["bg-amber-500", "Labour"],
+              ["bg-violet-500", "Other cost"],
+              ["bg-pos", "Contribution"],
+            ].map(([cls, l]) => (
+              <span key={l} className="inline-flex items-center gap-1.5">
+                <span className={clsx("h-2 w-2 rounded-full", cls)} /> {l}
+              </span>
+            ))}
+          </div>
+        )}
       </section>
 
       <section>

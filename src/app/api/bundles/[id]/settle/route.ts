@@ -11,6 +11,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   await connectDB();
   const user = await getAuthenticatedUser();
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
+  if (!user.permissions.includes("inventory.issue") && !user.permissions.includes("inventory.receive"))
+    return errorResponse("Forbidden", "FORBIDDEN", 403);
   if (!mongoose.isValidObjectId(id)) return errorResponse("Not found", "NOT_FOUND", 404);
 
   if (user.role === "PROJECT_MANAGER") {

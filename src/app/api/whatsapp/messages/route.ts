@@ -39,5 +39,5 @@ export async function POST(req: NextRequest) {
     const result = await sendText(phone, text, user.name ?? undefined);
     if (!result.ok) return errorResponse(result.error ?? "Could not send message", "SEND_FAILED", 502);
     return successResponse({ id: result.id });
-  }, "settings.view");
+  }, "settings.edit");
 }

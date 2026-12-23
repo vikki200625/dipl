@@ -58,6 +58,7 @@ export interface IProjectSiteLog extends Document {
   reserved?: boolean;      // a "requested" entry whose quantity was already taken off quantityToDispatch when it was raised
   /** True for an entry split off a short delivery: the part of a dispatch not yet confirmed arrived. */
   shortfall?: boolean;
+  requestedAt?: Date;      // when the requirement was raised; `date` becomes the day it was actually sent
   expectedDate?: Date;     // for "requested" entries — when the project needs this material by
   deliveredAt?: Date;
   deliveredBy?: mongoose.Types.ObjectId;
@@ -112,6 +113,7 @@ const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
     stockTransferNo: { type: String, trim: true },
     reserved: { type: Boolean, default: false },
     shortfall: { type: Boolean, default: false },
+    requestedAt: { type: Date },
     expectedDate: { type: Date },
     deliveredAt: { type: Date },
     deliveredBy: { type: Schema.Types.ObjectId, ref: "User" },

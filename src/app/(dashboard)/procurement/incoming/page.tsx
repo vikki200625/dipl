@@ -13,6 +13,7 @@ import { ReceiveDeliveryModal, type ReceiveOrder } from "@/components/procuremen
 import { ViewPoModal } from "@/components/procurement/view-po-modal";
 import { VehicleDetailModal } from "@/components/challans/vehicle-detail-modal";
 import { apiFetch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { inr, qtyDual, shortDate } from "@/lib/format";
 
 interface OrderLine {
@@ -128,6 +129,8 @@ function deliveryProgress(order: IncomingOrder) {
  * also reachable from its "View in detail" link.
  */
 export default function IncomingOrdersPage() {
+  const canReceive = usePermission("inventory.receive");
+  const canAddBill = usePermission("goods_receipt.create");
   const [orders, setOrders] = useState<IncomingOrder[] | null>(null);
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
   // Vehicles list pager: 3 vehicle rows per page (not every vehicle in one long table).
@@ -420,13 +423,11 @@ export default function IncomingOrdersPage() {
                           <Button size="sm" variant="secondary" onClick={() => setPreviewId(o._id)}>
                             <FileText className="h-3.5 w-3.5" /> View PO
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => setReceiveOrder(o)}
-                          >
-                            <Truck className="h-3.5 w-3.5" /> Delivered
-                          </Button>
+                          {canReceive && (
+                            <Button size="sm" variant="secondary" onClick={() => setReceiveOrder(o)}>
+                              <Truck className="h-3.5 w-3.5" /> Delivered
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -472,9 +473,11 @@ export default function IncomingOrdersPage() {
                     </td>
                     <td className="td">
                       <div className="flex justify-end">
-                        <Button size="sm" variant="secondary" onClick={() => void openAddBill(b._id)}>
-                          <FileText className="h-3.5 w-3.5" /> Add bill
-                        </Button>
+                        {canAddBill && (
+                          <Button size="sm" variant="secondary" onClick={() => void openAddBill(b._id)}>
+                            <FileText className="h-3.5 w-3.5" /> Add bill
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>

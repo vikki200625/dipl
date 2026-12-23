@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { Product } from "@/server/models/product";
 import { handleList, handleCreate } from "@/lib/api-handler";
+import { PRODUCT_FIELDS } from "@/config/writable-fields";
 
 export async function GET(req: NextRequest) {
   return handleList(req, {
@@ -21,6 +22,7 @@ export async function POST(req: NextRequest) {
   return handleCreate(req, {
     model: Product as never,
     permission: "product.create",
+    fields: PRODUCT_FIELDS,
     module: "products",
   });
 }

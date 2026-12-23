@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch, apiPost, useFetch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { inr, inrRate, inrShort, qtyDual, shortDate } from "@/lib/format";
 import { PendingDeliveriesBell } from "@/components/inventory/pending-deliveries-bell";
 import { StockQuickView } from "@/components/inventory/stock-quick-view";
@@ -72,6 +73,7 @@ const emptyForm = {
 
 /* ── page ── */
 export default function MaterialCataloguePage() {
+  const canCreate = usePermission("product.create");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [sheet, setSheet] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -237,9 +239,11 @@ export default function MaterialCataloguePage() {
         description="The material master — all items from the workbook, one row per product-size variant."
         actions={
           <div className="flex items-center gap-2">
-            <Button onClick={openCreate}>
-              <Plus className="h-4 w-4" /> Add Material
-            </Button>
+            {canCreate && (
+              <Button onClick={openCreate}>
+                <Plus className="h-4 w-4" /> Add Material
+              </Button>
+            )}
             <PendingDeliveriesBell />
           </div>
         }

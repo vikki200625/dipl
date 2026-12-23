@@ -13,6 +13,8 @@ export interface IUser extends Document {
   isActive: boolean;
   isDeleted: boolean;
   lastLogin?: Date;
+  /** Sessions signed in before this moment are no longer valid. */
+  passwordChangedAt?: Date;
   createdBy?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +33,7 @@ const UserSchema = new Schema<IUser>(
     isActive: { type: Boolean, default: true },
     isDeleted: { type: Boolean, default: false },
     lastLogin: { type: Date },
+    passwordChangedAt: { type: Date },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }

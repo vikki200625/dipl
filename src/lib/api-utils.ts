@@ -34,7 +34,8 @@ export function paginatedResponse(
 
 export async function getAuthenticatedUser() {
   const session = await auth();
-  if (!session?.user) return null;
+  // No role means the account was deactivated, or its role deleted, after this session began.
+  if (!session?.user?.role) return null;
   return session.user;
 }
 

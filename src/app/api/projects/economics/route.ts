@@ -1,6 +1,7 @@
 import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { computeEconomics } from "@/server/services/project-economics";
+import { presentEconomics, seesProjectMoney } from "@/server/services/project-access";
 
 export async function GET() {
   await connectDB();
@@ -19,13 +20,15 @@ export async function GET() {
       total: economics.length,
       active: economics.filter((e) => e.status === "active").length,
       onHold: economics.filter((e) => e.status === "on_hold" || e.status === "delayed").length,
-      contractValue: sum("contractValue"),
-      earned: sum("earned"),
       atSite: sum("atSite"),
       totalCost: sum("totalCost"),
-      contribution: sum("contribution"),
+      ...(seesProjectMoney(user) && {
+        contractValue: sum("contractValue"),
+        earned: sum("earned"),
+        contribution: sum("contribution"),
+      }),
     },
-    projects: economics,
+    projects: economics.map((e) => presentEconomics(user, e)),
     materials: materials
       .filter((m) => m.allocated > 0)
       .sort((a, b) => b.balanceValue - a.balanceValue)

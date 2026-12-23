@@ -6,6 +6,7 @@ import { PackageSearch, Search, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { apiFetch, apiFetchAll } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { inr, inrFull, inrRate } from "@/lib/format";
 import * as X from "@/lib/exact-money";
 import { matchesSearch } from "@/lib/search";
@@ -98,6 +99,7 @@ function ProductPicker({
   onClose: () => void;
   onDone: (items: ExpectedItem[]) => void;
 }) {
+  const canSeePrices = usePermission("product.view");
   const [products, setProducts] = useState<PickerSku[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -128,7 +130,9 @@ function ProductPicker({
             category: m.category,
           }))
         );
+      // The summary needs product.view; without it, list the categories of the materials themselves.
       if (s.success) setCategories(s.data.categories ?? []);
+      else if (p.success) setCategories([...new Set((p.data as { category: string }[]).map((m) => m.category).filter(Boolean))].sort());
       setLoaded(true);
     });
   }, [open, loaded]);
@@ -137,7 +141,7 @@ function ProductPicker({
     (p) => (!category || p.category === category) && matchesSearch([p.sku, p.name, p.size], search),
   );
   const selectedIds = Object.keys(picked);
-  const pickerBatches = useBatches(open ? selectedIds : []);
+  const pickerBatches = useBatches(open && canSeePrices ? selectedIds : []);
   const estimate = selectedIds.reduce(
     (s, id) =>
       X.add(s, estimateOf(id, Number(picked[id]) || 0, pickerBatches, products.find((p) => p._id === id)?.purchasePrice).value),
@@ -192,7 +196,7 @@ function ProductPicker({
               <th className="th w-10" />
               <th className="th">Material</th>
               <th className="th">Category</th>
-              <th className="th text-right">Latest rate</th>
+              {canSeePrices && <th className="th text-right">Latest rate</th>}
               <th className="th w-32 text-right">Expected qty</th>
             </tr>
           </thead>
@@ -200,14 +204,14 @@ function ProductPicker({
             {!loaded &&
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i}>
-                  <td colSpan={5} className="td">
+                  <td colSpan={canSeePrices ? 5 : 4} className="td">
                     <div className="h-3.5 w-2/3 bg-paper-200 animate-pulse" />
                   </td>
                 </tr>
               ))}
             {loaded && shown.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-[13px] text-ink-400">
+                <td colSpan={canSeePrices ? 5 : 4} className="px-4 py-10 text-center text-[13px] text-ink-400">
                   No materials match.
                 </td>
               </tr>
@@ -227,7 +231,7 @@ function ProductPicker({
                     </div>
                   </td>
                   <td className="td text-[12px] text-ink-500">{p.category || "—"}</td>
-                  <td className="tdn">{p.purchasePrice ? inrRate(p.purchasePrice) : "—"}</td>
+                  {canSeePrices && <td className="tdn">{p.purchasePrice ? inrRate(p.purchasePrice) : "—"}</td>}
                   <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
                     <input
                       type="number"
@@ -248,8 +252,12 @@ function ProductPicker({
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <span className="text-[13px] text-ink-600">
-          <span className="font-semibold text-ink-900">{selectedIds.length}</span> selected · estimated material{" "}
-          <span className="tnum font-semibold text-ink-900">{inrFull(X.toText(estimate))}</span>
+          <span className="font-semibold text-ink-900">{selectedIds.length}</span> selected
+          {canSeePrices && (
+            <>
+              {" "}· estimated material <span className="tnum font-semibold text-ink-900">{inrFull(X.toText(estimate))}</span>
+            </>
+          )}
         </span>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={onClose}>
@@ -272,8 +280,10 @@ export function ExpectedMaterials({
   /** Contract value entered on the project — if the estimated material cost exceeds this, the total shows in red. */
   contractValue?: number;
 }) {
+  // Without catalogue prices an estimate would read ₹0, so leave the money columns out altogether.
+  const canSeePrices = usePermission("product.view");
   const [picking, setPicking] = useState(false);
-  const batches = useBatches(items.map((i) => i.product._id));
+  const batches = useBatches(canSeePrices ? items.map((i) => i.product._id) : []);
   const estimates = useMemo(
     () => items.map((i) => estimateOf(i.product._id, Number(i.planned) || 0, batches, i.product.purchasePrice)),
     [items, batches]
@@ -309,8 +319,8 @@ export function ExpectedMaterials({
               <tr>
                 <th className="th">Material</th>
                 <th className="th w-32 text-right">Expected qty</th>
-                <th className="th text-right">Latest rate</th>
-                <th className="th text-right">Est. value</th>
+                {canSeePrices && <th className="th text-right">Latest rate</th>}
+                {canSeePrices && <th className="th text-right">Est. value</th>}
                 <th className="th w-10" />
               </tr>
             </thead>
@@ -334,11 +344,13 @@ export function ExpectedMaterials({
                       <span className="text-[11px] text-ink-400 w-8">{i.product.unit}</span>
                     </div>
                   </td>
-                  <td className="tdn">{i.product.purchasePrice ? inrRate(i.product.purchasePrice) : "—"}</td>
-                  <td className={clsx("tdn font-medium", overBudget && "text-neg")}>
-                    {inrFull(X.toText(estimates[idx].value))}
-                    <Working e={estimates[idx]} />
-                  </td>
+                  {canSeePrices && <td className="tdn">{i.product.purchasePrice ? inrRate(i.product.purchasePrice) : "—"}</td>}
+                  {canSeePrices && (
+                    <td className={clsx("tdn font-medium", overBudget && "text-neg")}>
+                      {inrFull(X.toText(estimates[idx].value))}
+                      <Working e={estimates[idx]} />
+                    </td>
+                  )}
                   <td className="px-1 py-1.5 text-center">
                     <button
                       type="button"
@@ -352,36 +364,38 @@ export function ExpectedMaterials({
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr>
-                <td className="td font-semibold" colSpan={3}>
-                  {items.length} material{items.length === 1 ? "" : "s"} · priced batch by batch, oldest first
-                </td>
-                <td className={clsx("tdn font-semibold", overBudget && "text-neg")}>{inrFull(X.toText(totalExact))}</td>
-                <td />
-              </tr>
-              {!!contractValue && (
+            {canSeePrices && (
+              <tfoot>
                 <tr>
-                  <td className="td text-ink-500" colSpan={3}>
-                    Contract value
+                  <td className="td font-semibold" colSpan={3}>
+                    {items.length} material{items.length === 1 ? "" : "s"} · priced batch by batch, oldest first
                   </td>
-                  <td className="tdn text-ink-500">{inr(contractValue)}</td>
+                  <td className={clsx("tdn font-semibold", overBudget && "text-neg")}>{inrFull(X.toText(totalExact))}</td>
                   <td />
                 </tr>
-              )}
-              {!!contractValue && (
-                <tr>
-                  <td className={clsx("td font-semibold", overBudget ? "text-neg" : "text-pos")} colSpan={3}>
-                    Variance {overBudget ? "— over contract value" : "— within contract value"}
-                  </td>
-                  <td className={clsx("tdn font-semibold", overBudget ? "text-neg" : "text-pos")}>
-                    {overBudget ? "−" : "+"}
-                    {inr(Math.abs(contractValue - total))}
-                  </td>
-                  <td />
-                </tr>
-              )}
-            </tfoot>
+                {!!contractValue && (
+                  <tr>
+                    <td className="td text-ink-500" colSpan={3}>
+                      Contract value
+                    </td>
+                    <td className="tdn text-ink-500">{inr(contractValue)}</td>
+                    <td />
+                  </tr>
+                )}
+                {!!contractValue && (
+                  <tr>
+                    <td className={clsx("td font-semibold", overBudget ? "text-neg" : "text-pos")} colSpan={3}>
+                      Variance {overBudget ? "— over contract value" : "— within contract value"}
+                    </td>
+                    <td className={clsx("tdn font-semibold", overBudget ? "text-neg" : "text-pos")}>
+                      {overBudget ? "−" : "+"}
+                      {inr(Math.abs(contractValue - total))}
+                    </td>
+                    <td />
+                  </tr>
+                )}
+              </tfoot>
+            )}
           </table>
         </div>
       )}

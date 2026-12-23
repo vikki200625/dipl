@@ -105,12 +105,56 @@ export const ROLE_PAGE_ALLOWLIST: Record<string, string[]> = {
   ],
 };
 
-/** The first page a role should land on — whatever shows first in their restricted sidebar. */
-export function getHomeHref(role?: string | null): string {
+const holdsAny = (permissions: readonly string[], required?: Permission | Permission[]) =>
+  !required || (Array.isArray(required) ? required : [required]).some((p) => permissions.includes(p));
+
+/** Whether a menu entry is for this person: their role's hand-picked pages, then the page's own permission. */
+export function canSeeNavItem(item: NavItem, role: string | null | undefined, permissions: readonly string[]): boolean {
   const allowed = role ? ROLE_PAGE_ALLOWLIST[role] : undefined;
-  if (!allowed) return "/app";
-  const firstItem = navigation.flatMap((g) => g.items).find((i) => allowed.includes(i.href));
-  return firstItem?.href ?? "/app";
+  return (!allowed || allowed.includes(item.href)) && holdsAny(permissions, item.permission);
+}
+
+/** The first page someone should land on: the control room if they may open it, else the first entry in their own menu. */
+export function getHomeHref(role: string | null | undefined, permissions: readonly string[]): string {
+  const items = navigation.flatMap((g) => g.items).filter((i) => canSeeNavItem(i, role, permissions));
+  return items.some((i) => i.href === "/app") ? "/app" : items[0]?.href ?? "/app";
+}
+
+/** Menu pages a role reaches through links on its own pages, without having them in its menu. */
+const LINKED_PAGES: Record<string, string[]> = {
+  // Supplier invoices, opened from purchase orders and the stock ledger.
+  PROCUREMENT: ["/invoices"],
+};
+
+/** Pages that aren't in the menu, or whose sub-pages need something different from their parent. */
+const EXTRA_PAGE_RULES: Record<string, Permission | Permission[]> = {
+  "/projects/new": "project.create",
+  "/challans/active": ["inventory.view", "dashboard.view", "purchase_request.create"],
+  "/transfers": ["inventory.view", "inventory.transfer"],
+  "/bundles": "inventory.view",
+  "/inventory/warehouses": "warehouse.view",
+  "/sites": "site.view",
+  "/customers": "customer.view",
+  "/contacts": ["customer.view", "vendor.view"],
+};
+
+/**
+ * Whether this person can open the page at this path. A menu page has to be one of their role's
+ * hand-picked pages; then the most specific permission rule decides. Detail pages (a transfer, a
+ * challan) go by permission alone, because people are linked to them from elsewhere.
+ */
+export function canOpenPage(pathname: string, role: string | null | undefined, permissions: readonly string[]): boolean {
+  const allowed = role ? ROLE_PAGE_ALLOWLIST[role] : undefined;
+  const isMenuPage = navigation.some((g) => g.items.some((i) => i.href === pathname));
+  if (allowed && isMenuPage && !allowed.includes(pathname) && !LINKED_PAGES[role!]?.includes(pathname)) return false;
+  const rules: Record<string, Permission | Permission[] | undefined> = {
+    ...Object.fromEntries(navigation.flatMap((g) => g.items).map((i) => [i.href, i.permission])),
+    ...EXTRA_PAGE_RULES,
+  };
+  const match = Object.keys(rules)
+    .filter((href) => pathname === href || pathname.startsWith(href + "/"))
+    .sort((x, y) => y.length - x.length)[0];
+  return !match || holdsAny(permissions, rules[match]);
 }
 
 export const navigation: NavGroup[] = [

@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 
 interface Employee {
   _id: string;
@@ -33,6 +34,8 @@ const emptyForm = {
 };
 
 export default function TeamPage() {
+  const canCreate = usePermission("employee.create");
+  const canEdit = usePermission("employee.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -102,7 +105,7 @@ export default function TeamPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -117,9 +120,11 @@ export default function TeamPage() {
         title="Team"
         description="Engineers, technicians and store staff on the roster."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add Employee
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Employee
+            </Button>
+          )
         }
       />
 
@@ -145,7 +150,7 @@ export default function TeamPage() {
         data={data}
         loading={loading}
         error={error}
-        emptyMessage="No employees found. Click 'Add Employee' to create one."
+        emptyMessage={canCreate ? "No employees found. Click 'Add Employee' to create one." : "No employees found."}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 

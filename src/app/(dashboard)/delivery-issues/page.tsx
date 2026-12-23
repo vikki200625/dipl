@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
 import { useFetch, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { timeAgo } from "@/lib/format";
 
 interface Issue {
@@ -23,6 +24,7 @@ interface Issue {
 const displayPhone = (p: string) => (p.length === 12 && p.startsWith("91") ? `+91 ${p.slice(2, 7)} ${p.slice(7)}` : `+${p}`);
 
 export default function DeliveryIssuesPage() {
+  const canResolve = usePermission("inventory.issue");
   const [tab, setTab] = useState<"open" | "resolved">("open");
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
@@ -110,14 +112,16 @@ export default function DeliveryIssuesPage() {
                   {i.reporterName} · {displayPhone(i.reporterPhone)}
                 </div>
 
-                <Button
-                  size="sm"
-                  variant={i.status === "open" ? "primary" : "secondary"}
-                  disabled={busy === i._id}
-                  onClick={() => setStatus(i._id, i.status === "open" ? "resolved" : "open")}
-                >
-                  {busy === i._id ? "…" : i.status === "open" ? "Mark resolved" : "Reopen"}
-                </Button>
+                {canResolve && (
+                  <Button
+                    size="sm"
+                    variant={i.status === "open" ? "primary" : "secondary"}
+                    disabled={busy === i._id}
+                    onClick={() => setStatus(i._id, i.status === "open" ? "resolved" : "open")}
+                  >
+                    {busy === i._id ? "…" : i.status === "open" ? "Mark resolved" : "Reopen"}
+                  </Button>
+                )}
               </div>
             </div>
           ))}

@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { clsx } from "clsx";
 import { Search } from "lucide-react";
-import { navigation } from "@/config/navigation";
-import type { Permission } from "@/config/permissions";
+import { navigation, canSeeNavItem } from "@/config/navigation";
 import { requestGuardedNavigation } from "@/lib/unsaved-guard";
 
 interface SearchResult {
@@ -54,7 +53,8 @@ export function GlobalSearch() {
   const router = useRouter();
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { data: session } = useSession();
-  const permissions = useMemo(() => (session?.user?.permissions as Permission[] | undefined) || [], [session]);
+  const permissions = useMemo(() => session?.user?.permissions ?? [], [session]);
+  const role = session?.user?.role;
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -71,15 +71,12 @@ export function GlobalSearch() {
     const matches: NavMatch[] = [];
     for (const group of navigation) {
       for (const item of group.items) {
-        if (item.permission) {
-          const required = Array.isArray(item.permission) ? item.permission : [item.permission];
-          if (!required.some((p) => permissions.includes(p))) continue;
-        }
+        if (!canSeeNavItem(item, role, permissions)) continue;
         if (item.label.toLowerCase().startsWith(q)) matches.push({ type: "page", href: item.href, label: item.label });
       }
     }
     return matches;
-  }, [query, permissions]);
+  }, [query, role, permissions]);
 
   const entries: Entry[] = [...navResults, ...dataResults];
 

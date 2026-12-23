@@ -7,6 +7,7 @@ import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { receiveLot } from "@/server/services/stock-lots";
 import { refreshStockValue } from "@/server/services/stock-value";
+import { settlePendingWithVendorDelivery } from "@/server/services/shortages";
 import * as X from "@/lib/exact-money";
 import { notifyInTransit } from "@/server/services/whatsapp";
 import { createAuditLog } from "@/lib/audit";
@@ -255,6 +256,14 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
       }));
       const created = await ProjectSiteLog.insertMany(logs);
       after(() => notifyInTransit(created.map((c) => c._id)));
+      // The delivery itself is already recorded; a failure here must not undo it.
+      for (const line of receiptLines) {
+        try {
+          await settlePendingWithVendorDelivery(order.project, line.material, line.quantity);
+        } catch (err) {
+          console.error("Could not settle pending requests for", order.orderNo, line.productId, err);
+        }
+      }
     }
 
     // Apply the received quantities, then derive the PO's status from the lines.

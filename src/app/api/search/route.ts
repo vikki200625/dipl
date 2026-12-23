@@ -5,6 +5,7 @@ import { Site } from "@/server/models/site";
 import { Customer } from "@/server/models/customer";
 import { Material } from "@/server/models/material";
 import { Employee } from "@/server/models/employee";
+import type { Permission } from "@/config/permissions";
 import { getAuthenticatedUser, errorResponse, successResponse, prefixRegex } from "@/lib/api-utils";
 
 export async function GET(req: NextRequest) {
@@ -20,17 +21,31 @@ export async function GET(req: NextRequest) {
   // Generous cap so one typed letter really does surface all the matching items.
   const limit = 100;
 
+  // Each kind of record needs the same permission here as on its own page.
+  const can = (p: Permission) => user.permissions.includes(p);
+  const scope = user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : {};
+
   const [projects, sites, customers, materials, employees] = await Promise.all([
-    Project.find({ isDeleted: { $ne: true }, $or: [{ name: regex }, { projectId: regex }] })
-      .select("name projectId status").limit(limit).lean(),
-    Site.find({ isDeleted: { $ne: true }, $or: [{ name: regex }, { siteId: regex }, { city: regex }] })
-      .select("name siteId status").limit(limit).lean(),
-    Customer.find({ isDeleted: { $ne: true }, $or: [{ companyName: regex }, { contactPerson: regex }] })
-      .select("companyName contactPerson").limit(limit).lean(),
-    Material.find({ isActive: true, $or: [{ name: regex }, { productId: regex }, { make: regex }, { size: regex }] })
-      .select("name productId").limit(limit).lean(),
-    Employee.find({ isDeleted: { $ne: true }, $or: [{ name: regex }, { employeeId: regex }] })
-      .select("name employeeId role").limit(limit).lean(),
+    can("project.view")
+      ? Project.find({ ...scope, isDeleted: { $ne: true }, $or: [{ name: regex }, { projectId: regex }] })
+          .select("name projectId status").limit(limit).lean()
+      : [],
+    can("site.view")
+      ? Site.find({ isDeleted: { $ne: true }, $or: [{ name: regex }, { siteId: regex }, { city: regex }] })
+          .select("name siteId status").limit(limit).lean()
+      : [],
+    can("customer.view")
+      ? Customer.find({ isDeleted: { $ne: true }, $or: [{ companyName: regex }, { contactPerson: regex }] })
+          .select("companyName contactPerson").limit(limit).lean()
+      : [],
+    can("product.view")
+      ? Material.find({ isActive: true, $or: [{ name: regex }, { productId: regex }, { make: regex }, { size: regex }] })
+          .select("name productId").limit(limit).lean()
+      : [],
+    can("employee.view")
+      ? Employee.find({ isDeleted: { $ne: true }, $or: [{ name: regex }, { employeeId: regex }] })
+          .select("name employeeId role").limit(limit).lean()
+      : [],
   ]);
 
   return successResponse({

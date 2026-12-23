@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormTextarea } from "@/components/ui/form-field";
 import { useFetch, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { ALL_PERMISSIONS, type Permission } from "@/config/permissions";
 
 interface Role {
@@ -29,6 +30,7 @@ const PERMISSION_GROUPS = ALL_PERMISSIONS.reduce<Record<string, Permission[]>>((
 }, {});
 
 export default function RolesPage() {
+  const canEdit = usePermission("role.edit");
   const [searchInput, setSearchInput] = useState("");
   const { data, loading, error, page, pages, total, setPage, setSearch, refetch } =
     useFetch<Role>("/api/roles");
@@ -115,7 +117,7 @@ export default function RolesPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -151,7 +153,7 @@ export default function RolesPage() {
         loading={loading}
         error={error}
         emptyMessage="No roles found."
-        onRowClick={openEdit}
+        onRowClick={canEdit ? openEdit : undefined}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 

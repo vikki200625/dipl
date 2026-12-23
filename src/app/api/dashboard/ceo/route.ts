@@ -6,7 +6,7 @@ import { InventoryLog } from "@/server/models/inventory-log";
 import { AuditLog } from "@/server/models/audit-log";
 import { Material } from "@/server/models/material";
 import { computeEconomics } from "@/server/services/project-economics";
-import { listDeleted } from "@/server/services/recycle";
+import { canManageDeletes, listDeleted } from "@/server/services/recycle";
 import { DeliveryIssue } from "@/server/models/delivery-issue";
 import { MaterialShortage } from "@/server/models/material-shortage";
 import { billStatusFor } from "@/server/services/bill-status";
@@ -141,7 +141,7 @@ export async function GET() {
   ]);
 
   // ── Portfolio analytics ──
-  const deletions = await listDeleted();
+  const deletions = user.permissions.includes("recycle.view") && canManageDeletes(user) ? await listDeleted() : [];
   const { economics } = await computeEconomics({ status: { $ne: "cancelled" } });
   const sum = (k: "contractValue" | "earned" | "materialConsumed" | "labour" | "other" | "totalCost" | "contribution" | "atSite") =>
     economics.reduce((s, e) => s + e[k], 0);

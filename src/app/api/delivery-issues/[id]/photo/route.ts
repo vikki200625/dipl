@@ -8,7 +8,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   await connectDB();
   const user = await getAuthenticatedUser();
-  if (!user || !user.permissions.includes("inventory.view")) return new NextResponse("Forbidden", { status: 403 });
+  if (!user) return new NextResponse("Unauthorized", { status: 401 });
+  if (!user.permissions.includes("inventory.view")) return new NextResponse("Forbidden", { status: 403 });
   if (!mongoose.isValidObjectId(id)) return new NextResponse("Not found", { status: 404 });
 
   const issue = await DeliveryIssue.findById(id).select("photo photoMimeType").lean();

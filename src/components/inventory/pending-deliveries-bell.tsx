@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bell, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { inr, qtyDual, shortDate } from "@/lib/format";
 
 interface PendingDispatch {
@@ -23,6 +24,8 @@ interface PendingDispatch {
  * Allocated total.
  */
 export function PendingDeliveriesBell() {
+  const canReceive = usePermission("inventory.receive");
+  const canRequest = usePermission("purchase_request.create");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<PendingDispatch[]>([]);
   const [delivering, setDelivering] = useState<string | null>(null);
@@ -101,7 +104,7 @@ export function PendingDeliveriesBell() {
                       {inr(d.value)} · {shortDate(d.date)}
                     </div>
                   </div>
-                  {editing !== d._id && (
+                  {(canReceive || canRequest) && editing !== d._id && (
                     <Button
                       size="sm"
                       variant="secondary"

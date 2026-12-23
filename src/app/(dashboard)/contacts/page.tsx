@@ -74,6 +74,7 @@ type ContactType = "customer" | "vendor";
 
 function CustomersPanel() {
   const canCreate = usePermission("customer.create");
+  const canEdit = usePermission("customer.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyCustomerForm);
@@ -141,7 +142,7 @@ function CustomersPanel() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -219,6 +220,7 @@ function CustomersPanel() {
 
 function VendorsPanel() {
   const canCreate = usePermission("vendor.create");
+  const canEdit = usePermission("vendor.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyVendorForm);
@@ -288,7 +290,7 @@ function VendorsPanel() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button
           variant="ghost"
           size="sm"

@@ -27,6 +27,7 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { VendorModal } from "@/components/procurement/vendor-modal";
 import { Modal } from "@/components/ui/modal";
 import { apiFetch, apiFetchAll, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { inrExact, inrRate, qtyDual, r2 } from "@/lib/format";
 import { matchesSearch } from "@/lib/search";
 import { setNavigationGuard } from "@/lib/unsaved-guard";
@@ -55,7 +56,8 @@ interface MaterialOption {
   billingType?: "billable" | "non-billable";
   countedUnit?: string;
   countedUnitSize?: number;
-  quantity: number;
+  /** Free stock in the godown right now (quantity is everything ever received). */
+  available: number;
   purchasePrice: number;
   mrp?: number;
 }
@@ -215,6 +217,8 @@ function NewPrimaryOrderForm() {
   const [vendorId, setVendorId] = useState("");
   const vendor = vendors.find((v) => v._id === vendorId);
   const [vendorSearch, setVendorSearch] = useState("");
+  const canAddVendor = usePermission("vendor.create");
+  const [vendorsError, setVendorsError] = useState("");
   const [vendorModalOpen, setVendorModalOpen] = useState(false);
   const [vendorHighlighted, setVendorHighlighted] = useState(0);
   const vendorBoxRef = useRef<HTMLDivElement>(null);
@@ -234,6 +238,20 @@ function NewPrimaryOrderForm() {
   const [restockCount] = useState(() => (editId ? 0 : parseRestockParam(searchParams.get("restock")).length));
   const [lines, setLines] = useState<OrderLine[]>(() => (editId ? [] : parseRestockParam(searchParams.get("restock"))));
   const [justAdded, setJustAdded] = useState<string | null>(null);
+
+  /* godown stock of every material on the order, whichever way the line got here (search, draft, restock, edit) */
+  const [stock, setStock] = useState<Record<string, number>>({});
+  const lineIds = lines.map((l) => l.material).join(",");
+  useEffect(() => {
+    if (!lineIds) return;
+    let live = true;
+    apiFetch(`/api/materials/stock?ids=${lineIds}`).then((j) => {
+      if (live && j.success) setStock(j.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [lineIds]);
 
   /* destination — defaults can arrive pre-set from the low-stock alert via ?destination=&project= */
   const [orderDate, setOrderDate] = useState(todayISO());
@@ -392,7 +410,9 @@ function NewPrimaryOrderForm() {
 
   /* ── load vendors + projects once ── */
   useEffect(() => {
-    apiFetch("/api/vendors?limit=200&sort=vendorName").then((j) => j.success && setVendors(j.data));
+    apiFetch("/api/vendors?limit=200&sort=vendorName").then((j) =>
+      j.success ? setVendors(j.data) : setVendorsError(j.error?.message ?? "Could not load vendors")
+    );
     apiFetch("/api/projects?limit=200&sort=name").then((j) => j.success && setProjects(j.data));
   }, []);
 
@@ -725,14 +745,17 @@ function NewPrimaryOrderForm() {
             <div className="label">
               Vendor <span className="text-neg">*</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setVendorModalOpen(true)}
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-600 hover:text-ink-900"
-            >
-              <Plus className="h-3.5 w-3.5" /> Add new vendor
-            </button>
+            {canAddVendor && (
+              <button
+                type="button"
+                onClick={() => setVendorModalOpen(true)}
+                className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-600 hover:text-ink-900"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add new vendor
+              </button>
+            )}
           </div>
+          {vendorsError && <p className="mb-1.5 text-[12.5px] text-neg">Vendors could not be loaded: {vendorsError}</p>}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
             <input
@@ -905,7 +928,7 @@ function NewPrimaryOrderForm() {
                       </div>
                     </div>
                     <div className="text-right shrink-0 text-[12px]">
-                      <div className="tnum text-ink-700">{qtyDual(m.quantity, m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock</div>
+                      <div className="tnum text-ink-700">{qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock</div>
                       <div className="tnum text-ink-500">{m.purchasePrice ? inrRate(m.purchasePrice) : m.mrp ? `MRP ${inrRate(m.mrp)}` : "no rate"}</div>
                     </div>
                   </button>
@@ -982,7 +1005,10 @@ function NewPrimaryOrderForm() {
                           {m.productId} · {m.size || m.make || m.category} · {m.unit}
                         </div>
                       </div>
-                      <div className="shrink-0">
+                      <div className="flex shrink-0 items-center gap-3">
+                        <span className={clsx("tnum text-[12px]", m.available > 0 ? "text-ink-700" : "text-neg")}>
+                          {qtyDual(m.available, m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock
+                        </span>
                         {added ? (
                           <span className="inline-flex items-center gap-1 text-[11.5px] text-pos font-medium">
                             <CheckCircle2 className="h-3.5 w-3.5" /> Added
@@ -1008,10 +1034,11 @@ function NewPrimaryOrderForm() {
           </div>
         ) : (
           <div className="border border-paper-200 overflow-x-auto">
-            <table className="w-full min-w-[700px]">
+            <table className="w-full min-w-[800px]">
               <thead>
                 <tr>
                   <th className="th">Material</th>
+                  <th className="th w-28 text-right">In stock</th>
                   <th className="th w-36">Billing</th>
                   <th className="th w-28 text-right">Qty</th>
                   <th className="th w-28 text-right">Rate ₹</th>
@@ -1034,6 +1061,9 @@ function NewPrimaryOrderForm() {
                           className="mt-1 block w-full border-0 border-b border-dashed border-paper-300 bg-transparent !px-0 py-0.5 text-[12px] italic text-ink-500 placeholder:text-ink-300 focus:border-ink-500 focus:outline-none"
                           aria-label={`Note for ${l.name}`}
                         />
+                      </td>
+                      <td className={clsx("px-2 py-1.5 text-right tnum text-[13px]", stock[l.material] === 0 ? "text-neg" : "text-ink-700")}>
+                        {stock[l.material] === undefined ? "…" : `${stock[l.material].toLocaleString("en-IN")} ${l.unit}`}
                       </td>
                       <td className="px-2 py-1.5">
                         <select

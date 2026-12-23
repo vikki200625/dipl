@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { apiFetch, apiDelete } from "@/hooks/use-api";
-import { usePermission } from "@/hooks/use-permission";
+import { useAssignedProjects, usePermission, useUserRole } from "@/hooks/use-permission";
 import { PO_LETTERHEAD } from "@/config/brand";
 import { qtyDual, shortDate } from "@/lib/format";
 import { NewTransferModal } from "@/components/transfers/new-transfer-modal";
@@ -80,7 +80,9 @@ function download(t: StockTransfer) {
 
 export function TransferDocument({ transferId }: { transferId: string }) {
   const router = useRouter();
-  const canTransfer = usePermission("inventory.transfer");
+  const mayTransfer = usePermission("inventory.transfer");
+  const role = useUserRole();
+  const assigned = useAssignedProjects();
   const [state, setState] = useState<{ id: string; transfer?: StockTransfer; error?: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -110,6 +112,11 @@ export function TransferDocument({ transferId }: { transferId: string }) {
 
   const current = state && state.id === transferId ? state : null;
   const t = current?.transfer;
+  // Project Managers can change only transfers out of their own projects (same rule as the server).
+  const canTransfer =
+    mayTransfer &&
+    (role !== "PROJECT_MANAGER" ||
+      (!!t?.fromProject && assigned.includes(t.fromProject._id) && (!t.toProject || assigned.includes(t.toProject._id))));
   const paperRows = Math.max(5, t?.lines.length ?? 0);
 
   async function confirmDeleteTransfer() {

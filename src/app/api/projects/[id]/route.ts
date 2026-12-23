@@ -3,7 +3,9 @@ import { Project } from "@/server/models/project";
 import { handleGet, handleUpdate } from "@/lib/api-handler";
 import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+import { OFFICE_ONLY_PROJECT_FIELDS, PROJECT_FIELDS } from "@/config/project-fields";
 import { canManageDeletes, softDelete } from "@/server/services/recycle";
+import { presentProject } from "@/server/services/project-access";
 
 export async function GET(
   _req: NextRequest,
@@ -16,6 +18,7 @@ export async function GET(
     populate: ["customer", "projectManager", "projectEngineer", "assignedTeam"],
     scopeFn: (user) =>
       user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : null,
+    present: presentProject,
   });
 }
 
@@ -28,8 +31,14 @@ export async function PATCH(
     model: Project as never,
     permission: "project.edit",
     module: "projects",
+    fields: PROJECT_FIELDS,
+    guard: (user, body) =>
+      user.role === "PROJECT_MANAGER" && OFFICE_ONLY_PROJECT_FIELDS.some((f) => f in body)
+        ? "Only the office can change the customer, contract value, GST details or project team"
+        : null,
     scopeFn: (user) =>
       user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : null,
+    present: presentProject,
   });
 }
 

@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 
 interface WarehouseItem {
   _id: string;
@@ -27,6 +28,8 @@ const emptyForm = {
 };
 
 export default function WarehousesPage() {
+  const canCreate = usePermission("warehouse.create");
+  const canEdit = usePermission("warehouse.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -92,7 +95,7 @@ export default function WarehousesPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -107,9 +110,11 @@ export default function WarehousesPage() {
         title="Warehouses"
         description="Stores where stock is held, and who to call there."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add Warehouse
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Warehouse
+            </Button>
+          )
         }
       />
 
@@ -135,7 +140,7 @@ export default function WarehousesPage() {
         data={data}
         loading={loading}
         error={error}
-        emptyMessage="No warehouses found. Click 'Add Warehouse' to create one."
+        emptyMessage={canCreate ? "No warehouses found. Click 'Add Warehouse' to create one." : "No warehouses found."}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 

@@ -23,10 +23,10 @@ export function LoginForm() {
         setError("Those credentials are not recognised.");
         return;
       }
-      let target = callback.startsWith("/") && !callback.startsWith("//") ? callback : "/app";
+      let target = /^\/(?![/\\])/.test(callback) ? callback : "/app";
       if (target === "/app") {
         const session = await getSession();
-        target = getHomeHref((session?.user as { role?: string } | undefined)?.role);
+        target = getHomeHref(session?.user?.role, session?.user?.permissions ?? []);
       }
       router.replace(target);
       router.refresh();

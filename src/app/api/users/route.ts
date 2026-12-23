@@ -10,6 +10,9 @@ import {
   prefixRegex,
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { Role } from "@/server/models/role";
+import { canManageRole } from "@/server/services/access-control";
+import { isValidObjectId } from "mongoose";
 import bcrypt from "bcryptjs";
 
 /** Fields a caller may set when creating a user. Everything else (isDeleted, createdBy, etc.) is system-managed. */
@@ -67,6 +70,13 @@ export async function POST(req: NextRequest) {
     for (const field of CREATABLE_FIELDS) {
       if (rawBody[field] !== undefined) body[field] = rawBody[field];
     }
+
+    // You can only create accounts with access you hold yourself.
+    const role = isValidObjectId(body.role) ? await Role.findOne({ _id: body.role, isDeleted: { $ne: true } }).lean() : null;
+    if (!role) return errorResponse("Choose a role", "VALIDATION_ERROR", 400);
+    if (!canManageRole(authUser, role))
+      return errorResponse("You can't give someone a role with more access than your own", "FORBIDDEN", 403);
+
     const hashedPassword = await bcrypt.hash(body.password as string, 12);
 
     const newUser = await User.create({

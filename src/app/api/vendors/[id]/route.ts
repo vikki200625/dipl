@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { Vendor } from "@/server/models/vendor";
 import { handleGet, handleUpdate } from "@/lib/api-handler";
+import { VENDOR_FIELDS } from "@/config/writable-fields";
 
 export async function GET(
   _req: NextRequest,
@@ -18,6 +19,7 @@ export async function PATCH(
   return handleUpdate(id, req, {
     model: Vendor as never,
     permission: "vendor.edit",
+    fields: VENDOR_FIELDS,
     module: "vendors",
   });
 }

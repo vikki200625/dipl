@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useFetch, apiFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 
 interface RoleOption {
   _id: string;
@@ -46,6 +47,8 @@ const emptyForm = {
 };
 
 export default function UsersPage() {
+  const canCreate = usePermission("user.create");
+  const canEdit = usePermission("user.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -173,7 +176,7 @@ export default function UsersPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -188,9 +191,11 @@ export default function UsersPage() {
         title="Users"
         description="People who can sign in, and the role each one carries."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add User
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add User
+            </Button>
+          )
         }
       />
 
@@ -216,8 +221,8 @@ export default function UsersPage() {
         data={data}
         loading={loading}
         error={error}
-        emptyMessage="No users found. Click 'Add User' to create one."
-        onRowClick={openEdit}
+        emptyMessage={canCreate ? "No users found. Click 'Add User' to create one." : "No users found."}
+        onRowClick={canEdit ? openEdit : undefined}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 

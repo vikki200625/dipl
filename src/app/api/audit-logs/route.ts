@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { AuditLog } from "@/server/models/audit-log";
+import { withoutSecrets } from "@/lib/audit";
 import { getAuthenticatedUser, errorResponse, paginatedResponse, parsePaginationParams } from "@/lib/api-utils";
 
 export async function GET(req: NextRequest) {
@@ -28,5 +29,11 @@ export async function GET(req: NextRequest) {
     AuditLog.countDocuments(filter),
   ]);
 
-  return paginatedResponse(data, total, page, limit);
+  // Entries written before passwords were left out of the log still hold a hash.
+  const safe = data.map((d) => ({
+    ...d,
+    previousValue: withoutSecrets(d.previousValue as Record<string, unknown> | undefined),
+    newValue: withoutSecrets(d.newValue as Record<string, unknown> | undefined),
+  }));
+  return paginatedResponse(safe, total, page, limit);
 }

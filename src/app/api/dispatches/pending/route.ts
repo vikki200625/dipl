@@ -21,7 +21,14 @@ export async function GET(req: NextRequest) {
 
   const project = req.nextUrl.searchParams.get("project");
   const filter: Record<string, unknown> = { type: "dispatch", deliveryStatus: "in_transit" };
-  if (project && mongoose.isValidObjectId(project)) filter.project = project;
+  if (project && !mongoose.isValidObjectId(project)) return errorResponse("Not found", "NOT_FOUND", 404);
+  if (project) filter.project = project;
+  // Project Managers only see what is on its way to the projects assigned to them.
+  if (user.role === "PROJECT_MANAGER") {
+    const assigned = (user.assignedProjects || []).map(String);
+    if (project && !assigned.includes(project)) return errorResponse("Not found", "NOT_FOUND", 404);
+    if (!project) filter.project = { $in: assigned };
+  }
 
   const rows = await ProjectSiteLog.find(filter)
     .populate("project", "projectId name")

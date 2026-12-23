@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { AlertTriangle, Check, CheckCheck, LayoutTemplate, MessageCircle, Search, Send, X } from "lucide-react";
 import { apiFetch, apiPost } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { timeAgo } from "@/lib/format";
 
 interface Conversation {
@@ -49,6 +50,7 @@ function StatusTick({ status }: { status: string }) {
 const timeOnly = (d: string) => new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 
 export default function WhatsAppPage() {
+  const canSend = usePermission("settings.edit");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [configured, setConfigured] = useState(true);
   const [loadingConvos, setLoadingConvos] = useState(true);
@@ -179,19 +181,21 @@ export default function WhatsAppPage() {
               className="field w-full !pl-8 !text-[13px]"
             />
           </div>
-          <div className="flex items-center gap-1.5">
-            <input
-              type="tel"
-              placeholder="New number (e.g. 98765 43210)"
-              value={newPhone}
-              onChange={(e) => setNewPhone(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && openNewChat()}
-              className="field w-full !text-[13px]"
-            />
-            <button type="button" onClick={openNewChat} className="btn-ghost shrink-0 !px-2.5 !py-2" aria-label="Start chat">
-              <MessageCircle className="h-4 w-4" />
-            </button>
-          </div>
+          {canSend && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="tel"
+                placeholder="New number (e.g. 98765 43210)"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && openNewChat()}
+                className="field w-full !text-[13px]"
+              />
+              <button type="button" onClick={openNewChat} className="btn-ghost shrink-0 !px-2.5 !py-2" aria-label="Start chat">
+                <MessageCircle className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -199,7 +203,7 @@ export default function WhatsAppPage() {
             <div className="p-4 text-[12.5px] text-ink-400">Loading…</div>
           ) : conversations.length === 0 ? (
             <div className="p-4 text-[12.5px] text-ink-400">
-              No conversations yet. Enter a number above to message someone.
+              No conversations yet.{canSend && " Enter a number above to message someone."}
             </div>
           ) : (
             conversations.map((c) => (
@@ -300,7 +304,9 @@ export default function WhatsAppPage() {
             <div className="shrink-0 border-t border-paper-200 bg-paper-50 p-3">
               {sendError && <div className="mb-2 text-[12px] text-[#b3463f]">{sendError}</div>}
 
-              {templateMode ? (
+              {!canSend ? (
+                <p className="text-[12.5px] text-ink-400">You can read these chats but not send messages.</p>
+              ) : templateMode ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-400">

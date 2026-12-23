@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { Employee } from "@/server/models/employee";
 import { handleGet, handleUpdate } from "@/lib/api-handler";
+import { EMPLOYEE_FIELDS } from "@/config/writable-fields";
 
 export async function GET(
   _req: NextRequest,
@@ -18,6 +19,7 @@ export async function PATCH(
   return handleUpdate(id, req, {
     model: Employee as never,
     permission: "employee.edit",
+    fields: EMPLOYEE_FIELDS,
     module: "employees",
   });
 }

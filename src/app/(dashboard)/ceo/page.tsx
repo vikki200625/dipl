@@ -40,6 +40,7 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { ActiveChallansCard } from "@/components/challans/active-challans-card";
 import { OverdueDeliveriesCard } from "@/components/procurement/overdue-deliveries-card";
 import { Reveal } from "@/components/ceo/reveal";
+import { BoqApprovals } from "@/components/projects/boq-approvals";
 import { PulseMoreModal, type MoreKind, type OverBoqProject } from "@/components/ceo/pulse-more-modal";
 import { PulseDetailsModal, type PulseDetails, type PulseKind } from "@/components/ceo/pulse-details-modal";
 import { apiFetch } from "@/hooks/use-api";
@@ -414,6 +415,8 @@ export default function CeoDashboardPage() {
           </Link>
         }
       />
+
+      <BoqApprovals />
 
       <Reveal delay={0}>
       <section>

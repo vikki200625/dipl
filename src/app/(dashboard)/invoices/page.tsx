@@ -307,7 +307,8 @@ function CaptureModal({
   /** When set, the modal edits this draft bill instead of capturing a new one. */
   editing?: Invoice | null;
 }) {
-  const canPost = usePermission("inventory.receive");
+  // Posting needs both, the same as the server asks for.
+  const canPost = [usePermission("inventory.receive"), usePermission("goods_receipt.create")].every(Boolean);
   const today = new Date().toISOString().slice(0, 10);
   const blank = {
     invoiceNo: "",
@@ -888,7 +889,8 @@ function ReviewModal({
   onPosted: () => void;
   onEdit: (invoice: Invoice) => void;
 }) {
-  const canPost = usePermission("inventory.receive");
+  // Posting needs both, the same as the server asks for.
+  const canPost = [usePermission("inventory.receive"), usePermission("goods_receipt.create")].every(Boolean);
   const canEdit = usePermission("goods_receipt.create");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1042,11 +1044,11 @@ export default function InvoiceCapturePage() {
 
   // Arriving from Logistics with prefilled details → open capture straight away.
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !canCreate) return;
     if (new URLSearchParams(window.location.search).get("prefill") === "1") {
       queueMicrotask(() => setCapturing(true));
     }
-  }, []);
+  }, [canCreate]);
 
   const reload = () => {
     refetch();

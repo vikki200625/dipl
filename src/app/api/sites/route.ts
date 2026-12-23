@@ -8,6 +8,7 @@ import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-
 import { createAuditLog } from "@/lib/audit";
 import { generateSiteId } from "@/server/services/site-id";
 import { handleList } from "@/lib/api-handler";
+import { SITE_FIELDS } from "@/config/writable-fields";
 
 export async function GET(req: NextRequest) {
   return handleList(req, {
@@ -30,7 +31,8 @@ export async function POST(req: NextRequest) {
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
   if (!user.permissions.includes("site.create")) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
-  const body = await req.json();
+  const raw = await req.json();
+  const body = Object.fromEntries(Object.entries(raw).filter(([k]) => (SITE_FIELDS as readonly string[]).includes(k))) as Record<string, string>;
   if (!body.name) return errorResponse("Name is required", "VALIDATION_ERROR", 400);
   if (!mongoose.isValidObjectId(body.project)) return errorResponse("Choose a project", "VALIDATION_ERROR", 400);
   if (!mongoose.isValidObjectId(body.customer)) return errorResponse("Choose a customer", "VALIDATION_ERROR", 400);

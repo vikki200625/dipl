@@ -27,12 +27,15 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { Chip, Meter, StatusBadge } from "@/components/ui/status-badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
-import { usePermission, useUserRole } from "@/hooks/use-permission";
+import { canDownloadReports } from "@/config/permissions";
+import { usePermission, usePermissions, useUserRole } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inr, inrExact, inrPaise, inrRate, inrShort, inrText, priceBandText, qty, qtyDual, shortDate } from "@/lib/format";
 import { sumTexts } from "@/lib/exact-money";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 import { ProjectFormModal, type ProjectInput } from "../project-form";
+import { BoqApprovals } from "@/components/projects/boq-approvals";
+import { PendingMaterials } from "@/components/projects/pending-materials";
 import { RequirementModal, type RequirementMaterial } from "@/components/projects/requirement-modal";
 import { ProjectPurchaseOrders } from "@/components/projects/project-purchase-orders";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
@@ -61,8 +64,9 @@ interface Overview {
     description: string;
     unit: string;
     quantity: number;
-    supplyRate: number;
-    installRate: number;
+    /** Missing for a Project Manager. */
+    supplyRate?: number;
+    installRate?: number;
   }[];
   costs: { _id: string; date: string; type: string; description: string; amount: number }[];
   transactions: {
@@ -215,6 +219,15 @@ function BoqVsActualPanel({
   labVarPct: number;
   onAddBoq: () => void;
 }) {
+  // No BOQ amounts from the server means this person may only see what was spent.
+  if (e.boq.supply === undefined)
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <KpiCard title="Material consumed" value={inrShort(e.materialConsumed)} subtitle="used on site so far" />
+        <KpiCard title="Labour" value={inrShort(e.labour)} subtitle="booked so far" />
+        <KpiCard title="Non-billable cost" value={inrShort(e.nonBillableCost)} subtitle="borne by DIPL" />
+      </div>
+    );
   return e.boq.lines === 0 ? (
     <div className="card">
       <EmptyState
@@ -411,6 +424,8 @@ export default function ProjectDetailPage() {
   const canEdit = usePermission("project.edit");
   const canRequestMaterial = usePermission("purchase_request.create");
   const canTransfer = usePermission("inventory.transfer");
+  const canSeeLedger = usePermission("inventory.view");
+  const canSeeOrders = usePermission("purchase_order.view");
   const canReceive = usePermission("inventory.receive");
   // Confirming "material arrived" is for the warehouse team or the project in-charge who requests material.
   const canConfirmArrival = canReceive || canRequestMaterial;
@@ -418,6 +433,10 @@ export default function ProjectDetailPage() {
   const canRaiseTicket = usePermission("service.create");
   const userRole = useUserRole();
   const isProjectManager = userRole === "PROJECT_MANAGER";
+  const canDownload = canDownloadReports(userRole, usePermissions());
+  const canSeeTasks = usePermission("task.view");
+  // The BOQ and expected quantities set the limit a Project Manager's requests are checked against.
+  const canEditBoq = canEdit && !isProjectManager;
   const canDeleteProject = usePermission("project.delete") && (userRole === "ADMIN" || userRole === "TEAM");
   const [d, setD] = useState<Overview | null>(null);
   const [error, setError] = useState("");
@@ -462,10 +481,14 @@ export default function ProjectDetailPage() {
     setTicketDesc("");
   }
 
+  // Bumped on every reload so the request panels refresh along with the page.
+  const [requestsKey, setRequestsKey] = useState(0);
+
   const load = useCallback(() => {
-    apiFetch(`/api/projects/${id}/overview`).then((j) =>
-      j.success ? setD(j.data) : setError(j.error?.code === "NOT_FOUND" ? "notfound" : j.error?.message ?? "Could not load")
-    );
+    apiFetch(`/api/projects/${id}/overview`).then((j) => {
+      setRequestsKey((k) => k + 1);
+      return j.success ? setD(j.data) : setError(j.error?.code === "NOT_FOUND" ? "notfound" : j.error?.message ?? "Could not load");
+    });
   }, [id]);
 
   useEffect(() => {
@@ -547,12 +570,16 @@ export default function ProjectDetailPage() {
   if (!d) return <LoadingState />;
 
   const { project: p, economics: e } = d;
+  // The server leaves revenue and margin out for a Project Manager.
+  const showPnl = !isProjectManager && e.earned !== undefined;
   const closeAndReload = () => {
     setModal(null);
     load();
   };
   const billableMaterials = d.materials.filter((m) => m.billingType !== "non-billable");
   const freeMaterials = d.materials.filter((m) => m.billingType === "non-billable");
+  const showRates = e.boq.supply !== undefined;
+  const spendTitle = showRates ? "BOQ vs actual" : "Spent so far";
   const boqTotal = e.boq.supply + e.boq.install;
   const matVarPct = e.boq.materialEarned ? (e.boq.materialVariance ?? 0) / e.boq.materialEarned : 0;
   const labVarPct = e.boq.labourEarned ? (e.boq.labourVariance ?? 0) / e.boq.labourEarned : 0;
@@ -588,16 +615,18 @@ export default function ProjectDetailPage() {
               </Button>
               {mobileMenuOpen && (
                 <div className="absolute left-0 z-30 mt-2 w-56 card shadow-lift divide-y divide-paper-200 overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileDialog("download");
-                      setMobileMenuOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
-                  >
-                    <Download className="h-4 w-4 text-ink-400 shrink-0" /> Download report
-                  </button>
+                  {canDownload && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDialog("download");
+                        setMobileMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                    >
+                      <Download className="h-4 w-4 text-ink-400 shrink-0" /> Download report
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -606,7 +635,7 @@ export default function ProjectDetailPage() {
                     }}
                     className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
                   >
-                    <ListChecks className="h-4 w-4 text-ink-400 shrink-0" /> BOQ vs actual
+                    <ListChecks className="h-4 w-4 text-ink-400 shrink-0" /> {spendTitle}
                   </button>
                   <button
                     type="button"
@@ -621,9 +650,11 @@ export default function ProjectDetailPage() {
                 </div>
               )}
             </div>
-            <div className="hidden sm:block">
-              <DownloadReportButton projectId={id} />
-            </div>
+            {canDownload && (
+              <div className="hidden sm:block">
+                <DownloadReportButton projectId={id} />
+              </div>
+            )}
             {canEdit && (
               <>
                 <Button variant="secondary" onClick={() => setModal("cost")}>
@@ -646,8 +677,8 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      <div className={clsx("grid grid-cols-1 gap-6", !isProjectManager && "lg:grid-cols-5")}>
-        {!isProjectManager && (
+      <div className={clsx("grid grid-cols-1 gap-6", showPnl && "lg:grid-cols-5")}>
+        {showPnl && (
           <section className="lg:col-span-2">
             <SectionHeader
               title="Live profit & loss"
@@ -668,11 +699,17 @@ export default function ProjectDetailPage() {
           </section>
         )}
 
-        <section className={clsx("hidden sm:block", !isProjectManager && "lg:col-span-3")}>
-          <SectionHeader title="BOQ vs actual" description="Spend measured against the tender allowance earned so far." />
-          <BoqVsActualPanel e={e} canEdit={canEdit} matVarPct={matVarPct} labVarPct={labVarPct} onAddBoq={() => setModal("boq")} />
+        <section className={clsx("hidden sm:block", showPnl && "lg:col-span-3")}>
+          <SectionHeader
+            title={spendTitle}
+            description={showRates ? "Spend measured against the tender allowance earned so far." : "Material and labour cost on this project."}
+          />
+          <BoqVsActualPanel e={e} canEdit={canEditBoq} matVarPct={matVarPct} labVarPct={labVarPct} onAddBoq={() => setModal("boq")} />
         </section>
       </div>
+
+      <BoqApprovals projectId={id} refreshKey={requestsKey} onDecided={load} />
+      <PendingMaterials projectId={id} refreshKey={requestsKey} />
 
       <section>
         <SectionHeader
@@ -687,7 +724,7 @@ export default function ProjectDetailPage() {
                 </Button>
                 {materialMenuOpen && (
                   <div className="absolute left-0 z-30 mt-2 w-52 card shadow-lift divide-y divide-paper-200 overflow-hidden">
-                    {canEdit && (
+                    {canEditBoq && (
                       <button
                         type="button"
                         onClick={() => {
@@ -723,18 +760,20 @@ export default function ProjectDetailPage() {
                         <Shuffle className="h-4 w-4 text-ink-400 shrink-0" /> Transfer material
                       </button>
                     )}
-                    <Link
-                      href={`/inventory/stock-movements?project=${id}`}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
-                    >
-                      <ArrowUpRight className="h-4 w-4 text-ink-400 shrink-0" /> Stock ledger
-                    </Link>
+                    {canSeeLedger && (
+                      <Link
+                        href={`/inventory/stock-movements?project=${id}`}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                      >
+                        <ArrowUpRight className="h-4 w-4 text-ink-400 shrink-0" /> Stock ledger
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>
 
               {/* Tablet/desktop: same actions shown inline, unchanged. */}
-              {canEdit && (
+              {canEditBoq && (
                 <Button variant="secondary" size="sm" className="hidden sm:inline-flex" onClick={() => setModal("edit")}>
                   <PackageSearch className="h-3.5 w-3.5" /> Expected materials
                 </Button>
@@ -750,12 +789,14 @@ export default function ProjectDetailPage() {
                   <Shuffle className="h-3.5 w-3.5" /> Transfer material
                 </Button>
               )}
-              <Link
-                href={`/inventory/stock-movements?project=${id}`}
-                className="hidden sm:inline-flex link text-[12.5px] items-center gap-1"
-              >
-                Stock ledger <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
+              {canSeeLedger && (
+                <Link
+                  href={`/inventory/stock-movements?project=${id}`}
+                  className="hidden sm:inline-flex link text-[12.5px] items-center gap-1"
+                >
+                  Stock ledger <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
             </div>
           }
         />
@@ -1037,11 +1078,11 @@ export default function ProjectDetailPage() {
           title="BOQ — bill of quantities"
           description={
             e.boq.lines
-              ? `${e.boq.lines} line items across ${boqSections.length} section${boqSections.length === 1 ? "" : "s"} · total BOQ value ${inr(boqTotal)}`
+              ? `${e.boq.lines} line items across ${boqSections.length} section${boqSections.length === 1 ? "" : "s"}${showRates ? ` · total BOQ value ${inr(boqTotal)}` : ""}`
               : "No BOQ lines yet."
           }
           actions={
-            canEdit && (
+            canEditBoq && (
               <Button variant="secondary" size="sm" onClick={() => setModal("boq")}>
                 <Plus className="h-3.5 w-3.5" /> Add line
               </Button>
@@ -1058,31 +1099,37 @@ export default function ProjectDetailPage() {
                     <th className="th">Description</th>
                     <th className="th">Unit</th>
                     <th className="th text-right">Qty</th>
-                    <th className="th text-right">Supply rate</th>
-                    <th className="th text-right">Install rate</th>
-                    <th className="th text-right">Amount</th>
+                    {showRates && (
+                      <>
+                        <th className="th text-right">Supply rate</th>
+                        <th className="th text-right">Install rate</th>
+                        <th className="th text-right">Amount</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {boqSections.map(([section, lines]) => (
-                    <SectionRows key={section} section={section} lines={lines} />
+                    <SectionRows key={section} section={section} lines={lines} showRates={showRates} />
                   ))}
                 </tbody>
-                <tfoot>
-                  <tr>
-                    <td className="td font-semibold" colSpan={6}>
-                      Total BOQ value
-                    </td>
-                    <td className="tdn font-semibold">{inr(boqTotal)}</td>
-                  </tr>
-                </tfoot>
+                {showRates && (
+                  <tfoot>
+                    <tr>
+                      <td className="td font-semibold" colSpan={6}>
+                        Total BOQ value
+                      </td>
+                      <td className="tdn font-semibold">{inr(boqTotal)}</td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </div>
         )}
       </section>
 
-      <ProjectPurchaseOrders projectId={id} />
+      {canSeeOrders && <ProjectPurchaseOrders projectId={id} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="hidden sm:block">
@@ -1115,9 +1162,11 @@ export default function ProjectDetailPage() {
                   {showMovements ? "Hide" : "Show"} movements
                   <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", showMovements && "rotate-180")} />
                 </button>
-                <Link href={`/inventory/stock-movements?project=${id}`} className="link text-[12.5px] inline-flex items-center gap-1">
-                  Full ledger <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
+                {canSeeLedger && (
+                  <Link href={`/inventory/stock-movements?project=${id}`} className="link text-[12.5px] inline-flex items-center gap-1">
+                    Full ledger <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
               </div>
             }
           />
@@ -1203,9 +1252,11 @@ export default function ProjectDetailPage() {
             title="Open tasks"
             description="Work still to do on this project."
             actions={
-              <Link href="/tasks" className="link text-[12.5px] inline-flex items-center gap-1">
-                All tasks <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
+              canSeeTasks && (
+                <Link href="/tasks" className="link text-[12.5px] inline-flex items-center gap-1">
+                  All tasks <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              )
             }
           />
           <div className="card divide-y divide-paper-200">
@@ -1259,10 +1310,10 @@ export default function ProjectDetailPage() {
           </button>
         </div>
       </Modal>
-      <Modal open={mobileDialog === "boq"} onClose={() => setMobileDialog(null)} title="BOQ vs actual" maxWidth="max-w-xl">
+      <Modal open={mobileDialog === "boq"} onClose={() => setMobileDialog(null)} title={spendTitle} maxWidth="max-w-xl">
         <BoqVsActualPanel
           e={e}
-          canEdit={canEdit}
+          canEdit={canEditBoq}
           matVarPct={matVarPct}
           labVarPct={labVarPct}
           onAddBoq={() => {
@@ -1326,15 +1377,16 @@ export default function ProjectDetailPage() {
   );
 }
 
-function SectionRows({ section, lines }: { section: string; lines: Overview["boq"] }) {
-  const subtotal = lines.reduce((s, b) => s + b.quantity * (b.supplyRate + b.installRate), 0);
+function SectionRows({ section, lines, showRates }: { section: string; lines: Overview["boq"]; showRates: boolean }) {
+  const amount = (b: Overview["boq"][number]) => b.quantity * ((b.supplyRate ?? 0) + (b.installRate ?? 0));
+  const subtotal = lines.reduce((s, b) => s + amount(b), 0);
   return (
     <>
       <tr>
-        <td colSpan={6} className="px-3.5 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-500">
+        <td colSpan={showRates ? 6 : 4} className="px-3.5 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-500">
           {section}
         </td>
-        <td className="px-3.5 pt-4 pb-1.5 text-right tnum text-[11.5px] text-ink-500">{inr(subtotal)}</td>
+        {showRates && <td className="px-3.5 pt-4 pb-1.5 text-right tnum text-[11.5px] text-ink-500">{inr(subtotal)}</td>}
       </tr>
       {lines.map((b) => (
         <tr key={b._id} className="hover:bg-paper-100/80">
@@ -1342,9 +1394,13 @@ function SectionRows({ section, lines }: { section: string; lines: Overview["boq
           <td className="td max-w-[420px]">{b.description}</td>
           <td className="td text-ink-500">{b.unit}</td>
           <td className="tdn">{qty(b.quantity)}</td>
-          <td className="tdn">{inrRate(b.supplyRate)}</td>
-          <td className="tdn">{inrRate(b.installRate)}</td>
-          <td className="tdn font-medium">{inr(b.quantity * (b.supplyRate + b.installRate))}</td>
+          {showRates && (
+            <>
+              <td className="tdn">{inrRate(b.supplyRate ?? 0)}</td>
+              <td className="tdn">{inrRate(b.installRate ?? 0)}</td>
+              <td className="tdn font-medium">{inr(amount(b))}</td>
+            </>
+          )}
         </tr>
       ))}
     </>

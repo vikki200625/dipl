@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch, apiFetchAll, apiPost } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { inr, inrRate } from "@/lib/format";
 import { matchesSearch } from "@/lib/search";
 
@@ -60,7 +61,8 @@ interface CatalogHit {
  * page as "requested" (reserved off the material's quantityToDispatch) and
  * stock doesn't actually leave the warehouse until someone dispatches it from
  * there. Anything beyond quantityToDispatch is logged as a shortage on the
- * Procurement page.
+ * Procurement page. A line that goes over the BOQ, or isn't on it, is held for approval instead,
+ * and only becomes "requested" once approved.
  */
 export function RequirementModal({
   open,
@@ -75,6 +77,8 @@ export function RequirementModal({
   projectId: string;
   materials: RequirementMaterial[];
 }) {
+  // Without sight of catalogue prices the rate is the stock's own; the server ignores a typed one.
+  const canSetRate = usePermission("product.view");
   const [search, setSearch] = useState("");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
@@ -83,10 +87,10 @@ export function RequirementModal({
   const [catalog, setCatalog] = useState<Record<string, CatalogDetail>>({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [result, setResult] = useState<{ raised: number; held: string[] } | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
 
-  /* additional (complimentary) materials — searched across the whole catalogue */
+  /* materials outside the BOQ — searched across the whole catalogue */
   const [extraOpen, setExtraOpen] = useState(false);
   const [extraSearch, setExtraSearch] = useState("");
   const [extraHits, setExtraHits] = useState<CatalogHit[]>([]);
@@ -131,23 +135,34 @@ export function RequirementModal({
   }, [open]);
 
   // Expected (BOQ) quantity and what was already asked for, by item code — to warn on going over.
-  const [boq, setBoq] = useState<Record<string, { planned: number; asked: number }>>({});
+  const [boq, setBoq] = useState<Record<string, { planned: number; asked: number }> | null>(null);
   useEffect(() => {
     if (!open) return;
-    apiFetch(`/api/projects/${projectId}/boq-usage`).then((j) => setBoq(j.success ? j.data : {}));
+    apiFetch(`/api/projects/${projectId}/boq-usage`).then((j) => setBoq(j.success ? j.data : null));
   }, [open, projectId]);
 
-  /** Warn only: a request may go over the BOQ, but it should never do so unnoticed. */
+  /** Shown while typing; the server makes the actual decision to hold the line for approval. */
   function overNote(l: Line) {
-    const u = boq[l.sku];
     const q = Number(l.quantity) || 0;
-    if (!u || q <= 0 || u.asked + q <= u.planned) return null;
+    if (!boq || q <= 0) return null;
+    const u = boq[l.sku] ?? { planned: 0, asked: 0 };
+    if (u.planned <= 0)
+      return (
+        <div className="mt-1 flex items-start gap-1 text-[11.5px] leading-snug text-neg" role="alert">
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+          <span>
+            <b>Not on this project&apos;s BOQ</b>
+            {u.asked > 0 && ` (already asked ${u.asked})`}. Needs approval.
+          </span>
+        </div>
+      );
+    if (u.asked + q <= u.planned) return null;
     const over = Math.round((u.asked + q - u.planned) * 10000) / 10000;
     return (
       <div className="mt-1 flex items-start gap-1 text-[11.5px] leading-snug text-neg" role="alert">
         <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
         <span>
-          Over the BOQ by <b>{over} {l.unit}</b>: expected {u.planned}, already asked {u.asked}, this request {q}.
+          Over the BOQ by <b>{over} {l.unit}</b>: expected {u.planned}, already asked {u.asked}, this request {q}. Needs approval.
         </span>
       </div>
     );
@@ -166,7 +181,7 @@ export function RequirementModal({
       setSearch("");
       setError("");
       setDropdownOpen(false);
-      setSuccess(false);
+      setResult(null);
     }
   }
 
@@ -266,7 +281,9 @@ export function RequirementModal({
 
     setSubmitting(true);
     setError("");
-    for (const l of lines) {
+    let raised = 0;
+    const held: string[] = [];
+    for (const [i, l] of lines.entries()) {
       const typedRate = Number(l.rate);
       const res = await apiPost(`/api/projects/${projectId}/dispatch`, {
         material: l.productId,
@@ -281,27 +298,41 @@ export function RequirementModal({
       });
       if (res.success === false) {
         setSubmitting(false);
-        return setError(`${l.name}: ${res.error?.message ?? "could not add"}`);
+        // Lines before this one are already saved: drop them so trying again can't ask for them twice.
+        setLines(lines.slice(i));
+        if (i > 0) onSaved?.();
+        return setError(
+          `${l.name}: ${res.error?.message ?? "could not add"}${i > 0 ? `. The ${i} line${i === 1 ? "" : "s"} above it went through.` : ""}`
+        );
       }
+      if (res.data?.needsApproval) held.push(l.name);
+      else raised++;
     }
     setSubmitting(false);
     // Stay on the project and show a confirmation instead of navigating away.
     // Whatever inventory couldn't cover is quietly waiting under "Material shortage" on Procurement.
-    setSuccess(true);
+    setResult({ raised, held });
     onSaved?.();
   }
 
-  if (success) {
+  if (result) {
     return (
-      <Modal open={open} onClose={onClose} title="Requirement raised" maxWidth="max-w-md">
+      <Modal open={open} onClose={onClose} title={result.raised > 0 ? "Requirement raised" : "Sent for approval"} maxWidth="max-w-md">
         <div className="flex flex-col items-center text-center py-6">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-pos/10 text-pos">
             <Check className="h-7 w-7" strokeWidth={2.5} />
           </div>
-          <h3 className="mt-4 text-[18px] font-serif text-ink-900">Requirement raised</h3>
+          <h3 className="mt-4 text-[18px] font-serif text-ink-900">{result.raised > 0 ? "Requirement raised" : "Sent for approval"}</h3>
           <p className="mt-1.5 max-w-xs text-[13px] text-ink-500">
-            The material requirement has been recorded against this project.
+            {result.raised > 0
+              ? `${result.raised} material${result.raised === 1 ? "" : "s"} requested for this project.`
+              : "Nothing is counted as requested until it is approved."}
           </p>
+          {result.held.length > 0 && (
+            <div className="mt-4 w-full rounded-lg border border-neg/30 bg-neg/5 px-3 py-2 text-left text-[12.5px] text-neg" role="alert">
+              Over or outside the BOQ, waiting for approval: {result.held.join(", ")}
+            </div>
+          )}
           <Button className="mt-6" onClick={onClose}>
             Done
           </Button>
@@ -313,8 +344,8 @@ export function RequirementModal({
   return (
     <Modal open={open} onClose={onClose} title="Add material requirement" maxWidth="max-w-3xl">
       <p className="text-[12.5px] text-ink-500 mb-4">
-        Pick from this project&apos;s Expected Materials and set the cost. Additional materials start as
-        non-billable but can be changed line by line. A mixed requirement keeps its billable lines on the
+        Pick from this project&apos;s expected materials (BOQ). Anything over the BOQ or outside it goes to Team or
+        Admin for approval first. Outside materials start as non-billable but can be changed line by line. A mixed requirement keeps its billable lines on the
         customer&apos;s bill and books the rest as DIPL cost.
       </p>
 
@@ -322,7 +353,7 @@ export function RequirementModal({
         <div className="space-y-4">
           {materials.length === 0 && (
             <p className="text-[13px] text-ink-400">
-              No expected materials yet — add some from &ldquo;Expected materials&rdquo;, or add additional materials below.
+              This project has no expected materials yet. You can still request what you need below, for approval.
             </p>
           )}
           {materials.length > 0 && <div className="relative" ref={boxRef}>
@@ -394,15 +425,15 @@ export function RequirementModal({
             )}
           </div>}
 
-          {/* Additional materials: any catalogue item, added without a rate */}
+          {/* Outside the BOQ: any catalogue item, added without a rate */}
           <div className="border border-paper-200 p-3 space-y-2">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-[13px] font-medium text-ink-900">Additional materials</div>
-                <p className="text-[11.5px] text-ink-500">Added as non-billable by default — DIPL&apos;s cost, not charged to the client. Can be changed per line.</p>
+                <div className="text-[13px] font-medium text-ink-900">Not on the BOQ?</div>
+                <p className="text-[11.5px] text-ink-500">Request any godown material. It needs approval, and is non-billable (DIPL&apos;s cost) unless you change it.</p>
               </div>
               <button type="button" onClick={() => setExtraOpen((o) => !o)} className="btn-ghost !px-2.5 !py-1 !text-[12px]">
-                {extraOpen ? "Hide" : "Add additional material"}
+                {extraOpen ? "Hide" : "Request material outside BOQ"}
               </button>
             </div>
             {extraOpen && catalogBlocked && (
@@ -513,6 +544,8 @@ export function RequirementModal({
                             min={0}
                             step="0.01"
                             value={l.rate}
+                            readOnly={!canSetRate}
+                            title={canSetRate ? undefined : "Priced from stock"}
                             onChange={(e) => updateLine(i, { rate: e.target.value })}
                             className="field !py-2 !text-[13px] text-right"
                           />
@@ -592,6 +625,8 @@ export function RequirementModal({
                                 min={0}
                                 step="0.01"
                                 value={l.rate}
+                            readOnly={!canSetRate}
+                            title={canSetRate ? undefined : "Priced from stock"}
                                 onChange={(e) => updateLine(i, { rate: e.target.value })}
                                 className="field !py-1.5 !text-[12.5px] text-right"
                               />
@@ -639,8 +674,8 @@ export function RequirementModal({
             <div className="flex items-start gap-2 rounded-lg border border-neg/30 bg-neg/5 px-3 py-2 text-[12.5px] text-neg" role="alert">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                {lines.filter((l) => overNote(l)).length} item(s) go over this project&apos;s BOQ. You can still raise the
-                requirement; inventory will see the extra quantity marked in red.
+                {lines.filter((l) => overNote(l)).length} item(s) are over this project&apos;s BOQ or not on it. They will be sent for
+                approval, and count as requested only once approved.
               </span>
             </div>
           )}

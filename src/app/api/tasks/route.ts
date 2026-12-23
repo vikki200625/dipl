@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { handleList, handleCreate } from "@/lib/api-handler";
 import { Task } from "@/server/models/task";
+import { TASK_FIELDS } from "@/config/writable-fields";
 
 export async function GET(req: NextRequest) {
   return handleList(req, {
@@ -23,6 +24,9 @@ export async function POST(req: NextRequest) {
   return handleCreate(req, {
     model: Task as never,
     permission: "task.create",
+    fields: TASK_FIELDS,
     module: "tasks",
+    guard: (user, body) =>
+      body.assignedTo && !user.permissions.includes("task.assign") ? "You can't assign tasks" : null,
   });
 }

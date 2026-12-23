@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 
 interface ServiceRequest {
   _id: string;
@@ -46,6 +47,10 @@ const statusOptions = [
 ];
 
 export default function ServicePage() {
+  const canCreate = usePermission("service.create");
+  const canAssign = usePermission("service.assign");
+  const canComplete = usePermission("service.complete");
+  const canEdit = canCreate || canAssign || canComplete;
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -144,7 +149,7 @@ export default function ServicePage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -159,9 +164,11 @@ export default function ServicePage() {
         title="Service requests"
         description="Complaints and maintenance calls, from logged to closed."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add Request
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Request
+            </Button>
+          )
         }
       />
 
@@ -201,7 +208,7 @@ export default function ServicePage() {
         data={data}
         loading={loading}
         error={error}
-        emptyMessage="No service requests found. Click 'Add Request' to create one."
+        emptyMessage={canCreate ? "No service requests found. Click 'Add Request' to create one." : "No service requests found."}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 
@@ -252,7 +259,7 @@ export default function ServicePage() {
             <option value="scheduled">Scheduled</option>
             <option value="in_progress">In Progress</option>
             <option value="waiting">Waiting</option>
-            <option value="completed">Completed</option>
+            {(canComplete || form.status === "completed") && <option value="completed">Completed</option>}
             <option value="cancelled">Cancelled</option>
           </FormSelect>
           <div /> {/* spacer */}

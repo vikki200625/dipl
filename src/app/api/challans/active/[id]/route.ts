@@ -16,6 +16,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   }
 
   const challan = (await getActiveChallans()).find((item) => item._id === id);
-  if (!challan) return errorResponse("Challan not found", "NOT_FOUND", 404);
+  const outOfScope =
+    user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === challan?.project._id);
+  if (!challan || outOfScope) return errorResponse("Challan not found", "NOT_FOUND", 404);
   return successResponse(challan);
 }

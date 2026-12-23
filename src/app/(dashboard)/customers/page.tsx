@@ -8,6 +8,7 @@ import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 
 interface Customer {
   _id: string;
@@ -38,6 +39,8 @@ const emptyForm = {
 };
 
 export default function CustomersPage() {
+  const canCreate = usePermission("customer.create");
+  const canEdit = usePermission("customer.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -106,7 +109,7 @@ export default function CustomersPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -121,9 +124,11 @@ export default function CustomersPage() {
         title="Customers"
         description="Client companies and contacts behind every project."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add Customer
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Customer
+            </Button>
+          )
         }
       />
 
@@ -149,7 +154,7 @@ export default function CustomersPage() {
         data={data}
         loading={loading}
         error={error}
-        emptyMessage="No customers found. Click 'Add Customer' to create one."
+        emptyMessage={canCreate ? "No customers found. Click 'Add Customer' to create one." : "No customers found."}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 

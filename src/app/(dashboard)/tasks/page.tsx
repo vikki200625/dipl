@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useFetch, apiPost, apiPatch } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 
 interface Task {
   _id: string;
@@ -39,6 +40,8 @@ const statusOptions = [
 ];
 
 export default function TasksPage() {
+  const canCreate = usePermission("task.create");
+  const canEdit = usePermission("task.edit");
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -129,7 +132,7 @@ export default function TasksPage() {
     {
       key: "actions",
       label: "",
-      render: (row) => (
+      render: (row) => canEdit && (
         <Button variant="ghost" size="sm" onClick={() => openEdit(row)}>
           Edit
         </Button>
@@ -144,9 +147,11 @@ export default function TasksPage() {
         title="Tasks"
         description="Work across projects and sites — who owns it and when it is due."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Add Task
-          </Button>
+          canCreate && (
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Task
+            </Button>
+          )
         }
       />
 
@@ -186,7 +191,7 @@ export default function TasksPage() {
         data={data}
         loading={loading}
         error={error}
-        emptyMessage="No tasks found. Click 'Add Task' to create one."
+        emptyMessage={canCreate ? "No tasks found. Click 'Add Task' to create one." : "No tasks found."}
         pagination={{ page, pages, total, onPageChange: setPage }}
       />
 

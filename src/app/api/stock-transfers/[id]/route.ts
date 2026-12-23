@@ -17,22 +17,32 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const transfer = await getStockTransferDetail(id);
   if (!transfer) return errorResponse("Transfer not found", "NOT_FOUND", 404);
 
-  if (user.role === "PROJECT_MANAGER") {
-    const assigned = (user.assignedProjects || []).map(String);
-    const fromOk = !transfer.fromProject || assigned.includes(String((transfer.fromProject as { _id: unknown })._id));
-    const toOk = !transfer.toProject || assigned.includes(String((transfer.toProject as { _id: unknown })._id));
-    if (!fromOk && !toOk) return errorResponse("Transfer not found", "NOT_FOUND", 404);
-  }
+  if (!pmCanSeeTransfer(user, transfer)) return errorResponse("Transfer not found", "NOT_FOUND", 404);
 
   return successResponse(transfer);
 }
 
-function pmCanSeeTransfer(user: { role: string; assignedProjects?: unknown[] }, transfer: { fromProject?: unknown; toProject?: unknown }) {
+type Party = { fromType?: string; fromProject?: unknown; toType?: string; toProject?: unknown };
+type ScopedUser = { role: string; assignedProjects?: unknown[] };
+
+const projectIdOf = (p: unknown) => (p ? String((p as { _id?: unknown })._id ?? p) : undefined);
+
+/** Project Managers see a transfer when one of their own projects is on either side. The godown side counts for nobody. */
+function pmCanSeeTransfer(user: ScopedUser, transfer: Party) {
   if (user.role !== "PROJECT_MANAGER") return true;
   const assigned = (user.assignedProjects || []).map(String);
-  const fromOk = !transfer.fromProject || assigned.includes(String((transfer.fromProject as { _id: unknown })._id));
-  const toOk = !transfer.toProject || assigned.includes(String((transfer.toProject as { _id: unknown })._id));
-  return fromOk || toOk;
+  return [transfer.fromProject, transfer.toProject].some((p) => !!p && assigned.includes(projectIdOf(p)!));
+}
+
+/** They may change only what they could have raised themselves: out of their own project, into the godown or another of theirs. */
+function pmCanChangeTransfer(user: ScopedUser, transfer: Party) {
+  return transferInPmScope(user, {
+    fromType: transfer.fromProject ? "project" : "inventory",
+    fromProject: projectIdOf(transfer.fromProject),
+    toType: transfer.toProject ? "project" : "inventory",
+    toProject: projectIdOf(transfer.toProject),
+    lines: [],
+  });
 }
 
 /** Edits a transfer's materials, quantities or either party — an undo-and-redo of its stock movement. */
@@ -47,6 +57,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const existing = await getStockTransferDetail(id);
   if (!existing) return errorResponse("Transfer not found", "NOT_FOUND", 404);
   if (!pmCanSeeTransfer(user, existing)) return errorResponse("Transfer not found", "NOT_FOUND", 404);
+  if (!pmCanChangeTransfer(user, existing))
+    return errorResponse("Only transfers out of your own projects can be changed", "FORBIDDEN", 403);
 
   const body = await req.json();
   const input = parseTransferBody(body);
@@ -73,6 +85,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const existing = await getStockTransferDetail(id);
   if (!existing) return errorResponse("Transfer not found", "NOT_FOUND", 404);
   if (!pmCanSeeTransfer(user, existing)) return errorResponse("Transfer not found", "NOT_FOUND", 404);
+  if (!pmCanChangeTransfer(user, existing))
+    return errorResponse("Only transfers out of your own projects can be changed", "FORBIDDEN", 403);
 
   try {
     await deleteStockTransfer(id, user.id);

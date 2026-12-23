@@ -7,6 +7,7 @@ import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { ChevronDown, MoreVertical, Menu, X } from "lucide-react";
 import { navigation, ROLE_PAGE_ALLOWLIST, getHomeHref } from "@/config/navigation";
+import { canApproveOverBoq } from "@/config/permissions";
 import { BRAND } from "@/config/brand";
 import { LogoMark, IconThemeToggle } from "@/components/brand";
 import { Modal } from "@/components/ui/modal";
@@ -40,7 +41,7 @@ export function Sidebar() {
   const visibleNavigation = allowedHrefs
     ? [{ label: "Workspace", items: navigation.flatMap((g) => g.items).filter((i) => allowedHrefs.includes(i.href)) }]
     : navigation;
-  const homeHref = getHomeHref(role);
+  const homeHref = getHomeHref(role, permissions);
   const showsDispatches = permissions.includes("inventory.view") && (!allowedHrefs || allowedHrefs.includes("/dispatches"));
   const [activeChallans, setActiveChallans] = useState(0);
 
@@ -62,6 +63,26 @@ export function Sidebar() {
       window.removeEventListener("focus", load);
     };
   }, [showsDispatches, pathname]);
+  const canApprove = canApproveOverBoq(role);
+  const [approvals, setApprovals] = useState(0);
+
+  // Over-BOQ requests waiting for this user's decision.
+  useEffect(() => {
+    if (!canApprove) return;
+    let live = true;
+    const load = () =>
+      apiFetch("/api/requirement-approvals")
+        .then((j) => {
+          if (live && j.success) setApprovals(j.data.length);
+        })
+        .catch(() => {});
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", load);
+    };
+  }, [canApprove, pathname]);
   const initial = session?.user?.name?.trim().charAt(0).toUpperCase() || "?";
 
   function toggleGroup(label: string) {
@@ -164,6 +185,15 @@ export function Sidebar() {
                       >
                         <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} />
                         <span className="truncate">{item.label}</span>
+                        {item.href === "/projects" && approvals > 0 && (
+                          <span
+                            title={`${approvals} request${approvals === 1 ? "" : "s"} over or outside the BOQ waiting for approval`}
+                            className="ml-auto shrink-0 min-w-5 rounded-full bg-neg px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none text-paper-50 tnum"
+                          >
+                            {approvals}
+                            <span className="sr-only"> requests over or outside the BOQ waiting for approval</span>
+                          </span>
+                        )}
                         {item.href === "/dispatches" && activeChallans > 0 && (
                           <span
                             title={`${activeChallans} active challan${activeChallans === 1 ? "" : "s"}`}

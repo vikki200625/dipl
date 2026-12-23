@@ -23,7 +23,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const result = await markDispatchInTransit(id, user.id);
   if (!result.ok) return errorResponse(result.message, result.code, result.status);
 
-  after(() => notifyInTransit([id]));
+  after(() => notifyInTransit(result.entryIds));
 
   const populated = await ProjectSiteLog.findById(id)
     .populate("project", "projectId name")

@@ -15,6 +15,7 @@ import { Chip, type Tone } from "@/components/ui/status-badge";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
 import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
+import { usePermission } from "@/hooks/use-permission";
 import { inrText, priceBandText, qty, shortDate } from "@/lib/format";
 import { sumTexts } from "@/lib/exact-money";
 
@@ -35,6 +36,8 @@ interface Dispatch {
   project?: { _id: string; projectId: string; name: string };
   material?: { _id: string; name: string; category: string; make?: string; size?: string; unit: string };
   available?: number;
+  /** A requested row whose stock is already set aside. */
+  reserved?: boolean;
   createdBy?: { name: string };
 }
 
@@ -51,10 +54,15 @@ const valueOf = (r: Dispatch) => r.valueExact ?? r.value;
 /** Exact total of rows — summed from the stored values, nothing rounded. */
 const totalText = (rows: Dispatch[]) => inrText(sumTexts(rows.map(valueOf)));
 
+/** Can this pending row go out in full right now? */
+const canSendNow = (r: Dispatch) => r.deliveryStatus === "requested" && (!!r.reserved || (r.available ?? 0) >= r.quantity);
+/** The most of a pending row that can go out now. */
+const maxSend = (r: Dispatch) => (r.reserved ? r.quantity : Math.min(r.quantity, r.available ?? 0));
+
 const STATUS_META: Record<string, { label: string; tone: Tone }> = {
   delivered: { label: "Delivered", tone: "green" },
   in_transit: { label: "In transit", tone: "blue" },
-  requested: { label: "Requested", tone: "amber" },
+  requested: { label: "Pending", tone: "amber" },
 };
 const STATUS_ORDER = ["delivered", "in_transit", "requested"] as const;
 
@@ -79,6 +87,9 @@ function DispatchStatus({ rows }: { rows: Dispatch[] }) {
 }
 
 export default function DispatchesPage() {
+  const canIssue = usePermission("inventory.issue");
+  const canReceive = usePermission("inventory.receive");
+  const canRequest = usePermission("purchase_request.create");
   const [searchInput, setSearchInput] = useState("");
   const [selectedKey, setSelectedKey] = useState<{ date: string; projectKey: string } | null>(null);
   const [groupByProject, setGroupByProject] = useState(true);
@@ -87,6 +98,8 @@ export default function DispatchesPage() {
   const [loadError, setLoadError] = useState("");
   const [dispatching, setDispatching] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sendQtys, setSendQtys] = useState<Record<string, string>>({});
+  const [sendError, setSendError] = useState("");
   const [challanBusy, setChallanBusy] = useState(false);
   const [challanError, setChallanError] = useState("");
   const [today, setToday] = useState<{ lines: number; value: number; valueExact?: string; projects: number } | null>(null);
@@ -105,16 +118,27 @@ export default function DispatchesPage() {
     apiFetch("/api/dispatches/summary").then((j) => j.success && setToday(j.data.today));
   }
 
-  async function sendRequested(ids: string[]) {
-    setSending(true);
-    const res = await apiPatch("/api/dispatches/send", { ids });
-    setSending(false);
-    if (res.success === false) {
-      setLoadError(res.error?.message ?? "Could not send the selected dispatches");
-    } else {
-      const failed = res.data?.failed ?? [];
-      setLoadError(failed.length ? `${failed.length} of ${ids.length} dispatches could not be sent: ${failed[0].message}` : "");
+  const sendText = (r: Dispatch) => sendQtys[r._id] ?? String(maxSend(r));
+
+  // Sends the typed quantity of each pending row; whatever is left stays pending.
+  async function sendRequested(rows: Dispatch[]) {
+    const items = rows.map((r) => ({ row: r, quantity: Number(sendText(r)) })).filter((i) => i.quantity !== 0);
+    if (items.length === 0) return setSendError("Enter a quantity to send.");
+    for (const { row, quantity } of items) {
+      const name = row.material?.name ?? row.productId;
+      if (!(quantity > 0)) return setSendError(`${name}: enter a valid quantity.`);
+      if (quantity > maxSend(row)) return setSendError(`${name}: at most ${qty(maxSend(row), row.material?.unit ?? "")} can be sent now.`);
     }
+    setSending(true);
+    setSendError("");
+    const res = await apiPatch("/api/dispatches/send", { items: items.map((i) => ({ id: i.row._id, quantity: i.quantity })) });
+    setSending(false);
+    if (res.success === false) return setSendError(res.error?.message ?? "Could not send the selected dispatches");
+    const failed = res.data?.failed ?? [];
+    setSendQtys({});
+    if (failed.length) setSendError(`${failed.length} of ${items.length} could not be sent: ${failed[0].message}`);
+    // Sent rows now belong to today, so follow them there: that is where their challan is.
+    else setSelectedKey((k) => (k ? { ...k, date: res.data.day } : k));
     load();
   }
 
@@ -247,9 +271,11 @@ export default function DispatchesPage() {
         title="Dispatched"
         description="One row per day — tap it to see every material sent out that day."
         actions={
-          <Button onClick={() => setDispatching(true)}>
-            <Plus className="h-4 w-4" /> Dispatch material
-          </Button>
+          canIssue && (
+            <Button onClick={() => setDispatching(true)}>
+              <Plus className="h-4 w-4" /> Dispatch material
+            </Button>
+          )
         }
       />
 
@@ -350,9 +376,13 @@ export default function DispatchesPage() {
 
       <Modal
         open={!!selectedKey}
-        onClose={() => setSelectedKey(null)}
+        onClose={() => {
+          setSelectedKey(null);
+          setSendError("");
+          setSendQtys({});
+        }}
         title={selectedDay ? `Dispatched on ${shortDate(selectedDay.date)}` : "Dispatch detail"}
-        maxWidth="max-w-2xl"
+        maxWidth="max-w-3xl"
       >
         {selectedDay && (
           <div className="space-y-5">
@@ -372,7 +402,7 @@ export default function DispatchesPage() {
                 <span />
               )}
               <div className="flex items-center gap-2 shrink-0">
-                {selectedDay.project && selectedDay.rows.some((r) => r.deliveryStatus === "in_transit" || r.deliveryStatus === "delivered") && (
+                {canIssue && selectedDay.project && selectedDay.rows.some((r) => r.deliveryStatus === "in_transit" || r.deliveryStatus === "delivered") && (
                   <Button
                     size="sm"
                     variant="secondary"
@@ -382,7 +412,7 @@ export default function DispatchesPage() {
                     <FileText className="h-3.5 w-3.5" /> {challanBusy ? "Opening…" : "Challan"}
                   </Button>
                 )}
-                {selectedDay.project && <MaterialArrivedButton projectId={selectedDay.project._id} onArrived={load} />}
+                {(canReceive || canRequest) && selectedDay.project && <MaterialArrivedButton projectId={selectedDay.project._id} onArrived={load} />}
               </div>
             </div>
             {challanError && <p className="text-[12.5px] text-neg">{challanError}</p>}
@@ -413,7 +443,12 @@ export default function DispatchesPage() {
                           </div>
                         </td>
                         <td className="tdn">{qty(r.quantity, r.material?.unit ?? "")}</td>
-                        <td className="tdn text-ink-400">{qty(r.available ?? 0, r.material?.unit ?? "")}</td>
+                        <td className="tdn text-ink-400">
+                          {qty(r.available ?? 0, r.material?.unit ?? "")}
+                          {r.deliveryStatus === "requested" && r.reserved && (
+                            <div className="text-[11px] whitespace-nowrap">+ {qty(r.quantity, r.material?.unit ?? "")} held for this</div>
+                          )}
+                        </td>
                         <td className="tdn whitespace-nowrap text-ink-500">
                           {priceBandText(r.priceBands) ??
                             (r.priceBands?.length === 1
@@ -425,7 +460,21 @@ export default function DispatchesPage() {
                         <td className="td text-right">
                           {r.deliveryStatus === "requested" ? (
                             <>
-                              <Chip tone="amber">Requested</Chip>
+                              <Chip tone="amber">{r.reserved || canSendNow(r) ? "Pending" : "Pending · waiting for stock"}</Chip>
+                              {canIssue && maxSend(r) > 0 && (
+                                <label className="mt-1.5 flex items-center justify-end gap-1.5 text-[11px] text-ink-500">
+                                  Send
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={maxSend(r)}
+                                    value={sendText(r)}
+                                    onChange={(e) => setSendQtys((q) => ({ ...q, [r._id]: e.target.value }))}
+                                    className="field !w-20 !px-2 !py-1 text-right"
+                                    aria-label={`Quantity of ${r.material?.name ?? r.productId} to send`}
+                                  />
+                                </label>
+                              )}
                               {r.expectedDate && (
                                 <div className="mt-1 text-[11px] text-ink-400 whitespace-nowrap">Expected {shortDate(r.expectedDate)}</div>
                               )}
@@ -449,17 +498,16 @@ export default function DispatchesPage() {
               </div>
             </div>
 
-            {selectedDay.rows.some((r) => r.deliveryStatus === "requested") && (
-              <div className="flex justify-end border-t border-paper-200 pt-3">
+            {sendError && <p className="text-[12.5px] text-neg" role="alert">{sendError}</p>}
+            {canIssue && selectedDay.rows.some((r) => r.deliveryStatus === "requested" && maxSend(r) > 0) && (
+              <div className="flex items-center justify-between gap-3 border-t border-paper-200 pt-3">
+                <p className="text-[12px] text-ink-500">Anything you don&apos;t send stays pending.</p>
                 <Button
                   size="sm"
-                  onClick={() => sendRequested(selectedDay.rows.filter((r) => r.deliveryStatus === "requested").map((r) => r._id))}
+                  onClick={() => sendRequested(selectedDay.rows.filter((r) => r.deliveryStatus === "requested" && maxSend(r) > 0))}
                   disabled={sending}
                 >
-                  <Send className="h-3.5 w-3.5" />
-                  {sending
-                    ? "Dispatching…"
-                    : `Dispatch ${selectedDay.rows.filter((r) => r.deliveryStatus === "requested").length} requested`}
+                  <Send className="h-3.5 w-3.5" /> {sending ? "Dispatching…" : "Dispatch pending"}
                 </Button>
               </div>
             )}

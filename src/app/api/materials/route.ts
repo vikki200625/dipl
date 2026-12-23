@@ -9,6 +9,12 @@ import { receiveLot } from "@/server/services/stock-lots";
 import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
 
+/** What a new material may set. Stock, price and the active flag are handled separately. */
+const CREATABLE_FIELDS = [
+  "productId", "name", "category", "subCategory", "make", "modelNo", "unit", "billingType", "countedUnit",
+  "countedUnitSize", "size", "mrp", "specs", "sheet", "srNo", "minStock",
+];
+
 /** Fields a catalogue search matches against (contains, per token — see searchCondition). */
 const SEARCH_FIELDS = ["name", "productId", "size", "make", "modelNo"];
 
@@ -163,8 +169,13 @@ export async function POST(req: NextRequest) {
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 
   try {
-    const body = await req.json();
-    const { quantity, purchasePrice, ...fields } = body;
+    const body: Record<string, unknown> = await req.json();
+    const { quantity, purchasePrice, ...rest } = body;
+    const fields = Object.fromEntries(Object.entries(rest).filter(([k]) => CREATABLE_FIELDS.includes(k)));
+
+    // Opening stock is stock coming in, so it needs a stock permission as well as the catalogue one.
+    if (Number(quantity) > 0 && !user.permissions.includes("inventory.receive") && !user.permissions.includes("inventory.adjust"))
+      return errorResponse("You can add a material, but not its opening stock. Leave the quantity blank.", "FORBIDDEN", 403);
 
     // SKU is auto-generated from the category's code (CODE-NNN) unless an explicit
     // productId is supplied (e.g. bulk imports / migrations).
@@ -187,7 +198,7 @@ export async function POST(req: NextRequest) {
 
     // Default every new SKU to billable; the form can mark it non-billable up front.
     if (fields.billingType === undefined || fields.billingType === "") fields.billingType = "billable";
-    if (!(BILLING_TYPES as readonly string[]).includes(fields.billingType))
+    if (!(BILLING_TYPES as readonly string[]).includes(String(fields.billingType)))
       return errorResponse("Billing type must be billable or non-billable", "VALIDATION_ERROR", 400);
 
     const qtyNum = Number(quantity) || 0;

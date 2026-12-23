@@ -6,19 +6,15 @@ export const ALL_PERMISSIONS = [
   "project.create",
   "project.edit",
   "project.delete",
-  "project.manage_team",
   "site.view",
   "site.create",
   "site.edit",
-  "site.delete",
   "site.visit",
   "task.view",
   "task.create",
   "task.edit",
   "task.assign",
-  "task.delete",
   "inventory.view",
-  "inventory.create",
   "inventory.edit",
   "inventory.issue",
   "inventory.receive",
@@ -31,9 +27,7 @@ export const ALL_PERMISSIONS = [
   "warehouse.view",
   "warehouse.create",
   "warehouse.edit",
-  "purchase_request.view",
   "purchase_request.create",
-  "purchase_request.approve",
   "purchase_order.view",
   "purchase_order.create",
   "purchase_order.approve",
@@ -56,22 +50,29 @@ export const ALL_PERMISSIONS = [
   "employee.create",
   "employee.edit",
   "document.view",
-  "document.upload",
-  "document.delete",
   "report.view",
   "report.export",
   "user.view",
   "user.create",
   "user.edit",
-  "user.delete",
   "role.view",
   "role.create",
   "role.edit",
   "audit.view",
   "settings.view",
   "settings.edit",
-  "notification.view",
 ] as const;
+
+/** Requests over the BOQ are decided by Team and Admin only. This goes by role, so it can't be ticked on for anyone else. */
+export function canApproveOverBoq(role: string | null | undefined): boolean {
+  return role === "ADMIN" || role === "TEAM";
+}
+
+/** Project reports carry costs and margins. Project Managers and Procurement never get them, whatever is ticked on their role. */
+export function canDownloadReports(role: string | null | undefined, permissions: readonly string[]): boolean {
+  if (!role || role === "PROJECT_MANAGER" || role === "PROCUREMENT") return false;
+  return permissions.includes("report.view") || permissions.includes("report.export");
+}
 
 export type Permission = (typeof ALL_PERMISSIONS)[number];
 
@@ -79,7 +80,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
   ADMIN: [...ALL_PERMISSIONS],
   // Project Manager is scoped to the Projects page only, and within it to the
   // specific projects assigned on their user record (see User.assignedProjects).
-  // On those projects they also edit expected materials, raise requirements, confirm
+  // On those projects they also update progress and costs, raise requirements, confirm
   // arrivals and transfer material; every one of those routes enforces the assigned-project scope.
   PROJECT_MANAGER: ["project.view", "project.edit", "purchase_request.create", "inventory.transfer"],
   // Procurement sees Projects, Inventory, GRN, Procurement, Profitability, Reports,
@@ -96,13 +97,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
   ],
   // Team works directly under the CEO: full operational access to projects,
   // stock, procurement, site/service work and reports, but no system
-  // administration (users/roles/settings/audit) or approval powers.
+  // administration (users/roles/settings/audit). They also approve requests over the BOQ.
   TEAM: [
     "dashboard.view",
     "project.view",
     "project.delete",
     "inventory.view",
-    "inventory.create",
     "inventory.edit",
     "inventory.issue",
     "inventory.receive",
@@ -111,7 +111,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
     "product.view",
     "product.create",
     "product.edit",
-    "purchase_request.view",
     "purchase_request.create",
     "purchase_order.view",
     "purchase_order.create",
@@ -120,7 +119,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
     "goods_receipt.create",
     "recycle.view",
     "recycle.restore",
-    "notification.view",
     "site.view",
     "site.visit",
     "task.view",
@@ -133,7 +131,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
     "report.view",
     "report.export",
     "document.view",
-    "document.upload",
     "customer.view",
     "vendor.view",
     "employee.view",

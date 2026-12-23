@@ -6,7 +6,8 @@ import { Project } from "@/server/models/project";
 import { Material } from "@/server/models/material";
 import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
-import { MaterialShortage } from "@/server/models/material-shortage";
+import { RequirementApproval } from "@/server/models/requirement-approval";
+import { boqExcess, raiseRequirement } from "@/server/services/requirements";
 import { consumeLots } from "@/server/services/stock-lots";
 import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
@@ -19,7 +20,9 @@ import { createAuditLog } from "@/lib/audit";
  *
  * requestOnly true  → logs the need as "requested". Nothing leaves inventory
  *                      yet; it shows up on the Dispatches page waiting to be
- *                      sent (see /api/dispatches/[id]/send).
+ *                      sent (see /api/dispatches/send). If it would take the
+ *                      project over its BOQ, or isn't on the BOQ, it is held for approval instead,
+ *                      and only becomes "requested" once approved.
  * requestOnly false → takes the quantity off the material's
  *                      quantityToDispatch right away and starts the entry at
  *                      "in_transit" — it only counts toward the project's
@@ -86,58 +89,85 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // The rate is DIPL's real cost either way: billing nature decides whether the
   // client is charged, never what the stock cost. Lots are drawn down below for
   // billable and non-billable alike so lot balances and price bands stay true.
-  const typedRate = body.rate === undefined || body.rate === null || body.rate === "" ? NaN : Number(body.rate);
+  // Someone who can't see the catalogue's prices can't set one either: theirs is always the stock's own rate.
+  const mayPrice = user.permissions.includes("product.view");
+  const typedRate = !mayPrice || body.rate === undefined || body.rate === null || body.rate === "" ? NaN : Number(body.rate);
   const rate = Number.isFinite(typedRate) && typedRate >= 0 ? typedRate : (log?.purchasePrice ?? 0);
 
-  if (!requestOnly) {
-    // Direct dispatch must never exceed what inventory actually has on hand.
-    if (!log) return errorResponse("No stock record exists for this material", "VALIDATION_ERROR", 400);
-    if (available < quantity)
-      return errorResponse(`Only ${available} ${material.unit} available to dispatch`, "INSUFFICIENT_STOCK", 400);
+  if (requestOnly && expectedDate) {
+    const note = typeof body.note === "string" ? body.note : undefined;
+    try {
+      const over = await boqExcess(project._id, material.productId, quantity);
+      if (over) {
+        const approval = await RequirementApproval.create({
+          project: project._id,
+          material: material._id,
+          productId: material.productId,
+          name: material.name,
+          size: material.size,
+          unit: material.unit,
+          quantity,
+          ...over,
+          rate,
+          billingType,
+          expectedDate,
+          note,
+          createdBy: user.id,
+        });
+        await createAuditLog({
+          userId: user.id,
+          action: "create",
+          module: "requirement_approvals",
+          recordId: approval._id.toString(),
+          newValue: { project: project._id.toString(), material: material.productId, quantity, ...over },
+        });
+        return successResponse({ needsApproval: true, approvalId: approval._id.toString(), ...over }, 202);
+      }
+      const raised = await raiseRequirement({
+        project: project._id,
+        material,
+        quantity,
+        rate,
+        billingType,
+        expectedDate,
+        note,
+        referenceNo,
+        receiverName,
+        receiverPhone,
+        requestedBy: user.id,
+      });
+      return successResponse(raised, 201);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not raise the requirement.";
+      return errorResponse(message, "DISPATCH_ERROR", 500);
+    }
   }
 
+  // Direct dispatch must never exceed what inventory actually has on hand.
+  if (!log) return errorResponse("No stock record exists for this material", "VALIDATION_ERROR", 400);
+  if (available < quantity)
+    return errorResponse(`Only ${available} ${material.unit} available to dispatch`, "INSUFFICIENT_STOCK", 400);
+
   try {
-    // A requirement reserves what inventory can give (quantityToDispatch, never the received total);
-    // whatever it can't cover becomes a shortage for Procurement to order.
-    let reserve = quantity;
-    if (requestOnly) {
-      reserve = 0;
-      if (log && available > 0) {
-        const want = Math.min(quantity, available);
-        const taken = await InventoryLog.updateOne(
-          { _id: log._id, quantityToDispatch: { $gte: want } },
-          { $inc: { quantityToDispatch: -want } }
-        );
-        if (taken.modifiedCount === 1) reserve = want;
-      }
-    } else {
-      // Direct dispatch: take the stock atomically now, guarded against a concurrent
-      // dispatch dropping it below zero between the earlier read and this write.
-      const taken = await InventoryLog.updateOne(
-        { _id: log!._id, quantityToDispatch: { $gte: quantity } },
-        { $inc: { quantityToDispatch: -quantity } }
-      );
-      if (taken.modifiedCount !== 1)
-        return errorResponse("Insufficient stock available to dispatch this quantity", "INSUFFICIENT_STOCK", 409);
-    }
-    const shortQty = requestOnly ? quantity - reserve : 0;
+    // Take the stock atomically now, guarded against a concurrent dispatch dropping
+    // it below zero between the earlier read and this write.
+    const taken = await InventoryLog.updateOne(
+      { _id: log._id, quantityToDispatch: { $gte: quantity } },
+      { $inc: { quantityToDispatch: -quantity } }
+    );
+    if (taken.modifiedCount !== 1)
+      return errorResponse("Insufficient stock available to dispatch this quantity", "INSUFFICIENT_STOCK", 409);
 
-    // The project line is the record of what was asked for, so it is always created —
-    // even when stock can cover none of it. The uncovered part also becomes a shortage.
-    const entryQty = requestOnly && reserve === 0 ? quantity : reserve;
-
-    // Stock leaves the warehouse now (direct dispatch) or when a reserved
-    // requirement is raised. Draw down price lots at that moment and keep the
-    // bands on the entry so the project can show each purchase price separately.
-    const stockMoves = !requestOnly || reserve > 0;
-    const bands = !stockMoves || entryQty <= 0 ? [] : await consumeLots(material._id, entryQty, rate);
-    if (stockMoves) await refreshStockValue(material._id);
+    // Draw down price lots as the stock leaves and keep the bands on the entry so the
+    // project can show each purchase price separately.
+    const bands = await consumeLots(material._id, quantity, rate);
+    await refreshStockValue(material._id);
 
     // One row per price batch, FIFO: each row carries exactly one rate and its exact value,
     // so no average is ever stored or shown. Stock with no lot falls back to the rate in effect.
     const batches = bands.length
       ? bands.map((b) => ({ quantity: b.quantity, rate: b.rateExact ?? String(b.rate), value: b.valueExact ?? String(b.value), priceBands: [b] }))
-      : [{ quantity: entryQty, rate: X.toText(X.exact(rate)), value: X.toText(X.mul(X.exact(entryQty), X.exact(rate))), priceBands: [] }];
+      : [{ quantity, rate: X.toText(X.exact(rate)), value: X.toText(X.mul(X.exact(quantity), X.exact(rate))), priceBands: [] }];
 
     const entries = [];
     for (const batch of batches) {
@@ -154,9 +184,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           valueExact: batch.value,
           priceBands: batch.priceBands,
           date: new Date(),
-          deliveryStatus: requestOnly ? "requested" : "in_transit",
-          reserved: requestOnly && reserve > 0,
-          expectedDate,
+          deliveryStatus: "in_transit",
           complimentary: nonBillable,
           billingType,
           referenceNo,
@@ -169,10 +197,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const entry = entries[0];
 
-    if (!requestOnly) {
-      const entryIds = entries.map((e) => e._id);
-      after(() => notifyInTransit(entryIds));
-    }
+    const entryIds = entries.map((e) => e._id);
+    after(() => notifyInTransit(entryIds));
 
     await createAuditLog({
       userId: user.id,
@@ -180,36 +206,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       module: "project_site_logs",
       recordId: entry._id.toString(),
       newValue: {
-        project: project._id.toString(), material: material.productId, quantity: entryQty,
+        project: project._id.toString(), material: material.productId, quantity,
         billingType, rows: entries.length, ...(referenceNo ? { referenceNo } : {}),
       },
     });
 
-    let shortage = null;
-    if (shortQty > 0) {
-      shortage = await MaterialShortage.create({
-        project: project._id,
-        material: material._id,
-        productId: material.productId,
-        name: material.name,
-        unit: material.unit,
-        requiredQty: quantity,
-        availableQty: reserve,
-        quantity: shortQty,
-        billingType,
-        expectedDate: body.expectedDate ? new Date(body.expectedDate) : undefined,
-        createdBy: user.id,
-      });
-      await createAuditLog({
-        userId: user.id,
-        action: "create",
-        module: "material_shortages",
-        recordId: shortage._id.toString(),
-        newValue: { project: project._id.toString(), material: material.productId, short: shortQty },
-      });
-    }
-
-    return successResponse({ entry, entries, shortage, reserved: reserve, short: shortQty }, 201);
+    return successResponse({ entry, entries }, 201);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not dispatch the material.";
     return errorResponse(message, "DISPATCH_ERROR", 500);

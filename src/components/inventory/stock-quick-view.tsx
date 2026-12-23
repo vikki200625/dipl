@@ -64,6 +64,7 @@ export function StockQuickView(props: { stockId: string | null; onClose: () => v
 
 function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClose: () => void; onChanged: () => void }) {
   const canEdit = usePermission("inventory.edit");
+  const canSetTerms = usePermission("product.edit");
   const canDelete = usePermission("product.delete");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
@@ -303,11 +304,11 @@ function QuickViewBody({ stockId, onClose, onChanged }: { stockId: string; onClo
             <FormInput label="Model" value={form.modelNo} onChange={set("modelNo")} />
             <FormInput label="Size" value={form.size} onChange={set("size")} />
             <FormInput label="Unit" required value={form.unit} onChange={set("unit")} />
-            <FormSelect label="Billing" value={form.billingType} onChange={set("billingType")}>
+            <FormSelect label="Billing" value={form.billingType} onChange={set("billingType")} disabled={!canSetTerms}>
               <option value="billable">Billable — charged to the customer</option>
               <option value="non-billable">Non-billable — DIPL&apos;s own cost</option>
             </FormSelect>
-            <FormInput label="Rate (₹)" type="number" min={0} step="0.01" value={form.purchasePrice} onChange={set("purchasePrice")} />
+            <FormInput label="Rate (₹)" type="number" min={0} step="0.01" value={form.purchasePrice} onChange={set("purchasePrice")} disabled={!canSetTerms} />
             <FormInput label="Reorder level" type="number" min={0} value={form.minStock} onChange={set("minStock")} />
             {/* Always visible: a correction must never look impossible. Without
                 the adjust permission it is disabled with a plain explanation

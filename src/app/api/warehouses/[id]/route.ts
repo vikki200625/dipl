@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { Warehouse } from "@/server/models/warehouse";
 import { handleGet, handleUpdate } from "@/lib/api-handler";
+import { WAREHOUSE_FIELDS } from "@/config/writable-fields";
 
 export async function GET(
   _req: NextRequest,
@@ -18,6 +19,7 @@ export async function PATCH(
   return handleUpdate(id, req, {
     model: Warehouse as never,
     permission: "warehouse.edit",
+    fields: WAREHOUSE_FIELDS,
     module: "warehouses",
   });
 }

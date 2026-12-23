@@ -52,7 +52,8 @@ export async function GET() {
       .lean(),
     ServiceRequest.countDocuments({ ...live, status: { $nin: ["completed", "closed", "cancelled"] } }),
     StockTransaction.countDocuments({ createdAt: { $gte: today } }),
-    AuditLog.find().populate("user", "name").sort({ createdAt: -1 }).limit(8).lean(),
+    // Account and role changes are for people who may read the audit trail.
+    AuditLog.find(user.permissions.includes("audit.view") ? {} : { module: { $nin: ["users", "roles"] } }).populate("user", "name").sort({ createdAt: -1 }).limit(8).lean(),
     stockValuation(),
     lowStockLines(5),
   ]);

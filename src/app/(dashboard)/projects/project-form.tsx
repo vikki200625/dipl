@@ -7,6 +7,8 @@ import { FormInput, FormSelect, FormTextarea } from "@/components/ui/form-field"
 import { apiFetch, apiPatch, apiPost, apiPut } from "@/hooks/use-api";
 import { ExpectedMaterials, type ExpectedItem } from "@/components/projects/expected-materials";
 import { ProjectGst } from "@/components/projects/project-gst";
+import { OFFICE_ONLY_PROJECT_FIELDS } from "@/config/project-fields";
+import { useUserRole } from "@/hooks/use-permission";
 import { GSTIN_RE, normaliseGstin } from "@/lib/gst";
 
 export const STATUS_OPTIONS = ["draft", "planning", "approved", "active", "on_hold", "delayed", "completed", "cancelled"];
@@ -87,6 +89,8 @@ export function ProjectFormModal({
   onClose: () => void;
   onSaved: (id?: string) => void;
 }) {
+  // A Project Manager runs the job but doesn't set its commercial side, who is on it or its expected materials (the server refuses it too).
+  const officeFields = useUserRole() !== "PROJECT_MANAGER";
   const [form, setForm] = useState(() => toForm(project));
   const [employees, setEmployees] = useState<Option[]>([]);
   const [saving, setSaving] = useState(false);
@@ -110,8 +114,8 @@ export function ProjectFormModal({
 
   useEffect(() => {
     if (!open) return;
-    apiFetch("/api/employees?limit=100&sort=name").then((j) => j.success && setEmployees(j.data));
-    if (project?._id)
+    if (officeFields) apiFetch("/api/employees?limit=100&sort=name").then((j) => j.success && setEmployees(j.data));
+    if (officeFields && project?._id)
       apiFetch(`/api/projects/${project._id}/materials`).then(
         (j) =>
           j.success &&
@@ -121,7 +125,7 @@ export function ProjectFormModal({
               .map((r) => ({ product: r.product, planned: String(r.planned) }))
           )
       );
-  }, [open, project?._id]);
+  }, [open, project?._id, officeFields]);
 
   const set = (k: keyof ReturnType<typeof toForm>) => (e: { target: { value: string } }) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -156,7 +160,7 @@ export function ProjectFormModal({
       return;
     }
     const gstin = normaliseGstin(form.customerGst);
-    if (gstin && !GSTIN_RE.test(gstin)) {
+    if (officeFields && gstin && !GSTIN_RE.test(gstin)) {
       setError("Enter a valid 15-character customer GSTIN, or leave it blank.");
       return;
     }
@@ -167,7 +171,7 @@ export function ProjectFormModal({
     // otherwise create a new customer record on the fly.
     const typedName = form.customerName.trim();
     let customerId = form.customer;
-    if (!customerId || refName(project?.customer) !== typedName) {
+    if (officeFields && (!customerId || refName(project?.customer) !== typedName)) {
       const existing = await apiFetch(`/api/customers?search=${encodeURIComponent(typedName)}&limit=5`);
       const match = existing.success
         ? (existing.data as Option[]).find((c) => c.companyName?.toLowerCase() === typedName.toLowerCase())
@@ -200,6 +204,8 @@ export function ProjectFormModal({
     if (form.latitude) payload.latitude = Number(form.latitude);
     if (form.longitude) payload.longitude = Number(form.longitude);
 
+    if (!officeFields) for (const f of OFFICE_ONLY_PROJECT_FIELDS) delete payload[f];
+
     const res = projectId ? await apiPatch(`/api/projects/${projectId}`, payload) : await apiPost("/api/projects", payload);
     if (res.success === false) {
       setSaving(false);
@@ -208,6 +214,12 @@ export function ProjectFormModal({
     }
     const id: string = projectId ?? res.data?._id;
     if (!projectId) setCreatedId(id);
+
+    if (!officeFields) {
+      setSaving(false);
+      onSaved(id);
+      return;
+    }
 
     const mat = await apiPut(`/api/projects/${id}/materials`, {
       items: materials.map((m) => ({ product: m.product._id, planned: Number(m.planned) })),
@@ -239,6 +251,8 @@ export function ProjectFormModal({
           required
           value={form.customerName}
           onChange={set("customerName")}
+          disabled={!officeFields}
+          className={officeFields ? undefined : "opacity-70"}
           placeholder="Customer / company name"
         />
         <FormSelect label="Project type" value={form.projectType} onChange={set("projectType")}>
@@ -261,43 +275,49 @@ export function ProjectFormModal({
             </option>
           ))}
         </FormSelect>
-        <FormInput
-          label="Contract value (₹)"
-          type="text"
-          value={form.budget}
-          onChange={(e) => {
-            const val = e.target.value.replace(/,/g, "");
-            setForm((f) => ({ ...f, budget: val }));
-          }}
-          onBlur={(e) => {
-            const v = e.target.value.replace(/,/g, "");
-            if (v && !isNaN(Number(v))) {
-              const formatted = Number(v).toLocaleString("en-IN");
-              if (formatted !== e.target.value) {
-                setForm((f) => ({ ...f, budget: formatted }));
+        {officeFields && (
+          <FormInput
+            label="Contract value (₹)"
+            type="text"
+            value={form.budget}
+            onChange={(e) => {
+              const val = e.target.value.replace(/,/g, "");
+              setForm((f) => ({ ...f, budget: val }));
+            }}
+            onBlur={(e) => {
+              const v = e.target.value.replace(/,/g, "");
+              if (v && !isNaN(Number(v))) {
+                const formatted = Number(v).toLocaleString("en-IN");
+                if (formatted !== e.target.value) {
+                  setForm((f) => ({ ...f, budget: formatted }));
+                }
               }
-            }
-          }}
-          placeholder="e.g. 1,50,000"
-          inputMode="numeric"
-        />
+            }}
+            placeholder="e.g. 1,50,000"
+            inputMode="numeric"
+          />
+        )}
         <FormInput label="Completion (%)" type="number" min={0} max={100} value={form.progress} onChange={set("progress")} />
-        <FormSelect label="Project manager" value={form.projectManager} onChange={set("projectManager")}>
-          <option value="">—</option>
-          {employees.map((e) => (
-            <option key={e._id} value={e._id}>
-              {e.name} {e.role ? `· ${e.role}` : ""}
-            </option>
-          ))}
-        </FormSelect>
-        <FormSelect label="Project engineer" value={form.projectEngineer} onChange={set("projectEngineer")}>
-          <option value="">—</option>
-          {employees.map((e) => (
-            <option key={e._id} value={e._id}>
-              {e.name} {e.role ? `· ${e.role}` : ""}
-            </option>
-          ))}
-        </FormSelect>
+        {officeFields && (
+          <FormSelect label="Project manager" value={form.projectManager} onChange={set("projectManager")}>
+            <option value="">—</option>
+            {employees.map((e) => (
+              <option key={e._id} value={e._id}>
+                {e.name} {e.role ? `· ${e.role}` : ""}
+              </option>
+            ))}
+          </FormSelect>
+        )}
+        {officeFields && (
+          <FormSelect label="Project engineer" value={form.projectEngineer} onChange={set("projectEngineer")}>
+            <option value="">—</option>
+            {employees.map((e) => (
+              <option key={e._id} value={e._id}>
+                {e.name} {e.role ? `· ${e.role}` : ""}
+              </option>
+            ))}
+          </FormSelect>
+        )}
         <FormInput label="Start date" type="date" value={form.startDate} onChange={set("startDate")} />
         <FormInput label="Expected completion" type="date" value={form.expectedCompletionDate} onChange={set("expectedCompletionDate")} />
         <FormInput label="Location" value={form.location} onChange={set("location")} className="sm:col-span-2" />
@@ -317,20 +337,26 @@ export function ProjectFormModal({
         />
         <FormTextarea label="Description" value={form.description} onChange={set("description")} className="sm:col-span-2" />
       </div>
-      <div className="mt-6 pt-5 border-t border-paper-200">
-        <ProjectGst
-          taxable={form.budget ? Number(form.budget) : 0}
-          placeOfSupply={form.placeOfSupply}
-          onPlaceOfSupplyChange={(v) => setForm((f) => ({ ...f, placeOfSupply: v }))}
-          gstin={form.customerGst}
-          onGstinChange={(v) => setForm((f) => ({ ...f, customerGst: v }))}
-        />
-      </div>
-      <div className="mt-6 pt-5 border-t border-paper-200">
-        <ExpectedMaterials items={materials} onChange={setMaterials} contractValue={form.budget ? Number(form.budget) : undefined} />
-      </div>
+      {officeFields && (
+        <div className="mt-6 pt-5 border-t border-paper-200">
+          <ProjectGst
+            taxable={form.budget ? Number(form.budget) : 0}
+            placeOfSupply={form.placeOfSupply}
+            onPlaceOfSupplyChange={(v) => setForm((f) => ({ ...f, placeOfSupply: v }))}
+            gstin={form.customerGst}
+            onGstinChange={(v) => setForm((f) => ({ ...f, customerGst: v }))}
+          />
+        </div>
+      )}
+      {officeFields && (
+        <div className="mt-6 pt-5 border-t border-paper-200">
+          <ExpectedMaterials items={materials} onChange={setMaterials} contractValue={form.budget ? Number(form.budget) : undefined} />
+        </div>
+      )}
       <p className="mt-3 text-[12px] text-ink-400">
-        Once BOQ lines are added, contract value is taken from the BOQ total.
+        {officeFields
+          ? "Once BOQ lines are added, contract value is taken from the BOQ total."
+          : "The customer, contract value, GST, project team and expected materials are set by the office. Need more material? Raise a requirement."}
       </p>
       {error && <p className="mt-3 text-[13px] text-neg">{error}</p>}
       <div className="mt-5 flex justify-end gap-2">

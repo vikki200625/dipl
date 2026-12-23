@@ -107,7 +107,7 @@ export default function LandingPage() {
           <div className="mx-auto max-w-6xl px-4 sm:px-6 grid grid-cols-2 lg:grid-cols-4 divide-x divide-paper-200">
             {[
               { label: "Modules", value: "14+" },
-              { label: "Roles", value: "12" },
+              { label: "Roles", value: "4" },
               { label: "Stock locations", value: "Warehouse · Transit · Site" },
               { label: "Audit trail", value: "Append-only" },
             ].map((s) => (

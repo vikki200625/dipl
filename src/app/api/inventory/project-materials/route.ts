@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { InventoryLog } from "@/server/models/inventory-log";
@@ -9,11 +10,12 @@ interface Group {
   project: { _id: unknown; projectId: string; name: string };
   material: { _id: unknown; productId: string; name: string; unit: string; size?: string; countedUnit?: string; countedUnitSize?: number };
   requested: number;
+  held: number;
   inTransit: number;
   delivered: number;
   complimentary: boolean;
   rate: number;
-  requests: { id: unknown; day: string; quantity: number }[];
+  requests: { id: unknown; quantity: number; reserved: boolean }[];
 }
 
 /**
@@ -26,12 +28,24 @@ export async function GET() {
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
   if (!user.permissions.includes("inventory.view")) return errorResponse("Forbidden", "FORBIDDEN", 403);
 
+  // Project Managers, if ever given inventory access, still only see their own projects.
+  const scope =
+    user.role === "PROJECT_MANAGER"
+      ? { $in: (user.assignedProjects || []).map((p) => new mongoose.Types.ObjectId(String(p))) }
+      : { $ne: null };
+
   const groups = await ProjectSiteLog.aggregate<Group>([
-    { $match: { type: "dispatch", project: { $ne: null } } },
+    { $match: { type: "dispatch", project: scope } },
     {
       $group: {
         _id: { project: "$project", material: "$material" },
         requested: { $sum: { $cond: [{ $eq: ["$deliveryStatus", "requested"] }, "$quantity", 0] } },
+        // Stock already set aside for this project's requests — no longer part of free stock.
+        held: {
+          $sum: {
+            $cond: [{ $and: [{ $eq: ["$deliveryStatus", "requested"] }, { $eq: ["$reserved", true] }] }, "$quantity", 0],
+          },
+        },
         inTransit: { $sum: { $cond: [{ $eq: ["$deliveryStatus", "in_transit"] }, "$quantity", 0] } },
         delivered: { $sum: { $cond: [{ $eq: ["$deliveryStatus", "delivered"] }, "$quantity", 0] } },
         complimentary: { $max: { $cond: ["$complimentary", 1, 0] } },
@@ -40,7 +54,7 @@ export async function GET() {
           $push: {
             $cond: [
               { $eq: ["$deliveryStatus", "requested"] },
-              { id: "$_id", day: { $dateToString: { format: "%Y-%m-%d", date: "$date" } }, quantity: "$quantity" },
+              { id: "$_id", quantity: "$quantity", reserved: { $eq: ["$reserved", true] } },
               "$$REMOVE",
             ],
           },
@@ -80,6 +94,7 @@ export async function GET() {
       countedUnit: g.material.countedUnit,
       countedUnitSize: g.material.countedUnitSize,
       requested: g.requested,
+      held: g.held,
       inTransit: g.inTransit,
       delivered: g.delivered,
       complimentary: g.complimentary,
@@ -88,7 +103,7 @@ export async function GET() {
       planned: boq?.planned ?? null,
       asked: boq?.asked ?? null,
       overBoq: overPart(g.requested, boq),
-      requests: g.requests.map((r) => ({ id: String(r.id), day: r.day, quantity: r.quantity })),
+      requests: g.requests.map((r) => ({ id: String(r.id), quantity: r.quantity, reserved: r.reserved })),
     });
     projects.set(key, entry);
   }
