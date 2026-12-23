@@ -3,6 +3,7 @@ import { connectDB } from "@/server/db/connection";
 import { StockTransfer } from "@/server/models/stock-transfer";
 import { getAuthenticatedUser, errorResponse, successResponse, paginatedResponse, parsePaginationParams, prefixRegex } from "@/lib/api-utils";
 import { createStockTransfer, TransferError, type TransferParty, type CreateTransferInput } from "@/server/services/stock-transfer";
+import { presentFor } from "@/server/services/project-access";
 
 /** Shared by POST (create) and PATCH (edit) — both take the same shape. */
 export function parseTransferBody(body: Record<string, unknown>): CreateTransferInput {
@@ -82,7 +83,7 @@ export async function GET(req: NextRequest) {
     lines: r.lines.length,
     totalValue: r.totalValue,
   }));
-  return paginatedResponse(data, total, page, limit);
+  return paginatedResponse(presentFor(user, data), total, page, limit);
 }
 
 export async function POST(req: NextRequest) {
@@ -97,7 +98,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const transfer = await createStockTransfer(input, user.id);
-    return successResponse(transfer, 201);
+    return successResponse(presentFor(user, transfer), 201);
   } catch (err) {
     if (err instanceof TransferError) return errorResponse(err.message, "VALIDATION_ERROR", 400);
     throw err;

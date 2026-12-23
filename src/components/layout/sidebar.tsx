@@ -12,6 +12,7 @@ import { BRAND } from "@/config/brand";
 import { LogoMark, IconThemeToggle } from "@/components/brand";
 import { Modal } from "@/components/ui/modal";
 import { apiFetch } from "@/hooks/use-api";
+import { useReceivedMaterial } from "@/hooks/use-received-material";
 import { GlobalSearch } from "./global-search";
 
 const COLLAPSIBLE_GROUPS = new Set(navigation.map((g) => g.label));
@@ -63,6 +64,7 @@ export function Sidebar() {
       window.removeEventListener("focus", load);
     };
   }, [showsDispatches, pathname]);
+  const received = useReceivedMaterial(permissions.includes("project.view")).length;
   const canApprove = canApproveOverBoq(role);
   const [approvals, setApprovals] = useState(0);
 
@@ -185,10 +187,19 @@ export function Sidebar() {
                       >
                         <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} />
                         <span className="truncate">{item.label}</span>
+                        {item.href === "/projects" && received > 0 && (
+                          <span
+                            title={`Material received at ${received} project${received === 1 ? "" : "s"}`}
+                            className="ml-auto shrink-0 min-w-5 rounded-full bg-ink-900 px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none text-paper-50 tnum"
+                          >
+                            {received}
+                            <span className="sr-only"> projects with new material received</span>
+                          </span>
+                        )}
                         {item.href === "/projects" && approvals > 0 && (
                           <span
                             title={`${approvals} request${approvals === 1 ? "" : "s"} over or outside the BOQ waiting for approval`}
-                            className="ml-auto shrink-0 min-w-5 rounded-full bg-neg px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none text-paper-50 tnum"
+                            className={clsx(received === 0 && "ml-auto", "shrink-0 min-w-5 rounded-full bg-neg px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none text-paper-50 tnum")}
                           >
                             {approvals}
                             <span className="sr-only"> requests over or outside the BOQ waiting for approval</span>

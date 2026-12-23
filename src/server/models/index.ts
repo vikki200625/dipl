@@ -24,6 +24,7 @@ export { Material, type IMaterial } from "./material";
 export { InventoryLog, type IInventoryLog } from "./inventory-log";
 export { ProjectMaterial, type IProjectMaterial } from "./project-material";
 export { ProjectSiteLog, type IProjectSiteLog, type IPriceBand } from "./project-site-log";
+export { ReceivedSeen, type IReceivedSeen } from "./received-seen";
 export { StockLot, type IStockLot } from "./stock-lot";
 export { Challan, type IChallan } from "./challan";
 export { Grn, type IGrn } from "./grn";

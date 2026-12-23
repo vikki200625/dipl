@@ -6,6 +6,7 @@ import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-
 import { createAuditLog } from "@/lib/audit";
 import * as X from "@/lib/exact-money";
 import { bandOf, rowFromBand, splitPriceBands } from "@/server/services/price-bands";
+import { presentFor } from "@/server/services/project-access";
 
 const EPS = 1e-6;
 
@@ -97,7 +98,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       .populate("material", "name category make size unit")
       .lean();
 
-    return successResponse(populated);
+    return successResponse(presentFor(user, populated));
   }
 
   // Short delivery: split what actually arrived from what's still outstanding.
@@ -186,5 +187,5 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     .populate("material", "name category make size unit")
     .lean();
 
-  return successResponse({ ...populated, shortfallQty });
+  return successResponse(presentFor(user, { ...populated, shortfallQty }));
 }

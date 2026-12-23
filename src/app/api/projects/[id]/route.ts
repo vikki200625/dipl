@@ -5,7 +5,7 @@ import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { OFFICE_ONLY_PROJECT_FIELDS, PROJECT_FIELDS } from "@/config/project-fields";
 import { canManageDeletes, softDelete } from "@/server/services/recycle";
-import { presentProject } from "@/server/services/project-access";
+import { presentFor } from "@/server/services/project-access";
 
 export async function GET(
   _req: NextRequest,
@@ -18,7 +18,7 @@ export async function GET(
     populate: ["customer", "projectManager", "projectEngineer", "assignedTeam"],
     scopeFn: (user) =>
       user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : null,
-    present: presentProject,
+    present: presentFor,
   });
 }
 
@@ -38,7 +38,7 @@ export async function PATCH(
         : null,
     scopeFn: (user) =>
       user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : null,
-    present: presentProject,
+    present: presentFor,
   });
 }
 

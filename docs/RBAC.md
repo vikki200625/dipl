@@ -16,8 +16,8 @@ Custom roles can be added. They can't reuse a built-in code.
 
 ## Rules that go by role, not by permission
 
-- **Project Manager** sees only assigned projects, and never contract value, revenue, contribution,
-  margin or BOQ rates and amounts. They can't change the BOQ or expected materials.
+- **Project Manager** sees only assigned projects, and no money at all: no rates, values, costs or totals.
+  Any route they can reach must return its data through `presentFor` (`project-access.ts`). They can't change the BOQ or expected materials.
 - **Project reports** are never available to Project Managers or Procurement.
 - **Requests over or outside the BOQ** are approved or declined by Team and Admin only.
 - **Deleting projects and purchase orders, and the recycle bin,** need the permission and the Team or Admin role.

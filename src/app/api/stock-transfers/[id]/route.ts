@@ -4,6 +4,7 @@ import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { getStockTransferDetail, updateStockTransfer, deleteStockTransfer, TransferError } from "@/server/services/stock-transfer";
 import { parseTransferBody, transferInPmScope } from "@/app/api/stock-transfers/route";
+import { presentFor } from "@/server/services/project-access";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,7 +20,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   if (!pmCanSeeTransfer(user, transfer)) return errorResponse("Transfer not found", "NOT_FOUND", 404);
 
-  return successResponse(transfer);
+  return successResponse(presentFor(user, transfer));
 }
 
 type Party = { fromType?: string; fromProject?: unknown; toType?: string; toProject?: unknown };
@@ -66,7 +67,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   try {
     const transfer = await updateStockTransfer(id, input, user.id);
-    return successResponse(transfer);
+    return successResponse(presentFor(user, transfer));
   } catch (err) {
     if (err instanceof TransferError) return errorResponse(err.message, "VALIDATION_ERROR", 400);
     throw err;

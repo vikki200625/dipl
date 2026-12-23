@@ -8,6 +8,7 @@ import { allocateMaterialCode } from "@/server/services/material-code";
 import { receiveLot } from "@/server/services/stock-lots";
 import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
+import { seesMoney } from "@/server/services/project-access";
 
 /** What a new material may set. Stock, price and the active flag are handled separately. */
 const CREATABLE_FIELDS = [
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
   if (!user) return errorResponse("Unauthorized", "UNAUTHORIZED", 401);
   // Anyone who raises requirements (e.g. a Project Manager) may search the godown to pick
   // items, but only through a pick-list view: no purchase prices, stock values or summary.
-  const fullView = user.permissions.includes("product.view");
+  const fullView = seesMoney(user) && user.permissions.includes("product.view");
   if (!fullView && !user.permissions.includes("purchase_request.create"))
     return errorResponse("Forbidden", "FORBIDDEN", 403);
 

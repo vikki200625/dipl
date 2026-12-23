@@ -7,6 +7,7 @@ import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-
 import { createAuditLog } from "@/lib/audit";
 import { setPlannedMaterials } from "@/server/services/project-materials";
 import { resolveCatalogItems, catalogItemsExist } from "@/server/services/catalog";
+import { presentFor } from "@/server/services/project-access";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -34,7 +35,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
   if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
     return errorResponse("Not found", "NOT_FOUND", 404);
 
-  return successResponse(await withCatalog(id));
+  return successResponse(presentFor(user, await withCatalog(id)));
 }
 
 // Replaces the expected-material list for a project: { items: [{ product, planned }] }.
@@ -77,5 +78,5 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
     newValue: { expectedMaterials: items.length },
   });
 
-  return successResponse(await withCatalog(id));
+  return successResponse(presentFor(user, await withCatalog(id)));
 }

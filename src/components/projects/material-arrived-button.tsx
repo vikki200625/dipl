@@ -19,7 +19,18 @@ interface PendingDispatch {
  * already left the warehouse, but Allocated only counts them once someone
  * here confirms they actually arrived at site.
  */
-export function MaterialArrivedButton({ projectId, onArrived }: { projectId: string; onArrived: () => void }) {
+export function MaterialArrivedButton({
+  projectId,
+  refreshKey,
+  prominent,
+  onArrived,
+}: {
+  projectId: string;
+  refreshKey?: number;
+  /** Full-width, for the top of the project page on phones. */
+  prominent?: boolean;
+  onArrived: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<PendingDispatch[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -36,7 +47,7 @@ export function MaterialArrivedButton({ projectId, onArrived }: { projectId: str
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshKey]);
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -61,8 +72,8 @@ export function MaterialArrivedButton({ projectId, onArrived }: { projectId: str
   if (count === 0) return null;
 
   return (
-    <div className="relative" ref={boxRef}>
-      <Button variant="secondary" size="sm" onClick={() => setOpen((o) => !o)}>
+    <div className={prominent ? "relative col-span-2" : "relative"} ref={boxRef}>
+      <Button variant="secondary" size={prominent ? "md" : "sm"} className={prominent ? "w-full !py-3" : undefined} onClick={() => setOpen((o) => !o)}>
         <Truck className="h-3.5 w-3.5" /> Material arrived
         <span className="inline-flex items-center justify-center h-4 min-w-4 px-1 rounded-full bg-warn text-paper-50 text-[10px] font-semibold tabular-nums">
           {count}
@@ -70,7 +81,7 @@ export function MaterialArrivedButton({ projectId, onArrived }: { projectId: str
       </Button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-[360px] max-h-[22rem] overflow-y-auto card shadow-lg divide-y divide-paper-200">
+        <div className={`absolute right-0 z-30 mt-2 max-h-[22rem] ${prominent ? "w-full" : "w-[360px] max-w-[calc(100vw-2rem)]"} overflow-y-auto card shadow-lg divide-y divide-paper-200`}>
           <div className="px-4 py-2.5 border-b border-paper-200 text-[13px] font-semibold text-ink-900">
             In transit to this site
           </div>
@@ -101,7 +112,7 @@ export function MaterialArrivedButton({ projectId, onArrived }: { projectId: str
                 )}
               </div>
               {editing === d._id && (
-                <div className="mt-2 flex items-center gap-2">
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                   <input
                     type="number"
                     min={0}

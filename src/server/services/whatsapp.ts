@@ -155,23 +155,22 @@ function summarise(lines: { name: string; qty: number; unit: string }[]) {
 /** Most item rows one table message can hold; anything beyond is folded into a "+N more" row. */
 const MAX_TABLE_ROWS = 6;
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
 interface DispatchLine {
   name: string;
   qty: number;
   unit: string;
-  value: number;
 }
 
 /**
  * Table rows for the message. A template body cannot hold a variable with line
  * breaks, so every row is its own variable on its own line of the template —
  * which is why there is one approved template per row count.
+ * No prices: these messages go to Project Managers.
  */
 function tableRows(lines: DispatchLine[]): string[] {
-  const rowOf = (l: DispatchLine, i: number) => clean(`${i + 1}. ${l.name} | ${num(l.qty)} ${l.unit} | ${inr(l.value)}`).slice(0, 250);
+  const rowOf = (l: DispatchLine, i: number) => clean(`${i + 1}. ${l.name} | ${num(l.qty)} ${l.unit}`).slice(0, 250);
   if (lines.length <= MAX_TABLE_ROWS) return lines.map(rowOf);
   const shown = lines.slice(0, MAX_TABLE_ROWS - 1).map(rowOf);
   return [...shown, `+${lines.length - (MAX_TABLE_ROWS - 1)} more items - see the challan`];
@@ -197,8 +196,8 @@ function sendDispatchTemplate(
 ) {
   const rows = tableRows(o.lines);
   const templateName = `${o.prefix}${rows.length}`;
-  const total = inr(o.lines.reduce((s, l) => s + l.value, 0));
-  const bodyParams = [clean(o.project), clean(o.code), ...rows, total, o.challanNo];
+  // The approved template still has a slot for the total, and a slot cannot be left empty.
+  const bodyParams = [clean(o.project), clean(o.code), ...rows, "-", o.challanNo];
   return sendAndLog(
     to,
     {
@@ -215,7 +214,7 @@ function sendDispatchTemplate(
         ],
       },
     },
-    { type: "template", text: `${o.challanNo} · ${o.project} (${o.code})\n${rows.join("\n")}\nTotal ${total}`, templateName }
+    { type: "template", text: `${o.challanNo} · ${o.project} (${o.code})\n${rows.join("\n")}`, templateName }
   );
 }
 
@@ -300,7 +299,7 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
 
       const lines: DispatchLine[] = projectLogs.map((l) => {
         const m = l.material as unknown as { name?: string; unit?: string } | null;
-        return { name: m?.name ?? l.productId, qty: l.quantity, unit: m?.unit ?? "", value: l.value ?? l.quantity * (l.rate ?? 0) };
+        return { name: m?.name ?? l.productId, qty: l.quantity, unit: m?.unit ?? "" };
       });
 
       let challan: { no: string; url: string } | null = null;

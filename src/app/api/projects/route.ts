@@ -6,7 +6,7 @@ import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-
 import { createAuditLog } from "@/lib/audit";
 import { PROJECT_FIELDS } from "@/config/project-fields";
 import { generateProjectId } from "@/server/services/project-id";
-import { presentProject } from "@/server/services/project-access";
+import { presentFor } from "@/server/services/project-access";
 
 export async function GET(req: NextRequest) {
   return handleList(req, {
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     // A Project Manager only ever sees the projects assigned on their user record.
     scopeFn: (user) =>
       user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : null,
-    present: presentProject,
+    present: presentFor,
   });
 }
 

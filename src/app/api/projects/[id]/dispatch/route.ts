@@ -13,6 +13,7 @@ import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { presentFor } from "@/server/services/project-access";
 
 /**
  * Raises a material requirement against this project, or (requestOnly:
@@ -136,7 +137,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         receiverPhone,
         requestedBy: user.id,
       });
-      return successResponse(raised, 201);
+      return successResponse(presentFor(user, raised), 201);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not raise the requirement.";
       return errorResponse(message, "DISPATCH_ERROR", 500);
@@ -211,7 +212,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       },
     });
 
-    return successResponse({ entry, entries }, 201);
+    return successResponse(presentFor(user, { entry, entries }), 201);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not dispatch the material.";
     return errorResponse(message, "DISPATCH_ERROR", 500);

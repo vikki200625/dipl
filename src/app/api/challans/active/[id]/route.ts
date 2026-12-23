@@ -1,6 +1,7 @@
 import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { getActiveChallans } from "@/server/services/active-challans";
+import { presentFor } from "@/server/services/project-access";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,5 +20,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const outOfScope =
     user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === challan?.project._id);
   if (!challan || outOfScope) return errorResponse("Challan not found", "NOT_FOUND", 404);
-  return successResponse(challan);
+  return successResponse(presentFor(user, challan));
 }

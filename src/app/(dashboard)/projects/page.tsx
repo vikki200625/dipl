@@ -11,6 +11,7 @@ import { StatusBadge, Meter } from "@/components/ui/status-badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BoqApprovals } from "@/components/projects/boq-approvals";
+import { ReceivedMaterialButton } from "@/components/projects/received-material-button";
 import { canApproveOverBoq } from "@/config/permissions";
 import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { apiFetch } from "@/hooks/use-api";
@@ -22,11 +23,11 @@ interface Data {
     total: number;
     active: number;
     onHold: number;
-    /** Contract value, revenue and contribution are missing for a Project Manager. */
+    /** Every amount is missing for a Project Manager. */
     contractValue?: number;
     earned?: number;
-    atSite: number;
-    totalCost: number;
+    atSite?: number;
+    totalCost?: number;
     contribution?: number;
   };
   projects: ProjectEconomics[];
@@ -87,7 +88,10 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: "
 
 export default function ProjectsPage() {
   const canCreate = usePermission("project.create");
-  const canApprove = canApproveOverBoq(useUserRole());
+  const role = useUserRole();
+  const canApprove = canApproveOverBoq(role);
+  // A Project Manager on a phone gets the same page with only the essentials on it.
+  const lean = role === "PROJECT_MANAGER";
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -121,29 +125,32 @@ export default function ProjectsPage() {
   const withMaterial = data.projects.filter((p) => data.materials.some((m) => m.projectId === p.id));
 
   return (
-    <div className="space-y-10">
+    <div className={lean ? "space-y-6 sm:space-y-10" : "space-y-10"}>
       <PageHeader
         kicker={showMoney ? `${s.total} projects · contract to contribution` : `${s.total} projects`}
         title={showMoney ? "Jobs, from BOQ to contribution" : "Your projects"}
         description={
           showMoney
             ? "Every scope on the books: material allocated, consumed on site, and the live contribution that follows."
-            : "Progress, material and site costs on the projects assigned to you."
+            : "Progress and material on the projects assigned to you."
         }
         actions={
-          canCreate && (
-            <Link href="/projects/new">
-              <Button>
-                <Plus className="h-4 w-4" /> New project
-              </Button>
-            </Link>
-          )
+          <>
+            <ReceivedMaterialButton />
+            {canCreate && (
+              <Link href="/projects/new">
+                <Button>
+                  <Plus className="h-4 w-4" /> New project
+                </Button>
+              </Link>
+            )}
+          </>
         }
       />
 
       {canApprove && <BoqApprovals onDecided={load} />}
 
-      <div className={clsx("grid grid-cols-2 gap-3 sm:gap-4", showMoney && "lg:grid-cols-4")}>
+      <div className={clsx("grid gap-3 sm:gap-4", showMoney && "grid-cols-2 lg:grid-cols-4")}>
         <KpiCard title="Active projects" value={s.active} subtitle={`of ${s.total} total · ${s.onHold} on hold or delayed`} />
         {showMoney && (
           <>
@@ -156,11 +163,14 @@ export default function ProjectsPage() {
             />
           </>
         )}
-        <KpiCard title="Material at site" value={inrShort(s.atSite)} subtitle="allocated, not yet consumed or returned" />
+        {showMoney && (
+          <KpiCard title="Material at site" value={inrShort(s.atSite ?? 0)} subtitle="allocated, not yet consumed or returned" />
+        )}
       </div>
 
       <section>
         <SectionHeader
+          brief={lean}
           title={showMoney ? "Project-wise economics" : "Project by project"}
           description={`${showMoney ? "Contract value, material and live contribution, project by project. " : ""}Open a project for its BOQ and material ledger.`}
           actions={
@@ -227,25 +237,21 @@ export default function ProjectsPage() {
                     <span className="tnum text-[11.5px] font-medium text-ink-600 w-10 text-right">{p.progress}%</span>
                   </div>
                 </div>
-                <div className="px-5 py-4 grid grid-cols-2 gap-x-4 gap-y-3.5 flex-1">
-                  {showMoney && (
-                    <>
-                      <Figure label="Contract value" value={inrShort(p.contractValue)} />
-                      <Figure label="Earned revenue" value={inrShort(p.earned)} />
-                    </>
-                  )}
-                  <Figure label="Material consumed" value={inrShort(p.materialConsumed)} />
-                  <Figure label="At-site stock" value={inrShort(p.atSite)} />
-                  <Figure label="Labour + other" value={inrShort(p.labour + p.other)} />
-                  {showMoney && (
+                {showMoney && (
+                  <div className="px-5 py-4 grid grid-cols-2 gap-x-4 gap-y-3.5 flex-1">
+                    <Figure label="Contract value" value={inrShort(p.contractValue)} />
+                    <Figure label="Earned revenue" value={inrShort(p.earned)} />
+                    <Figure label="Material consumed" value={inrShort(p.materialConsumed)} />
+                    <Figure label="At-site stock" value={inrShort(p.atSite)} />
+                    <Figure label="Labour + other" value={inrShort(p.labour + p.other)} />
                     <Figure
                       label="Contribution"
                       value={`${inrShort(p.contribution)}${p.margin != null ? ` · ${(p.margin * 100).toFixed(1)}%` : ""}`}
                       tone={p.earned === 0 ? undefined : p.contribution >= 0 ? "pos" : "neg"}
                     />
-                  )}
-                </div>
-                <div className="px-5 pb-5">
+                  </div>
+                )}
+                <div className={showMoney ? "px-5 pb-5" : "px-5 pb-4 pt-1"}>
                   {showMoney && <CostBar p={p} />}
                   <div className="mt-2 flex items-center justify-between text-[11px] text-ink-400">
                     <span>
@@ -282,10 +288,13 @@ export default function ProjectsPage() {
         )}
       </section>
 
-      <section>
+      {/* Each project page has the same numbers, material by material. */}
+      <section className={clsx(lean && "max-sm:hidden")}>
         <SectionHeader
           title="Allocation vs consumption vs returns"
-          description="Stock leaves the warehouse for a project when it is dispatched. It becomes a cost only when consumed — the gap is real material sitting at site."
+          description={showMoney
+              ? "Stock leaves the warehouse for a project when it is dispatched. It becomes a cost only when consumed — the gap is real material sitting at site."
+              : "What was sent to each project, what was used, and what is still at site."}
           actions={
             withMaterial.length > 0 && (
               <select
@@ -315,13 +324,13 @@ export default function ProjectsPage() {
                   <th className="th text-right">Consumed</th>
                   <th className="th text-right">Returned</th>
                   <th className="th text-right">Balance at site</th>
-                  <th className="th text-right">Balance value</th>
+                  {showMoney && <th className="th text-right">Balance value</th>}
                 </tr>
               </thead>
               <tbody>
                 {materialRows.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-[13px] text-ink-400">
+                    <td colSpan={showMoney ? 7 : 6} className="px-4 py-12 text-center text-[13px] text-ink-400">
                       No material has been dispatched to site yet.
                     </td>
                   </tr>
@@ -341,7 +350,7 @@ export default function ProjectsPage() {
                     <td className="tdn">{qty(m.consumed, m.unit)}</td>
                     <td className="tdn text-ink-500">{m.returned ? qty(m.returned, m.unit) : "—"}</td>
                     <td className="tdn font-medium">{m.balance ? qty(m.balance, m.unit) : "—"}</td>
-                    <td className="tdn font-semibold">{m.balanceValue ? inr(m.balanceValue) : "—"}</td>
+                    {showMoney && <td className="tdn font-semibold">{m.balanceValue ? inr(m.balanceValue) : "—"}</td>}
                   </tr>
                 ))}
               </tbody>

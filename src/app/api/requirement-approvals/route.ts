@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { RequirementApproval } from "@/server/models/requirement-approval";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+import { presentFor } from "@/server/services/project-access";
 
 const RECENT_DAYS = 14;
 
@@ -41,5 +42,6 @@ export async function GET(req: NextRequest) {
     .sort({ createdAt: 1 })
     .limit(200)
     .lean();
-  return successResponse(rows.filter((r) => r.project && !(r.project as unknown as { isDeleted?: boolean }).isDeleted));
+  const visible = rows.filter((r) => r.project && !(r.project as unknown as { isDeleted?: boolean }).isDeleted);
+  return successResponse(presentFor(user, visible));
 }

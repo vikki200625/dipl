@@ -17,7 +17,8 @@ interface ChallanDetails {
   vehicleNumber?: string;
   project: { projectId: string; name: string; location?: string };
   inTransit: number;
-  value: number;
+  /** Missing for a Project Manager. */
+  value?: number;
   lines: {
     _id: string;
     productId: string;
@@ -113,7 +114,7 @@ export default function ActiveChallanDetailsPage({ params }: { params: Promise<{
               ) : (
                 <Chip tone="blue">{c.inTransit} of {c.lines.length} in transit</Chip>
               )}
-              <p className="mt-2 text-[12px] text-ink-500 print:text-black">{c.lines.length} products · Total {inr(c.value)}</p>
+              <p className="mt-2 text-[12px] text-ink-500 print:text-black">{c.lines.length} products{c.value !== undefined && ` · Total ${inr(c.value)}`}</p>
             </div>
           </header>
 

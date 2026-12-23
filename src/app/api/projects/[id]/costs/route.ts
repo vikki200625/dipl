@@ -5,6 +5,7 @@ import { Project } from "@/server/models/project";
 import { ProjectCost, COST_TYPES } from "@/server/models/project-cost";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { presentFor } from "@/server/services/project-access";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       newValue: { project: id, type: body.type, amount, description },
     });
 
-    return successResponse(cost, 201);
+    return successResponse(presentFor(user, cost), 201);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not record the cost.";
     return errorResponse(message, "CREATE_ERROR", 400);

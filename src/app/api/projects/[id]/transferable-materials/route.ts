@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { transferableMaterials } from "@/server/services/stock-transfer";
+import { presentFor } from "@/server/services/project-access";
 
 /** Materials this project still has at site, available to move out (transfer or return). */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -15,5 +16,5 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (user.role === "PROJECT_MANAGER" && !(user.assignedProjects || []).some((p) => String(p) === id))
     return errorResponse("Not found", "NOT_FOUND", 404);
 
-  return successResponse(await transferableMaterials(id));
+  return successResponse(presentFor(user, await transferableMaterials(id)));
 }

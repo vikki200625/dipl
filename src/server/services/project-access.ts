@@ -6,29 +6,32 @@ interface Viewer {
   role: string;
 }
 
-/** Contract value, revenue and margin are the office's: a Project Manager sees costs and quantities only. */
-export const seesProjectMoney = (user: Viewer) => user.role !== "PROJECT_MANAGER";
+/** No money of any kind goes to a Project Manager: they work in items, quantities and dates. */
+export const seesMoney = (user: Viewer) => user.role !== "PROJECT_MANAGER";
 
-const without = <T extends object>(source: T, keys: readonly string[]) =>
-  Object.fromEntries(Object.entries(source).filter(([k]) => !keys.includes(k)));
+/** A field is money when any word of its name is one of these: rateExact, priceBands, totalValue, supplyRate… */
+const MONEY_WORDS = new Set([
+  "rate", "rates", "price", "prices", "value", "values", "cost", "amount", "amounts", "budget", "earned", "revenue",
+  "margin", "contribution", "profit", "mrp", "gst", "taxable", "bands", "breakdown",
+]);
+const isMoneyField = (key: string) => key.split(/(?=[A-Z])|_/).some((word) => MONEY_WORDS.has(word.toLowerCase()));
 
-/** A project as this person may see it. */
-export function presentProject<T extends object>(user: Viewer, project: T): Record<string, unknown> {
-  if (seesProjectMoney(user)) return project as Record<string, unknown>;
-  const visible = without(project, ["budget", "customerGst"]);
-  const { customer } = visible;
-  if (customer && typeof customer === "object" && "gst" in customer) visible.customer = without(customer, ["gst"]);
-  return visible;
+function withoutMoney(data: unknown): unknown {
+  if (Array.isArray(data)) return data.map(withoutMoney);
+  if (data === null || typeof data !== "object") return data;
+  return Object.fromEntries(Object.entries(data).filter(([k]) => !isMoneyField(k)).map(([k, v]) => [k, withoutMoney(v)]));
 }
 
-/** The BOQ as this person may see it: a Project Manager gets the items and quantities, never the rates. */
-export function presentBoq<T extends object>(user: Viewer, lines: T[]) {
-  return seesProjectMoney(user) ? lines : lines.map((l) => without(l, ["supplyRate", "installRate"]));
+/** Data as this person may see it. Every response a Project Manager can get goes through here. */
+export function presentFor<T>(user: Viewer, data: T): T {
+  // Through JSON first, so ids, dates and database documents are plain values by the time fields are dropped.
+  return seesMoney(user) ? data : (withoutMoney(JSON.parse(JSON.stringify(data))) as T);
 }
 
 /** A project's figures as this person may see them. */
 export function presentEconomics(user: Viewer, economics: ProjectEconomics): VisibleEconomics {
-  if (seesProjectMoney(user)) return economics;
-  // Every BOQ amount goes too: the rates can be worked back from a total, an allowance or a variance.
-  return { ...without(economics, ["contractValue", "earned", "contribution", "margin"]), boq: { lines: economics.boq.lines } };
+  if (seesMoney(user)) return economics;
+  // Listed one by one: names like atSite, labour and materialConsumed are amounts too, and nothing in them says so.
+  const { id, code, name, status, location, progress, boq } = economics;
+  return { id, code, name, status, location, progress, boq: { lines: boq.lines } };
 }

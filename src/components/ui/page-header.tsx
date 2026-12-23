@@ -19,17 +19,18 @@ export function PageHeader({ title, kicker, description, actions }: PageHeaderPr
           <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-ink-500">{description}</p>
         )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0 empty:hidden">{actions}</div>}
     </div>
   );
 }
 
-export function SectionHeader({ title, description, actions }: Omit<PageHeaderProps, "kicker">) {
+/** `brief` leaves the description out on phones. */
+export function SectionHeader({ title, description, actions, brief }: Omit<PageHeaderProps, "kicker"> & { brief?: boolean }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
       <div>
         <h2 className="font-serif text-[22px] leading-tight text-ink-900">{title}</h2>
-        {description && <p className="mt-0.5 text-[12.5px] text-ink-500">{description}</p>}
+        {description && <p className={`mt-0.5 text-[12.5px] text-ink-500${brief ? " max-sm:hidden" : ""}`}>{description}</p>}
       </div>
       {actions}
     </div>

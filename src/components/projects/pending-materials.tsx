@@ -17,6 +17,16 @@ interface Row {
   expectedDate?: string;
 }
 
+function StockChips({ r }: { r: Row }) {
+  const waiting = Math.round((r.pending - r.held) * 10000) / 10000;
+  return (
+    <>
+      {r.held > 0 && <Chip tone="blue">{qty(r.held, r.unit)} ready to send</Chip>}
+      {waiting > 0 && <Chip tone="amber">{qty(waiting, r.unit)} waiting for stock</Chip>}
+    </>
+  );
+}
+
 /** What this project asked for and hasn't been sent yet. Renders nothing when all of it has gone. */
 export function PendingMaterials({ projectId, refreshKey }: { projectId: string; refreshKey?: number }) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -31,7 +41,24 @@ export function PendingMaterials({ projectId, refreshKey }: { projectId: string;
         <h2 className="text-[14px] font-semibold text-ink-900">Pending materials</h2>
         <p className="text-[12px] text-ink-500">Requested for this project and not sent yet.</p>
       </div>
-      <div className="overflow-x-auto">
+      <ul className="divide-y divide-paper-200 sm:hidden">
+        {rows.map((r) => (
+          <li key={r._id} className="px-4 py-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 text-[13.5px] font-medium leading-snug text-ink-900">
+                {r.name}
+                {r.size && <span className="font-normal text-ink-500"> · {r.size}</span>}
+              </div>
+              <span className="shrink-0 text-[13.5px] font-semibold tnum text-ink-900">{qty(r.pending, r.unit)}</span>
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-500">
+              <StockChips r={r} />
+              {r.expectedDate && <span>Needed by {shortDate(r.expectedDate)}</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block">
         <table className="w-full min-w-[520px]">
           <thead>
             <tr>
@@ -44,7 +71,6 @@ export function PendingMaterials({ projectId, refreshKey }: { projectId: string;
           </thead>
           <tbody>
             {rows.map((r) => {
-              const waiting = Math.round((r.pending - r.held) * 10000) / 10000;
               return (
                 <tr key={r._id}>
                   <td className="td">
@@ -58,8 +84,7 @@ export function PendingMaterials({ projectId, refreshKey }: { projectId: string;
                   <td className="tdn font-semibold">{qty(r.pending, r.unit)}</td>
                   <td className="td">
                     <div className="flex flex-wrap gap-1">
-                      {r.held > 0 && <Chip tone="blue">{qty(r.held, r.unit)} ready to send</Chip>}
-                      {waiting > 0 && <Chip tone="amber">{qty(waiting, r.unit)} waiting for stock</Chip>}
+                      <StockChips r={r} />
                     </div>
                   </td>
                   <td className="tdn text-ink-500">{r.expectedDate ? shortDate(r.expectedDate) : "—"}</td>

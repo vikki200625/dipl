@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { canDownloadReports } from "@/config/permissions";
 import { usePermission, usePermissions, useUserRole } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
+import { markReceivedMaterialSeen } from "@/hooks/use-received-material";
 import { inr, inrExact, inrPaise, inrRate, inrShort, inrText, priceBandText, qty, qtyDual, shortDate } from "@/lib/format";
 import { sumTexts } from "@/lib/exact-money";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
@@ -219,15 +220,6 @@ function BoqVsActualPanel({
   labVarPct: number;
   onAddBoq: () => void;
 }) {
-  // No BOQ amounts from the server means this person may only see what was spent.
-  if (e.boq.supply === undefined)
-    return (
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <KpiCard title="Material consumed" value={inrShort(e.materialConsumed)} subtitle="used on site so far" />
-        <KpiCard title="Labour" value={inrShort(e.labour)} subtitle="booked so far" />
-        <KpiCard title="Non-billable cost" value={inrShort(e.nonBillableCost)} subtitle="borne by DIPL" />
-      </div>
-    );
   return e.boq.lines === 0 ? (
     <div className="card">
       <EmptyState
@@ -283,7 +275,7 @@ function BoqVsActualPanel({
   );
 }
 
-function CostEntriesPanel({ costs }: { costs: Overview["costs"] }) {
+function CostEntriesPanel({ costs, showAmounts }: { costs: Overview["costs"]; showAmounts: boolean }) {
   return (
     <div className="card overflow-hidden">
       <div className="overflow-x-auto">
@@ -293,13 +285,13 @@ function CostEntriesPanel({ costs }: { costs: Overview["costs"] }) {
               <th className="th">Date</th>
               <th className="th">Type</th>
               <th className="th">Description</th>
-              <th className="th text-right">Amount</th>
+              {showAmounts && <th className="th text-right">Amount</th>}
             </tr>
           </thead>
           <tbody>
             {costs.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-4 py-10 text-center text-[13px] text-ink-400">
+                <td colSpan={showAmounts ? 4 : 3} className="px-4 py-10 text-center text-[13px] text-ink-400">
                   No costs booked yet.
                 </td>
               </tr>
@@ -311,7 +303,7 @@ function CostEntriesPanel({ costs }: { costs: Overview["costs"] }) {
                   <Chip tone={COST_TONE[c.type] ?? "slate"}>{c.type}</Chip>
                 </td>
                 <td className="td">{c.description}</td>
-                <td className="tdn font-medium">{inr(c.amount)}</td>
+                {showAmounts && <td className="tdn font-medium">{inr(c.amount)}</td>}
               </tr>
             ))}
           </tbody>
@@ -433,6 +425,9 @@ export default function ProjectDetailPage() {
   const canRaiseTicket = usePermission("service.create");
   const userRole = useUserRole();
   const isProjectManager = userRole === "PROJECT_MANAGER";
+  // On a phone a Project Manager gets this same page with only the essentials showing; the rest is a tap away.
+  const lean = isProjectManager;
+  const leanHide = lean && "max-sm:hidden";
   const canDownload = canDownloadReports(userRole, usePermissions());
   const canSeeTasks = usePermission("task.view");
   // The BOQ and expected quantities set the limit a Project Manager's requests are checked against.
@@ -443,6 +438,7 @@ export default function ProjectDetailPage() {
   const [modal, setModal] = useState<"edit" | "cost" | "boq" | "requirement" | null>(null);
   const [raisingTicket, setRaisingTicket] = useState(false);
   const [showMovements, setShowMovements] = useState(false);
+  const [showBoq, setShowBoq] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileDialog, setMobileDialog] = useState<"download" | "boq" | "cost" | null>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
@@ -487,6 +483,7 @@ export default function ProjectDetailPage() {
   const load = useCallback(() => {
     apiFetch(`/api/projects/${id}/overview`).then((j) => {
       setRequestsKey((k) => k + 1);
+      if (j.success) markReceivedMaterialSeen(id);
       return j.success ? setD(j.data) : setError(j.error?.code === "NOT_FOUND" ? "notfound" : j.error?.message ?? "Could not load");
     });
   }, [id]);
@@ -570,22 +567,21 @@ export default function ProjectDetailPage() {
   if (!d) return <LoadingState />;
 
   const { project: p, economics: e } = d;
-  // The server leaves revenue and margin out for a Project Manager.
-  const showPnl = !isProjectManager && e.earned !== undefined;
+  // The server sends a Project Manager no amounts at all: no rates, values, costs or totals.
+  const showMoney = !isProjectManager && e.earned !== undefined;
   const closeAndReload = () => {
     setModal(null);
     load();
   };
   const billableMaterials = d.materials.filter((m) => m.billingType !== "non-billable");
   const freeMaterials = d.materials.filter((m) => m.billingType === "non-billable");
-  const showRates = e.boq.supply !== undefined;
-  const spendTitle = showRates ? "BOQ vs actual" : "Spent so far";
+  const spendTitle = "BOQ vs actual";
   const boqTotal = e.boq.supply + e.boq.install;
   const matVarPct = e.boq.materialEarned ? (e.boq.materialVariance ?? 0) / e.boq.materialEarned : 0;
   const labVarPct = e.boq.labourEarned ? (e.boq.labourVariance ?? 0) / e.boq.labourEarned : 0;
 
   return (
-    <div className="space-y-10">
+    <div className={lean ? "space-y-6 sm:space-y-10" : "space-y-10"}>
       <div>
         <Link href="/projects" className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-500 hover:text-ink-900">
           <ArrowLeft className="h-3.5 w-3.5" /> All projects
@@ -602,19 +598,29 @@ export default function ProjectDetailPage() {
             </div>
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-ink-500">
               {p.location && <span>{p.location}</span>}
-              {p.projectType && <span>{p.projectType}</span>}
-              {p.projectManager && <span>PM · {p.projectManager.name}</span>}
-              {p.projectEngineer && <span>Engineer · {p.projectEngineer.name}</span>}
+              {p.projectType && <span className={clsx(leanHide)}>{p.projectType}</span>}
+              {p.projectManager && <span className={clsx(leanHide)}>PM · {p.projectManager.name}</span>}
+              {p.projectEngineer && <span className={clsx(leanHide)}>Engineer · {p.projectEngineer.name}</span>}
               {p.expectedCompletionDate && <span>Due {shortDate(p.expectedCompletionDate)}</span>}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 shrink-0">
-            <div className="relative sm:hidden" ref={mobileMenuRef}>
-              <Button variant="secondary" onClick={() => setMobileMenuOpen((o) => !o)}>
-                <ListChecks className="h-4 w-4" /> View <ChevronDown className="h-3.5 w-3.5" />
+          <div className={clsx("gap-2 shrink-0", lean ? "grid grid-cols-2 sm:flex sm:flex-wrap" : "flex flex-wrap")}>
+            {lean && canConfirmArrival && (
+              <div className="contents sm:hidden">
+                <MaterialArrivedButton projectId={id} refreshKey={requestsKey} prominent onArrived={load} />
+              </div>
+            )}
+            {lean && canRequestMaterial && (
+              <Button className="col-span-2 !py-3 sm:hidden" onClick={() => setModal("requirement")}>
+                <Plus className="h-4 w-4" /> Requirement
+              </Button>
+            )}
+            <div className={clsx("relative sm:hidden", lean && "order-last")} ref={mobileMenuRef}>
+              <Button variant="secondary" className={lean ? "w-full !py-3" : undefined} onClick={() => setMobileMenuOpen((o) => !o)}>
+                <ListChecks className="h-4 w-4" /> {lean ? "More" : "View"} <ChevronDown className="h-3.5 w-3.5" />
               </Button>
               {mobileMenuOpen && (
-                <div className="absolute left-0 z-30 mt-2 w-56 card shadow-lift divide-y divide-paper-200 overflow-hidden">
+                <div className={clsx("absolute z-30 mt-2 w-56 card shadow-lift divide-y divide-paper-200 overflow-hidden", lean ? "right-0" : "left-0")}>
                   {canDownload && (
                     <button
                       type="button"
@@ -627,16 +633,18 @@ export default function ProjectDetailPage() {
                       <Download className="h-4 w-4 text-ink-400 shrink-0" /> Download report
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileDialog("boq");
-                      setMobileMenuOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
-                  >
-                    <ListChecks className="h-4 w-4 text-ink-400 shrink-0" /> {spendTitle}
-                  </button>
+                  {showMoney && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDialog("boq");
+                        setMobileMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                    >
+                      <ListChecks className="h-4 w-4 text-ink-400 shrink-0" /> {spendTitle}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -647,6 +655,30 @@ export default function ProjectDetailPage() {
                   >
                     <Receipt className="h-4 w-4 text-ink-400 shrink-0" /> Cost entries
                   </button>
+                  {lean && canTransfer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTransferOpen(true);
+                        setMobileMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                    >
+                      <Shuffle className="h-4 w-4 text-ink-400 shrink-0" /> Transfer material
+                    </button>
+                  )}
+                  {lean && canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModal("edit");
+                        setMobileMenuOpen(false);
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] text-ink-800 hover:bg-paper-100"
+                    >
+                      <Pencil className="h-4 w-4 text-ink-400 shrink-0" /> Edit project
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -657,10 +689,10 @@ export default function ProjectDetailPage() {
             )}
             {canEdit && (
               <>
-                <Button variant="secondary" onClick={() => setModal("cost")}>
+                <Button variant="secondary" className={lean ? "max-sm:!py-3" : undefined} onClick={() => setModal("cost")}>
                   <Receipt className="h-4 w-4" /> Record cost
                 </Button>
-                <Button onClick={() => setModal("edit")}>
+                <Button className={clsx(leanHide)} onClick={() => setModal("edit")}>
                   <Pencil className="h-4 w-4" /> Edit project
                 </Button>
               </>
@@ -677,8 +709,8 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      <div className={clsx("grid grid-cols-1 gap-6", showPnl && "lg:grid-cols-5")}>
-        {showPnl && (
+      {showMoney && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
           <section className="lg:col-span-2">
             <SectionHeader
               title="Live profit & loss"
@@ -697,26 +729,27 @@ export default function ProjectDetailPage() {
               </div>
             </div>
           </section>
-        )}
 
-        <section className={clsx("hidden sm:block", showPnl && "lg:col-span-3")}>
-          <SectionHeader
-            title={spendTitle}
-            description={showRates ? "Spend measured against the tender allowance earned so far." : "Material and labour cost on this project."}
-          />
-          <BoqVsActualPanel e={e} canEdit={canEditBoq} matVarPct={matVarPct} labVarPct={labVarPct} onAddBoq={() => setModal("boq")} />
-        </section>
-      </div>
+          <section className="hidden sm:block lg:col-span-3">
+            <SectionHeader
+              title={spendTitle}
+              description="Spend measured against the tender allowance earned so far."
+            />
+            <BoqVsActualPanel e={e} canEdit={canEditBoq} matVarPct={matVarPct} labVarPct={labVarPct} onAddBoq={() => setModal("boq")} />
+          </section>
+        </div>
+      )}
 
       <BoqApprovals projectId={id} refreshKey={requestsKey} onDecided={load} />
       <PendingMaterials projectId={id} refreshKey={requestsKey} />
 
       <section>
         <SectionHeader
+          brief={lean}
           title="Material position"
           description="Expected is what the job was planned to need. Billable and non-billable materials are shown as separate records."
           actions={
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className={clsx("flex flex-wrap items-center gap-2 sm:gap-3", leanHide)}>
               {/* Mobile: Expected materials / Requirement / Stock ledger collapse into one dropdown. */}
               <div className="relative sm:hidden" ref={materialMenuRef}>
                 <Button variant="secondary" size="sm" onClick={() => setMaterialMenuOpen((o) => !o)}>
@@ -783,7 +816,7 @@ export default function ProjectDetailPage() {
                   <Plus className="h-3.5 w-3.5" /> Requirement
                 </Button>
               )}
-              {canConfirmArrival && <MaterialArrivedButton projectId={id} onArrived={load} />}
+              {canConfirmArrival && <MaterialArrivedButton projectId={id} refreshKey={requestsKey} onArrived={load} />}
               {canTransfer && (
                 <Button variant="secondary" size="sm" className="hidden sm:inline-flex" onClick={() => setTransferOpen(true)}>
                   <Shuffle className="h-3.5 w-3.5" /> Transfer material
@@ -809,7 +842,7 @@ export default function ProjectDetailPage() {
               return (
                 <div key={m.productId} className="card p-3">
                   <div className="flex items-start gap-2">
-                    {m.priceBreakdown.length > 0 && (
+                    {!lean && m.priceBreakdown.length > 0 && (
                       <button
                         type="button"
                         onClick={() => toggleMaterial(m.productId)}
@@ -829,8 +862,8 @@ export default function ProjectDetailPage() {
                       </div>
                     </div>
                   </div>
-                  <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
-                    <MaterialStat label="Rate" value={rateDisplay(m)} muted />
+                  <div className={clsx("mt-2 grid gap-x-3 gap-y-2", lean ? "grid-cols-3" : "grid-cols-2")}>
+                    {!lean && <MaterialStat label="Rate" value={rateDisplay(m)} muted />}
                     <MaterialStat
                       label="Expected"
                       value={m.planned ? qtyDual(m.planned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}
@@ -841,26 +874,43 @@ export default function ProjectDetailPage() {
                       value={m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}
                       tone={m.planned > 0 && m.allocated > m.planned ? "neg" : undefined}
                     />
-                    <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
-                    <MaterialStat label="Returned" value={m.returned ? qtyDual(m.returned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} muted />
+                    {!lean && <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />}
+                    {!lean && <MaterialStat label="Returned" value={m.returned ? qtyDual(m.returned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} muted />}
                     <MaterialStat label="At site" value={m.balance ? qtyDual(m.balance, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} strong />
-                    <MaterialStat label="Value" value={m.balanceValue ? inrText(m.balanceValueExact, m.balanceValue) : "—"} strong className="col-span-2" />
-                    <MaterialStat
-                      label="Arrived"
-                      value={m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
-                      muted
-                      className="col-span-2"
-                    />
+                    {(!lean || open) && (
+                      <>
+                        {lean && <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />}
+                                                {lean && <MaterialStat label="Returned" value={m.returned ? qtyDual(m.returned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} muted />}
+                        {showMoney && <MaterialStat label="Value" value={m.balanceValue ? inrText(m.balanceValueExact, m.balanceValue) : "—"} strong className="col-span-2" />}
+                        <MaterialStat
+                          label="Arrived"
+                          value={m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
+                          muted
+                          className="col-span-2"
+                        />
+                      </>
+                    )}
                   </div>
-                  {open && m.priceBreakdown.length > 0 && (
+                  {showMoney && open && m.priceBreakdown.length > 0 && (
                     <div className="mt-3">
                       <PriceBands bands={m.priceBreakdown} unit={m.unit} />
                     </div>
                   )}
+                  {lean && (
+                    <button
+                      type="button"
+                      onClick={() => toggleMaterial(m.productId)}
+                      aria-expanded={open}
+                      className="-mb-1.5 mt-1 flex min-h-10 w-full items-center gap-1 text-[12.5px] text-ink-500"
+                    >
+                      {open ? "Less" : "More details"}
+                      <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+                    </button>
+                  )}
                 </div>
               );
             })}
-            <div className="card p-3 grid grid-cols-2 gap-x-2.5 gap-y-2">
+            <div className={clsx("card p-3 grid grid-cols-2 gap-x-2.5 gap-y-2", lean && "hidden")}>
               <MaterialStat label="Total contract value" value={inr(billableMaterials.reduce((s, m) => s + m.planned * m.rate, 0))} muted />
               <MaterialStat label="Allocated" value={inr(e.materialAllocated)} strong />
               <MaterialStat label="Consumed" value={inr(e.materialConsumed)} strong />
@@ -876,20 +926,20 @@ export default function ProjectDetailPage() {
               <thead className="sticky top-0 z-10">
                 <tr>
                   <th className="th">Material</th>
-                  <th className="th text-right">Rate</th>
+                  {showMoney && <th className="th text-right">Rate</th>}
                   <th className="th text-right">Expected</th>
                   <th className="th text-right">Allocated</th>
                   <th className="th text-right">Consumed</th>
                   <th className="th text-right">Returned</th>
                   <th className="th text-right">Balance at site</th>
-                  <th className="th text-right">Balance value</th>
+                  {showMoney && <th className="th text-right">Balance value</th>}
                   <th className="th text-right">Arrived</th>
                 </tr>
               </thead>
               <tbody>
                 {billableMaterials.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-4 py-12 text-center text-[13px] text-ink-400">
+                    <td colSpan={showMoney ? 9 : 7} className="px-4 py-12 text-center text-[13px] text-ink-400">
                       No expected or billable materials yet.
                     </td>
                   </tr>
@@ -901,7 +951,7 @@ export default function ProjectDetailPage() {
                       <tr className="hover:bg-paper-100/80">
                         <td className="td">
                           <div className="flex items-start gap-1.5">
-                            {m.priceBreakdown.length > 0 && (
+                            {showMoney && m.priceBreakdown.length > 0 && (
                               <button
                                 type="button"
                                 onClick={() => toggleMaterial(m.productId)}
@@ -922,7 +972,7 @@ export default function ProjectDetailPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="tdn text-ink-500">{rateDisplay(m)}</td>
+                        {showMoney && <td className="tdn text-ink-500">{rateDisplay(m)}</td>}
                         <td className="tdn">
                           {m.planned ? (
                             <>
@@ -941,12 +991,12 @@ export default function ProjectDetailPage() {
                         <td className="tdn">{qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
                         <td className="tdn text-ink-500">{m.returned ? qtyDual(m.returned, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
                         <td className="tdn font-medium">{m.balance ? qtyDual(m.balance, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
-                        <td className="tdn font-semibold">{m.balanceValue ? inrText(m.balanceValueExact, m.balanceValue) : "—"}</td>
+                        {showMoney && <td className="tdn font-semibold">{m.balanceValue ? inrText(m.balanceValueExact, m.balanceValue) : "—"}</td>}
                         <td className="tdn text-ink-500">
                           {m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
                         </td>
                       </tr>
-                      {open && m.priceBreakdown.length > 0 && (
+                      {showMoney && open && m.priceBreakdown.length > 0 && (
                         <tr>
                           <td colSpan={9} className="bg-paper-100/40 px-4 py-3">
                             <PriceBands bands={m.priceBreakdown} unit={m.unit} />
@@ -957,7 +1007,7 @@ export default function ProjectDetailPage() {
                   );
                 })}
               </tbody>
-              {billableMaterials.length > 0 && (
+              {showMoney && billableMaterials.length > 0 && (
                 <tfoot>
                   <tr>
                     <td className="td font-semibold" colSpan={2}>
@@ -1001,8 +1051,8 @@ export default function ProjectDetailPage() {
                   <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
                     <MaterialStat label="Allocated" value={m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"} />
                     <MaterialStat label="Consumed" value={qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)} />
-                    <MaterialStat label="Cost rate" value={rateDisplay(m)} muted />
-                    <MaterialStat label="Cost value" value={inrText(bandValueText(m))} strong />
+                    {showMoney && <MaterialStat label="Cost rate" value={rateDisplay(m)} muted />}
+                    {showMoney && <MaterialStat label="Cost value" value={inrText(bandValueText(m))} strong />}
                     <MaterialStat
                       label="Arrived"
                       value={m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
@@ -1021,8 +1071,8 @@ export default function ProjectDetailPage() {
                       <th className="th">Material</th>
                       <th className="th text-right">Allocated</th>
                       <th className="th text-right">Consumed</th>
-                      <th className="th text-right">Cost rate</th>
-                      <th className="th text-right">Cost value</th>
+                      {showMoney && <th className="th text-right">Cost rate</th>}
+                      {showMoney && <th className="th text-right">Cost value</th>}
                       <th className="th">Source</th>
                       <th className="th">Reference</th>
                       <th className="th text-right">Arrived</th>
@@ -1041,8 +1091,8 @@ export default function ProjectDetailPage() {
                         </td>
                         <td className="tdn">{m.allocated ? qtyDual(m.allocated, m.unit, m.name, m.countedUnit, m.countedUnitSize) : "—"}</td>
                         <td className="tdn">{qtyDual(m.consumed, m.unit, m.name, m.countedUnit, m.countedUnitSize)}</td>
-                        <td className="tdn text-ink-500">{rateDisplay(m)}</td>
-                        <td className="tdn font-medium">{inrText(bandValueText(m))}</td>
+                        {showMoney && <td className="tdn text-ink-500">{rateDisplay(m)}</td>}
+                        {showMoney && <td className="tdn font-medium">{inrText(bandValueText(m))}</td>}
                         <td className="td text-[11px] text-ink-500">
                           {sourceLabels(m) || "—"}
                           {m.vendors.length > 0 && <div className="text-ink-400">{m.vendors.join(", ")}</div>}
@@ -1059,8 +1109,8 @@ export default function ProjectDetailPage() {
                       <td className="td font-semibold">Total</td>
                       <td className="tdn font-semibold">{qty(freeMaterials.reduce((s, m) => s + m.allocated, 0))}</td>
                       <td className="tdn font-semibold">{qty(freeMaterials.reduce((s, m) => s + m.consumed, 0))}</td>
-                      <td className="tdn" />
-                      <td className="tdn font-semibold">{inrText(sumTexts(freeMaterials.map(bandValueText)))}</td>
+                      {showMoney && <td className="tdn" />}
+                      {showMoney && <td className="tdn font-semibold">{inrText(sumTexts(freeMaterials.map(bandValueText)))}</td>}
                       <td className="td" />
                       <td className="td" />
                       <td className="tdn" />
@@ -1073,24 +1123,37 @@ export default function ProjectDetailPage() {
         )}
       </section>
 
-      <section>
+      <section className={clsx(e.boq.lines === 0 && leanHide)}>
         <SectionHeader
+          brief={lean}
           title="BOQ — bill of quantities"
           description={
             e.boq.lines
-              ? `${e.boq.lines} line items across ${boqSections.length} section${boqSections.length === 1 ? "" : "s"}${showRates ? ` · total BOQ value ${inr(boqTotal)}` : ""}`
+              ? `${e.boq.lines} line items across ${boqSections.length} section${boqSections.length === 1 ? "" : "s"}${showMoney ? ` · total BOQ value ${inr(boqTotal)}` : ""}`
               : "No BOQ lines yet."
           }
           actions={
-            canEditBoq && (
+            canEditBoq ? (
               <Button variant="secondary" size="sm" onClick={() => setModal("boq")}>
                 <Plus className="h-3.5 w-3.5" /> Add line
               </Button>
+            ) : (
+              lean && (
+                <button
+                  type="button"
+                  className="sm:hidden link text-[12.5px] inline-flex items-center gap-1"
+                  aria-expanded={showBoq}
+                  onClick={() => setShowBoq((v) => !v)}
+                >
+                  {showBoq ? "Hide" : "Show"} items
+                  <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", showBoq && "rotate-180")} />
+                </button>
+              )
             )
           }
         />
         {e.boq.lines > 0 && (
-          <div className="card overflow-hidden">
+          <div className={clsx("card overflow-hidden", !showBoq && leanHide)}>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -1099,7 +1162,7 @@ export default function ProjectDetailPage() {
                     <th className="th">Description</th>
                     <th className="th">Unit</th>
                     <th className="th text-right">Qty</th>
-                    {showRates && (
+                    {showMoney && (
                       <>
                         <th className="th text-right">Supply rate</th>
                         <th className="th text-right">Install rate</th>
@@ -1110,10 +1173,10 @@ export default function ProjectDetailPage() {
                 </thead>
                 <tbody>
                   {boqSections.map(([section, lines]) => (
-                    <SectionRows key={section} section={section} lines={lines} showRates={showRates} />
+                    <SectionRows key={section} section={section} lines={lines} showRates={showMoney} />
                   ))}
                 </tbody>
-                {showRates && (
+                {showMoney && (
                   <tfoot>
                     <tr>
                       <td className="td font-semibold" colSpan={6}>
@@ -1144,11 +1207,12 @@ export default function ProjectDetailPage() {
               )
             }
           />
-          <CostEntriesPanel costs={d.costs} />
+          <CostEntriesPanel costs={d.costs} showAmounts={showMoney} />
         </section>
 
-        <section>
+        <section className={clsx(d.transactions.length === 0 && leanHide)}>
           <SectionHeader
+            brief={lean}
             title="Recent movements"
             description="Latest stock movements recorded against this project."
             actions={
@@ -1179,13 +1243,13 @@ export default function ProjectDetailPage() {
                     <th className="th">Movement</th>
                     <th className="th">Material</th>
                     <th className="th text-right">Qty</th>
-                    <th className="th text-right">Value</th>
+                    {showMoney && <th className="th text-right">Value</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {d.transactions.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-4 py-10 text-center text-[13px] text-ink-400">
+                      <td colSpan={showMoney ? 5 : 4} className="px-4 py-10 text-center text-[13px] text-ink-400">
                         No movements yet.
                       </td>
                     </tr>
@@ -1202,7 +1266,7 @@ export default function ProjectDetailPage() {
                           {t.notes && <div className="text-[11px] text-ink-400 italic truncate max-w-[220px]">{t.notes}</div>}
                         </td>
                         <td className="tdn">{qtyDual(t.quantity, t.product?.unit, t.product?.name, t.product?.countedUnit, t.product?.countedUnitSize)}</td>
-                        <td className="tdn">{inr(t.quantity * (t.product?.purchasePrice ?? 0))}</td>
+                        {showMoney && <td className="tdn">{inr(t.quantity * (t.product?.purchasePrice ?? 0))}</td>}
                       </tr>
                     );
                   })}
@@ -1214,8 +1278,9 @@ export default function ProjectDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section>
+        <section className={clsx(d.sites.length === 0 && leanHide)}>
           <SectionHeader
+            brief={lean}
             title="Sites"
             description="Buildings and locations under this project."
             actions={
@@ -1247,8 +1312,9 @@ export default function ProjectDetailPage() {
             ))}
           </div>
         </section>
-        <section>
+        <section className={clsx(d.tasks.length === 0 && leanHide)}>
           <SectionHeader
+            brief={lean}
             title="Open tasks"
             description="Work still to do on this project."
             actions={
@@ -1310,20 +1376,22 @@ export default function ProjectDetailPage() {
           </button>
         </div>
       </Modal>
-      <Modal open={mobileDialog === "boq"} onClose={() => setMobileDialog(null)} title={spendTitle} maxWidth="max-w-xl">
-        <BoqVsActualPanel
-          e={e}
-          canEdit={canEditBoq}
-          matVarPct={matVarPct}
-          labVarPct={labVarPct}
-          onAddBoq={() => {
-            setMobileDialog(null);
-            setModal("boq");
-          }}
-        />
-      </Modal>
+      {showMoney && (
+        <Modal open={mobileDialog === "boq"} onClose={() => setMobileDialog(null)} title={spendTitle} maxWidth="max-w-xl">
+          <BoqVsActualPanel
+            e={e}
+            canEdit={canEditBoq}
+            matVarPct={matVarPct}
+            labVarPct={labVarPct}
+            onAddBoq={() => {
+              setMobileDialog(null);
+              setModal("boq");
+            }}
+          />
+        </Modal>
+      )}
       <Modal open={mobileDialog === "cost"} onClose={() => setMobileDialog(null)} title="Cost entries" maxWidth="max-w-xl">
-        <CostEntriesPanel costs={d.costs} />
+        <CostEntriesPanel costs={d.costs} showAmounts={showMoney} />
       </Modal>
 
       <ProjectFormModal open={modal === "edit"} project={p} onClose={() => setModal(null)} onSaved={closeAndReload} />

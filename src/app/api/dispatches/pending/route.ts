@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/server/db/connection";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+import { presentFor } from "@/server/services/project-access";
 
 /**
  * Dispatches that have left inventory but haven't been confirmed as arrived
@@ -36,5 +37,5 @@ export async function GET(req: NextRequest) {
     .sort({ date: -1 })
     .lean();
 
-  return successResponse({ count: rows.length, items: rows });
+  return successResponse(presentFor(user, { count: rows.length, items: rows }));
 }
