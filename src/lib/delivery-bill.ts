@@ -18,6 +18,9 @@ export interface BillLine {
   quantity: number;
   rate: number;
   gstPercent: number;
+  /** Catalogue name it was matched to, when that item is not on this order. */
+  matchedName?: string;
+  matchKind?: string;
 }
 
 export type BillMode = "pdf" | "manual" | "later";
@@ -30,6 +33,8 @@ export interface BillDraft {
   lines: BillLine[];
   fileName?: string;
   warnings: string[];
+  /** Kept on the saved bill, e.g. freight that is not one of the items. */
+  notes?: string;
 }
 
 export const emptyBill = (mode: BillMode = "pdf"): BillDraft => ({ mode, invoiceNo: "", billDate: "", lines: [], warnings: [] });

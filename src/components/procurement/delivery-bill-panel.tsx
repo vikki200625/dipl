@@ -5,6 +5,7 @@ import { AlertTriangle, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormInput } from "@/components/ui/form-field";
 import { clsx } from "clsx";
+import { inrExact } from "@/lib/format";
 import type { BillDraft, BillLine, BillMode } from "@/lib/delivery-bill";
 
 /** What a PDF read gives back, in the shape the dialog needs. */
@@ -14,6 +15,9 @@ export interface ReadBill {
   challanNo?: string;
   lines: BillLine[];
   warnings: string[];
+  notes: string[];
+  /** Freight and the like, worded for the saved bill. */
+  charges?: string;
 }
 
 const MODES: { id: BillMode; label: string }[] = [
@@ -60,20 +64,24 @@ export function DeliveryBillPanel({
         return;
       }
       const d = json.data as {
-        parsed: { invoiceNo?: string; invoiceDate?: string; challanNo?: string; warnings?: string[] };
-        lines: { productId?: string; description?: string; quantity: number; rate: number; gstPercent: number }[];
-        reconciliation?: { issues?: string[] };
+        parsed: { invoiceNo?: string; invoiceDate?: string; challanNo?: string; charges?: { name: string; amount: number }[]; warnings?: string[] };
+        lines: { productId?: string; description?: string; matchedName?: string; matchKind?: string; quantity: number; rate: number; gstPercent: number }[];
+        notes?: string[];
       };
       const lines: BillLine[] = d.lines.map((l) => ({
         productId: l.productId,
         description: l.description,
+        matchedName: l.matchedName,
+        matchKind: l.matchKind,
         quantity: Number(l.quantity) || 0,
         rate: Number(l.rate) || 0,
         gstPercent: Number.isFinite(Number(l.gstPercent)) ? Number(l.gstPercent) : 18,
       }));
-      const warnings = [...(d.parsed.warnings ?? []), ...(d.reconciliation?.issues ?? [])];
-      onRead({ invoiceNo: d.parsed.invoiceNo, invoiceDate: d.parsed.invoiceDate, challanNo: d.parsed.challanNo, lines, warnings });
-      setNote(`Read ${lines.length} item${lines.length === 1 ? "" : "s"} from the bill — check the quantities below.`);
+      const warnings = d.parsed.warnings ?? [];
+      const notes = d.notes ?? [];
+      const charges = d.parsed.charges?.length ? `Charges not in the items: ${d.parsed.charges.map((c) => `${c.name} ${inrExact(c.amount)}`).join(", ")}` : undefined;
+      onRead({ invoiceNo: d.parsed.invoiceNo, invoiceDate: d.parsed.invoiceDate, challanNo: d.parsed.challanNo, lines, warnings, notes, charges });
+      setNote([`Read ${lines.length} item${lines.length === 1 ? "" : "s"} from the bill — check the quantities below.`, ...notes].join(" "));
     } catch {
       setNote("Could not read that PDF. You can type the bill in instead.");
     } finally {

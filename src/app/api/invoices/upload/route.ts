@@ -1,18 +1,26 @@
 import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
-import { extractPdfPages, linesFromPages, parseSupplierInvoice, matchParsedInvoice, samePoRef } from "@/server/services/invoice-pdf";
-import { PrimaryOrder } from "@/server/models/primary-order";
+import { extractPdfPages, linesFromPages, parseSupplierInvoice } from "@/server/services/invoice-pdf";
+import { aiReadInvoice, mergeReading } from "@/server/services/invoice-ai";
+import { matchParsedInvoice } from "@/server/services/invoice-match";
+import { aiConfigured } from "@/server/services/ai-client";
 import mongoose from "mongoose";
 
 export const runtime = "nodejs";
 
+/** Reading and matching call the AI, which can take several seconds each. */
+export const maxDuration = 60;
+
+/** Time allowed for the AI in one upload; after this the built-in reader's answer is used. */
+const AI_BUDGET_MS = 40_000;
+
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /**
- * Read a supplier invoice PDF (Cavitak TAX INVOICE format) and return the
- * parsed header + lines, matched to the vendor, the PO named in
- * "Customer Ref No" and the catalogue, plus the PO shortage picture.
+ * Read a supplier invoice PDF and return the parsed header + lines, matched to
+ * the vendor, the catalogue and the PO, plus the PO shortage picture. The PO is
+ * the order sent as `primaryOrder` when there is one, else the one the bill names.
  * Read-only: nothing is saved — the capture form confirms it first.
  */
 export async function POST(req: NextRequest) {
@@ -48,20 +56,16 @@ export async function POST(req: NextRequest) {
         "UNREADABLE_PDF",
         422
       );
-    const parsed = parseSupplierInvoice(lines, pages);
+    const deadline = Date.now() + AI_BUDGET_MS;
+    let parsed = parseSupplierInvoice(lines, pages);
+    const reading = await aiReadInvoice(pages.map((p) => p.map((l) => l.text)), deadline, parsed.taxableTotal);
+    if (reading) parsed = mergeReading(parsed, reading, lines);
+    else if (await aiConfigured())
+      parsed.warnings = [...(parsed.warnings ?? []), "The AI reader is busy, so only the basic reading was done. Check every field, or upload the bill again in a minute."];
     if (!parsed.invoiceNo && parsed.lines.length === 0)
       return errorResponse("Could not read an invoice number or any item lines from that PDF — is it a supplier TAX INVOICE?", "UNREADABLE_PDF", 422);
-    // Receiving a specific order: that order is the PO, even if the bill does not print its number.
-    // If the bill names a different PO, say so rather than quietly matching the wrong one.
-    if (forOrder && mongoose.isValidObjectId(forOrder)) {
-      const order = await PrimaryOrder.findOne({ _id: forOrder, isDeleted: { $ne: true } }).select("orderNo").lean<{ orderNo: string }>();
-      if (order) {
-        if (!parsed.customerRefNo) parsed.customerRefNo = order.orderNo;
-        else if (!samePoRef(parsed.customerRefNo, order.orderNo))
-          parsed.warnings = [...(parsed.warnings ?? []), `This bill refers to PO ${parsed.customerRefNo}, but you are receiving ${order.orderNo}. Check it is the right bill.`];
-      }
-    }
-    const match = await matchParsedInvoice(parsed);
+    const { matchWarnings, ...match } = await matchParsedInvoice(parsed, { orderId: mongoose.isValidObjectId(forOrder) ? forOrder : undefined, deadline });
+    if (matchWarnings.length) parsed.warnings = [...matchWarnings, ...(parsed.warnings ?? [])];
     return successResponse({ parsed, ...match });
   } catch (err) {
     console.error("Invoice PDF upload failed:", err);

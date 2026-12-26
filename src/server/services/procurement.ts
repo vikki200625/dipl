@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 import { Product } from "@/server/models/product";
+import { Material } from "@/server/models/material";
+import { receiveIntoStock } from "@/server/services/receive-stock";
 import { recordMovement } from "@/server/services/movements";
 import { PurchaseOrder, type IPoLine, type PoStatus } from "@/server/models/purchase-order";
 import { VendorInvoice, type IInvoiceLine } from "@/server/models/vendor-invoice";
@@ -28,6 +30,21 @@ export function invoiceTotals(lines: Pick<IInvoiceLine, "quantity" | "rate" | "g
 export class PostingError extends Error {}
 
 /**
+ * Which catalogue each item on a bill without a logistics order belongs to: the inventory (Material), or the
+ * older SKU master (Product). Returns null when an item is in neither.
+ */
+export async function resolveItemModels(ids: string[]): Promise<Map<string, "Product" | "Material"> | null> {
+  const wanted = [...new Set(ids)];
+  const [materials, products] = await Promise.all([
+    Material.find({ _id: { $in: wanted } }).select("_id").lean<{ _id: unknown }[]>(),
+    Product.find({ _id: { $in: wanted } }).select("_id").lean<{ _id: unknown }[]>(),
+  ]);
+  const found = new Map<string, "Product" | "Material">(products.map((p) => [String(p._id), "Product"]));
+  for (const m of materials) found.set(String(m._id), "Material");
+  return wanted.every((id) => found.has(id)) ? found : null;
+}
+
+/**
  * Posts an invoice's stock movements, product prices and PO receivedQty.
  *
  * There is no multi-document transaction available here (standalone MongoDB,
@@ -51,7 +68,8 @@ export async function postInvoice(invoiceId: string, userId: string) {
   const invoice = claimed as unknown as {
     _id: mongoose.Types.ObjectId;
     invoiceNo: string;
-    warehouse: mongoose.Types.ObjectId;
+    vendor: mongoose.Types.ObjectId;
+    warehouse?: mongoose.Types.ObjectId;
     purchaseOrder?: mongoose.Types.ObjectId;
     lines: IInvoiceLine[];
     postedLineIndex: number;
@@ -61,17 +79,33 @@ export async function postInvoice(invoiceId: string, userId: string) {
   try {
     for (let i = invoice.postedLineIndex; i < invoice.lines.length; i++) {
       const line = invoice.lines[i];
-      await recordMovement({
-        type: "purchase",
-        product: String(line.product),
-        warehouse: String(invoice.warehouse),
-        quantity: line.quantity,
-        referenceType: "VendorInvoice",
-        referenceId: String(invoice._id),
-        notes: `Invoice ${invoice.invoiceNo}`,
-        userId,
-      });
-      await Product.updateOne({ _id: line.product }, { $set: { purchasePrice: line.rate } });
+      if (line.itemModel === "Material") {
+        // The inventory proper: same effect as receiving a purchase order into the godown.
+        const material = await Material.findById(line.product).select("productId sheet category").lean<{ _id: mongoose.Types.ObjectId; productId: string; sheet?: string; category: string }>();
+        if (!material) throw new PostingError(`Line ${i + 1}: that item is no longer in the inventory`);
+        await receiveIntoStock({
+          material: material._id,
+          productId: material.productId,
+          sheet: material.sheet || material.category,
+          quantity: line.quantity,
+          rate: line.rate,
+          referenceNo: `Bill ${invoice.invoiceNo}`,
+          vendor: invoice.vendor,
+          receivedAt: new Date(),
+        });
+      } else {
+        await recordMovement({
+          type: "purchase",
+          product: String(line.product),
+          warehouse: String(invoice.warehouse),
+          quantity: line.quantity,
+          referenceType: "VendorInvoice",
+          referenceId: String(invoice._id),
+          notes: `Invoice ${invoice.invoiceNo}`,
+          userId,
+        });
+        await Product.updateOne({ _id: line.product }, { $set: { purchasePrice: line.rate } });
+      }
       await VendorInvoice.updateOne({ _id: invoice._id }, { $set: { postedLineIndex: i + 1 } });
     }
 

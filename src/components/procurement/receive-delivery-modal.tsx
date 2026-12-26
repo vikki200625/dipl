@@ -10,7 +10,8 @@ import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inr, shortDate } from "@/lib/format";
 import { ReceiveLinesTable } from "@/components/procurement/receive-lines-table";
 import { DeliveryBillPanel, type ReadBill } from "@/components/procurement/delivery-bill-panel";
-import { allocateBill, emptyBill, invoiceLinesFor, type BillDraft } from "@/lib/delivery-bill";
+import { BillLineMatches } from "@/components/procurement/bill-line-matches";
+import { allocateBill, emptyBill, invoiceLinesFor, type BillDraft, type BillLine } from "@/lib/delivery-bill";
 
 export interface ReceiveLine {
   lineId?: string;
@@ -221,27 +222,34 @@ function ReceiveDeliveryModalInner({
       lines: read.lines,
       fileName: "Bill PDF read",
       warnings: read.warnings,
+      notes: read.charges,
     }));
     if (read.challanNo) setChallanNumber((c) => c || read.challanNo!);
-    const { byKey, notOnOrder } = allocateBill(order.lines, read.lines);
+    applyBillLines(read.lines);
+  }
+
+  /** Spread the bill's quantities over the order's lines, after a PDF is read or an item is picked by hand. */
+  function applyBillLines(billLines: BillLine[]) {
+    const { byKey } = allocateBill(order.lines, billLines);
     const status: Record<string, { qty: number; status: string }> = {};
     byKey.forEach((r, key) => (status[key] = { qty: r.billedQty, status: r.status }));
     setBilledByKey(status);
-    if (!billOnly) {
-      setReceiveNow((prev) => {
-        const next = { ...prev };
-        order.lines.forEach((l, i) => {
-          const key = keyOf(l, i);
-          next[key] = String(byKey.get(key)?.billedQty ?? 0);
-        });
-        return next;
+    if (billOnly) return;
+    setReceiveNow((prev) => {
+      const next = { ...prev };
+      order.lines.forEach((l, i) => {
+        const key = keyOf(l, i);
+        next[key] = String(byKey.get(key)?.billedQty ?? 0);
       });
-    }
-    if (notOnOrder > 0)
-      setBill((b) => ({
-        ...b,
-        warnings: [...b.warnings, `${notOnOrder} line${notOnOrder === 1 ? "" : "s"} on the bill ${notOnOrder === 1 ? "is" : "are"} not items on this order and will not be saved against it.`],
-      }));
+      return next;
+    });
+  }
+
+  /** Someone said which item on this order a bill line is. */
+  function pickBillItem(index: number, material: string) {
+    const lines = bill.lines.map((l, i) => (i === index ? { ...l, productId: material || undefined, matchKind: undefined } : l));
+    setBill((b) => ({ ...b, lines }));
+    applyBillLines(lines);
   }
 
   /** What the bill being saved should cover, per order line. */
@@ -270,7 +278,7 @@ function ReceiveDeliveryModalInner({
     }
     const lines = invoiceLinesFor({ mode: bill.mode, bill: bill.lines, order: order.lines, coverQty: coverQty(), gstPercent: order.gstPercent ?? 18 });
     if (lines.length === 0) {
-      setError(billOnly ? "There is nothing left on this order that a bill still needs to cover." : "None of the bill's items are on this order — check the PDF, or type the bill in.");
+      setError(billOnly ? "There is nothing left on this order that a bill still needs to cover." : "None of the bill's items are linked to this order yet — pick the matching item next to each bill line, or type the bill in.");
       return null;
     }
     const res = await apiPost("/api/invoices", {
@@ -281,6 +289,7 @@ function ReceiveDeliveryModalInner({
       receivedBy: receivedBy.trim(),
       receivedAt: receivedAt || undefined,
       challanNumber: challanNumber.trim() || undefined,
+      notes: bill.mode === "pdf" ? bill.notes : undefined,
       captureMethod: bill.mode === "pdf" && bill.lines.length ? "upload" : "manual",
       lines,
     });
@@ -379,6 +388,9 @@ function ReceiveDeliveryModalInner({
           disabled={saving || !!savedInvoiceId}
           allowLater={!billOnly}
         />
+        {bill.mode === "pdf" && bill.lines.length > 0 && (
+          <BillLineMatches lines={bill.lines} order={order.lines} onPick={pickBillItem} disabled={saving || !!savedInvoiceId} />
+        )}
 
         {!billOnly && (
           <>

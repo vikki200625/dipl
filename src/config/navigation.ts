@@ -34,6 +34,7 @@ import {
   Store,
   Trash2,
   Shuffle,
+  KeyRound,
   type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "./permissions";
@@ -220,6 +221,7 @@ export const navigation: NavGroup[] = [
       { label: "Team", href: "/team", icon: Users, permission: "employee.view" },
       { label: "Users", href: "/admin/users", icon: UserCog, permission: "user.view" },
       { label: "Roles & permissions", href: "/admin/roles", icon: Shield, permission: "role.view" },
+      { label: "AI settings", href: "/admin/ai", icon: KeyRound, permission: "settings.edit" },
       { label: "Audit trail", href: "/admin/audit-logs", icon: ScrollText, permission: "audit.view" },
     ],
   },

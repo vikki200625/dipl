@@ -25,7 +25,7 @@ interface Invoice {
   purchaseOrder?: { _id: string; poNumber: string };
   primaryOrder?: { orderNo: string; destination?: "inventory" | "project"; project?: { _id: string; name: string } };
   warehouse?: { _id: string; name: string };
-  lines: { product?: { _id: string; sku: string; name: string; size?: string; unit: string }; quantity: number; rate: number; gstPercent: number; primaryOrderLine?: string }[];
+  lines: { product?: { _id: string; sku: string; name: string; size?: string; unit: string }; quantity: number; rate: number; gstPercent: number; primaryOrderLine?: string; billText?: string }[];
   taxable: number;
   gst: number;
   total: number;
@@ -54,7 +54,7 @@ interface PoShortageLine {
 }
 
 interface UploadResult {
-  parsed: { invoiceNo?: string; invoiceDate?: string; customerRefNo?: string; sellerName?: string; challanNo?: string; warnings?: string[] };
+  parsed: { invoiceNo?: string; invoiceDate?: string; customerRefNo?: string; sellerName?: string; challanNo?: string; charges?: { name: string; amount: number }[]; warnings?: string[] };
   vendor?: { _id: string; vendorName: string };
   purchaseOrder?: { _id: string; poNumber: string; source: "purchase" | "primary"; destination?: string; projectName?: string };
   poLines: { lineId?: string; productId: string; sku?: string; name: string; quantity: number; receivedQty: number; rate: number }[];
@@ -68,7 +68,10 @@ interface UploadResult {
     sku?: string;
     matchedName?: string;
     matchKind?: string;
+    matchedSize?: string;
+    suggestions?: { productId: string; sku: string; name: string; size?: string; unit?: string }[];
   }[];
+  notes?: string[];
   shortage: PoShortageLine[];
   shortItemCount: number;
 }
@@ -126,7 +129,7 @@ const refId = (r: { _id: string } | string | undefined) => (typeof r === "string
  * logistics order kept in the materials pool, or the warehouse picked on a standalone bill. */
 function destinationLabel(inv: Invoice): string {
   if (inv.primaryOrder) return inv.primaryOrder.destination === "project" ? inv.primaryOrder.project?.name ?? "Project" : "DIPL Godown";
-  return inv.warehouse?.name ?? "—";
+  return inv.warehouse?.name ?? "DIPL Godown";
 }
 
 /**
@@ -418,6 +421,7 @@ function CaptureModal({
         gstPercent: String(l.gstPercent),
         primaryOrderLine: l.primaryOrderLine,
         size: l.product?.size,
+        billText: l.billText,
       }))
     );
   }
@@ -545,6 +549,8 @@ function CaptureModal({
     try {
       const fd = new FormData();
       fd.append("file", file);
+      // An order already chosen here is the one this bill is for, whatever PO number the supplier printed.
+      if (form.purchaseOrder) fd.append("primaryOrder", form.purchaseOrder);
       const res = await fetch("/api/invoices/upload", { method: "POST", body: fd });
       const json = await res.json().catch(() => null);
       if (!json || json.success === false) {
@@ -589,9 +595,12 @@ function CaptureModal({
           _id: l.productId!,
           sku: l.sku ?? "",
           name: l.matchedName ?? l.description,
+          size: l.matchedSize,
           unit: l.uom ?? "Nos",
           purchasePrice: l.rate,
         }));
+      const suggestedSkus = got.lines.flatMap((l) => l.suggestions ?? []).map((s) => ({ _id: s.productId, sku: s.sku, name: s.name, size: s.size, unit: s.unit ?? "Nos" }));
+      if (suggestedSkus.length) setProducts((prev) => mergeSkus(prev, suggestedSkus));
       if (matchedSkus.length) setProducts((prev) => mergeSkus(prev, matchedSkus));
 
       const lineIdByProduct = new Map(got.poLines.filter((l) => l.lineId).map((l) => [l.productId, l.lineId!]));
@@ -604,6 +613,8 @@ function CaptureModal({
               gstPercent: String(l.gstPercent),
               primaryOrderLine: l.productId ? lineIdByProduct.get(l.productId) : undefined,
               billText: l.description,
+              matchKind: l.matchKind,
+              suggestions: l.suggestions,
             }))
           : [blankLine()]
       );
@@ -612,9 +623,15 @@ function CaptureModal({
         invoiceNo: got.parsed.invoiceNo ?? f.invoiceNo,
         date: got.parsed.invoiceDate ?? f.date,
         vendor: got.vendor?._id ?? f.vendor,
-        purchaseOrder: got.purchaseOrder?._id ?? "",
+        purchaseOrder: got.purchaseOrder?._id ?? (got.vendor && got.vendor._id !== f.vendor ? "" : f.purchaseOrder),
         challanNumber: got.parsed.challanNo ?? f.challanNumber,
-        notes: got.parsed.customerRefNo ? `Customer Ref ${got.parsed.customerRefNo}` : f.notes,
+        notes:
+          [
+            got.parsed.customerRefNo ? `Customer Ref ${got.parsed.customerRefNo}` : "",
+            got.parsed.charges?.length ? `Charges not in the items: ${got.parsed.charges.map((c) => `${c.name} ${inrExact(c.amount)}`).join(", ")}` : "",
+          ]
+            .filter(Boolean)
+            .join(". ") || f.notes,
       }));
       // Billed-so-far per PO line: the server's receivedQty is min(ordered, billed) for logistics POs.
       setPoBilled(new Map(got.poLines.filter((l) => l.lineId).map((l) => [l.lineId!, l.receivedQty])));
@@ -624,13 +641,14 @@ function CaptureModal({
           got.purchaseOrder
             ? `Read ${got.lines.length} item(s) from the PDF against PO ${got.purchaseOrder.poNumber}.`
             : got.parsed.customerRefNo
-              ? `Read ${got.lines.length} item(s) from the PDF. Customer Ref ${got.parsed.customerRefNo} is not a PO on record — pick the PO below to see what's short.`
+              ? `Read ${got.lines.length} item(s) from the PDF. The bill prints PO ${got.parsed.customerRefNo}, which is not an order with this supplier. Pick the PO below, or leave it empty if there is none.`
               : `Read ${got.lines.length} item(s) from the PDF.`,
-          unmatched.length ? `${unmatched.length} item(s) need a SKU picked manually (highlighted in Lines below).` : "",
+          unmatched.length ? `${unmatched.length} item(s) are not in the inventory — pick the closest one shown in Lines below.` : "",
+          ...(got.notes ?? []),
           got.parsed.warnings?.length ? `Please verify: ${got.parsed.warnings.join(" ")}` : "",
         ]
           .filter(Boolean)
-          .join(" ")
+          .join("\n")
       );
     } catch {
       setError("Could not read that PDF — check the connection and try again.");
@@ -715,8 +733,12 @@ function CaptureModal({
   }
 
   async function save(post: boolean) {
-    setSaving(true);
     setError("");
+    // Never drop goods silently: a line with a quantity but no item would vanish from the saved bill.
+    const unpicked = lines.map((l, i) => (!l.product && Number(l.quantity) > 0 ? i + 1 : 0)).filter(Boolean);
+    if (unpicked.length)
+      return setError(`Line ${unpicked.join(", ")} ${unpicked.length === 1 ? "has" : "have"} no item picked. Pick the item, or remove the line if it should not be saved.`);
+    setSaving(true);
     // A zero quantity means "not received/invoiced this time" — the line is
     // dropped from this bill and stays pending on the PO (remaining-to-bill
     // is recomputed from stored invoice lines next time the PO is picked).
@@ -792,7 +814,7 @@ function CaptureModal({
           </span>
         </div>
       )}
-      {uploadNote && <p className="mb-4 text-[12.5px] text-ink-600">{uploadNote}</p>}
+      {uploadNote && <p className="mb-4 whitespace-pre-line text-[12.5px] text-ink-600">{uploadNote}</p>}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <FormSelect
           label="Supplier"
@@ -827,7 +849,8 @@ function CaptureModal({
             </option>
           ))}
         </FormSelect>
-        {isLogistics ? (
+        {/* Inventory stock is one godown pool; only an old-style PO keeps stock per warehouse. */}
+        {isLogistics || selectedPo?.source !== "purchase" ? (
           <FormInput
             label="Received into"
             // Picking the order already fills this — fall back to the invoice's own
@@ -994,9 +1017,9 @@ function ReviewModal({
                   Edit
                 </Button>
               )}
-              {invoice.status === "draft" && canPost && (
+              {(invoice.status === "draft" || invoice.status === "posting_failed") && canPost && (
                 <Button onClick={post} disabled={busy}>
-                  {busy ? "Posting…" : "Confirm & post to stock"}
+                  {busy ? "Posting…" : invoice.status === "posting_failed" ? "Try posting again" : "Confirm & post to stock"}
                 </Button>
               )}
             </div>

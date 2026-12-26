@@ -82,7 +82,7 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
     ? inv.primaryOrder.destination === "project"
       ? inv.primaryOrder.project?.name ?? "Project"
       : "DIPL Godown"
-    : inv.warehouse?.name ?? "—";
+    : inv.warehouse?.name ?? "DIPL Godown";
 
   return (
     <div className="space-y-8">

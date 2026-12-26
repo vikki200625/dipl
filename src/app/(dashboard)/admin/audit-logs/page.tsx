@@ -25,6 +25,7 @@ const moduleOptions = [
   { value: "tasks", label: "Tasks" },
   { value: "users", label: "Users" },
   { value: "roles", label: "Roles" },
+  { value: "ai_settings", label: "AI settings" },
   { value: "service_requests", label: "Service Requests" },
 ];
 

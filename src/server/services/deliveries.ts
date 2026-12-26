@@ -3,10 +3,8 @@ import { after } from "next/server";
 import { PrimaryOrder, type IPrimaryOrderLine } from "@/server/models/primary-order";
 import { DeliveryReceipt } from "@/server/models/delivery-receipt";
 import { VendorInvoice } from "@/server/models/vendor-invoice";
-import { InventoryLog } from "@/server/models/inventory-log";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
-import { receiveLot } from "@/server/services/stock-lots";
-import { refreshStockValue } from "@/server/services/stock-value";
+import { receiveIntoStock } from "@/server/services/receive-stock";
 import { settlePendingWithVendorDelivery } from "@/server/services/shortages";
 import * as X from "@/lib/exact-money";
 import { notifyInTransit } from "@/server/services/whatsapp";
@@ -186,41 +184,16 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
     // ships that lot and waits for site confirmation, exactly as before.
     if (order.destination === "inventory") {
       for (const line of receiptLines) {
-        const existing = await InventoryLog.findOne({ material: line.material });
-        // The item's price is the latest receipt's exact rate — never a blend of everything held.
-        // What each batch cost lives on its own lot (created below).
-        const rateText = X.toText(X.assertStorable(X.exact(line.rate)));
-        if (existing) {
-          await InventoryLog.updateOne(
-            { _id: existing._id },
-            {
-              $inc: { quantity: line.quantity, quantityToDispatch: line.quantity },
-              $set: { purchasePrice: line.rate, purchasePriceExact: rateText, addedAt: now },
-            }
-          );
-        } else {
-          await InventoryLog.create({
-            material: line.material,
-            productId: line.productId,
-            sheet: order.destination,
-            quantity: line.quantity,
-            quantityToDispatch: line.quantity,
-            purchasePrice: line.rate,
-            purchasePriceExact: rateText,
-            totalValue: 0,
-            addedAt: now,
-          });
-        }
-        await receiveLot({
+        await receiveIntoStock({
           material: line.material,
           productId: line.productId,
+          sheet: order.destination,
           quantity: line.quantity,
           rate: line.rate,
           referenceNo: order.orderNo,
           vendor: order.vendor,
           receivedAt: now,
         });
-        await refreshStockValue(line.material);
       }
     } else if (order.destination === "project" && order.project) {
       const logs = receiptLines.map((line) => ({

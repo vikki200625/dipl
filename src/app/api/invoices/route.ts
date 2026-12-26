@@ -4,8 +4,6 @@ import { connectDB } from "@/server/db/connection";
 import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { PurchaseOrder } from "@/server/models/purchase-order";
 import { PrimaryOrder } from "@/server/models/primary-order";
-import { Product } from "@/server/models/product";
-import { Material } from "@/server/models/material";
 import { Challan } from "@/server/models/challan";
 import { Vendor } from "@/server/models/vendor";
 import {
@@ -16,9 +14,9 @@ import {
   parsePaginationParams,
   searchCondition,
 } from "@/lib/api-utils";
-import { learnAliases } from "@/server/services/invoice-pdf";
+import { learnAliases } from "@/server/services/invoice-match";
 import { createAuditLog } from "@/lib/audit";
-import { invoiceTotals, postInvoice, PostingError } from "@/server/services/procurement";
+import { invoiceTotals, postInvoice, PostingError, resolveItemModels } from "@/server/services/procurement";
 
 /** Keep only the numeric shortage snapshot fields an uploaded bill carries. */
 function sanitizeShortage(v: unknown) {
@@ -137,10 +135,6 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Receiving warehouse is required for stock-posting; logistics-linked invoices are record-only.
-  if (!mongoose.isValidObjectId(body.warehouse) && !primaryOrderId)
-    return errorResponse("Choose the receiving warehouse", "VALIDATION_ERROR", 400);
-
   const mapped: Array<{
     product: string | undefined;
     itemModel: "Product" | "Material";
@@ -152,9 +146,8 @@ export async function POST(req: NextRequest) {
   }> = (Array.isArray(body.lines) ? body.lines : []).map(
     (l: { product?: string; billText?: unknown; quantity?: unknown; rate?: unknown; gstPercent?: unknown; primaryOrderLine?: unknown }) => ({
       product: l.product,
-      billText: typeof l.billText === "string" ? l.billText : undefined,
-      // Logistics-linked invoices are keyed to the real Material catalogue; standalone ones to Product.
-      itemModel: primaryOrderId ? "Material" : "Product",
+      billText: typeof l.billText === "string" && l.billText.trim() ? l.billText.trim().slice(0, 300) : undefined,
+      itemModel: "Material", // settled below, once the items are looked up
       quantity: Number(l.quantity),
       rate: Number(l.rate),
       gstPercent: l.gstPercent === undefined || l.gstPercent === "" ? 18 : Number(l.gstPercent),
@@ -188,11 +181,13 @@ export async function POST(req: NextRequest) {
   }
 
   if (lines.length) {
-    // Logistics-linked invoices are keyed to the real Material catalogue; standalone ones to Product.
-    const itemModel = primaryOrderId ? Material : Product;
-    const itemCount = await itemModel.countDocuments({ _id: { $in: lines.map((l: { product?: string }) => l.product) } });
-    if (itemCount !== new Set(lines.map((l: { product?: string }) => l.product)).size)
+    const models = await resolveItemModels(lines.map((l) => String(l.product)));
+    if (!models || (primaryOrderId && [...models.values()].includes("Product")))
       return errorResponse("One or more items no longer exist", "VALIDATION_ERROR", 400);
+    for (const l of lines) l.itemModel = models.get(String(l.product))!;
+    // Inventory items go into the one godown pool; only the older SKU master keeps stock per warehouse.
+    if ([...models.values()].includes("Product") && !mongoose.isValidObjectId(body.warehouse))
+      return errorResponse("Choose the receiving warehouse", "VALIDATION_ERROR", 400);
   }
 
   // Tie each invoice line back to a PO line. An explicit primaryOrderLine wins;

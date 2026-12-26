@@ -23,7 +23,13 @@ export interface LineDraft {
   size?: string;
   /** The wording printed on the supplier's bill, kept so the choice can be remembered for that supplier. */
   billText?: string;
+  /** "ai" | "model" | "fuzzy" when the item was judged rather than known, so it is flagged for a check. */
+  matchKind?: string;
+  /** Closest inventory items, offered when the bill's item is not in the inventory. */
+  suggestions?: { productId: string; sku: string; name: string; size?: string }[];
 }
+
+const JUDGED = new Set(["ai", "model", "fuzzy"]);
 
 export const blankLine = (): LineDraft => ({ product: "", quantity: "", rate: "", gstPercent: "18" });
 
@@ -79,6 +85,7 @@ export function LineEditor({
                         const np = products.find((x) => x._id === e.target.value);
                         update(i, {
                           product: e.target.value,
+                          matchKind: undefined,
                           rate: l.rate || (np?.purchasePrice ? String(Math.round(np.purchasePrice * 100) / 100) : ""),
                         });
                       }}
@@ -92,6 +99,28 @@ export function LineEditor({
                       ))}
                     </select>
                     {(p?.size || l.size) && <div className="mt-1 text-[11px] text-ink-400">Size: {p?.size || l.size}</div>}
+                    {l.billText && (
+                      <div className="mt-1 text-[11px] text-ink-500">
+                        On the bill: {l.billText}
+                        {l.product && JUDGED.has(l.matchKind ?? "") && <span className="ml-1 font-medium text-warn">· matched automatically, please check</span>}
+                      </div>
+                    )}
+                    {!l.product && !!l.billText && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="font-medium text-warn">{l.suggestions?.length ? "No exact item in inventory. Closest:" : "Nothing similar in inventory. Pick an item or remove the line."}</span>
+                        {l.suggestions?.map((s) => (
+                          <button
+                            key={s.productId}
+                            type="button"
+                            onClick={() => update(i, { product: s.productId, matchKind: undefined })}
+                            className="rounded-md border border-paper-200 bg-white px-2 py-0.5 text-left text-ink-700 hover:bg-paper-100"
+                          >
+                            {s.sku} · {s.name}
+                            {s.size ? ` · ${s.size}` : ""}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td className="px-2 py-1.5">
                     <input

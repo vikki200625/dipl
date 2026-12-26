@@ -148,6 +148,17 @@ function cellsOf(line: PositionedLine, columns: Column[]): Map<Role, string> {
   return out;
 }
 
+/** Freight, loading and the like: billed, but never stock. */
+export const isCharge = (description: string) =>
+  /^\W*(?:(?:to|add|less)\s*:?\s*)?(?:tran?s?ports?(?:ation)?|freight|loading|unloading|packing|packaging|forwarding|cartage|courier|octroi|insurance|handling|delivery|hamali|round(?:ing|ed)?\s*-?off)\b[\w\s&/+.-]*$/i.test(description) &&
+  (/\b(charges?|chgs?|exp(?:enses?)?|off|freight|cartage|hamali|octroi)\b/i.test(description) || !/\d/.test(description));
+
+/** A summary row under the goods ("TRANPORT CHARGES 600.00", "ROUND OFF 0.02"): the table is over. */
+export const isSummaryRow = (row: string) => {
+  const m = row.match(/^(.*?)[\s₹]*-?[\d,]+\.\d{2}\s*$/);
+  return !!m && (isCharge(m[1].trim()) || /^(?:output\b|input\b|[csi]gst\b|tcs\b|less\b|discount\b|round)/i.test(m[1].trim()));
+};
+
 const UOM_TOKEN = /\b(NOS|PCS|PC|KG|MTR|MTRS|LTR|LTRS|SET|SETS|BOX|PKT|RLL|ROLL|MT|FT|INCH|DOZ|GRAM|GM)\b/i;
 
 export function parseGenericInvoiceLines(pages: PositionedLine[][]): { lines: ParsedInvoiceLine[]; warnings: string[] } | null {
@@ -173,7 +184,8 @@ export function parseGenericInvoiceLines(pages: PositionedLine[][]): { lines: Pa
     const igst = firstNumber(cells.get("igst") ?? "");
     const gstpct = firstNumber(cells.get("gstpct") ?? "");
     const gstPercent = Number.isFinite(igst) ? igst : Number.isFinite(cgst) || Number.isFinite(sgst) ? (cgst || 0) + (sgst || 0) : Number.isFinite(gstpct) ? gstpct : 0;
-    const description = (cells.get("desc") ?? "").trim();
+    // The serial number can fall inside the description column ("1 M.S. Fire Hose Reel Drum").
+    const description = (cells.get("desc") ?? "").trim().replace(new RegExp(`^${lines.length + 1}\\s+(?=[A-Za-z0-9])`), "");
     if (!description) return false;
     const row: ParsedInvoiceLine = {
       description,
@@ -197,7 +209,7 @@ export function parseGenericInvoiceLines(pages: PositionedLine[][]): { lines: Pa
     for (let i = p === header.page ? header.line + 1 : 0; i < pageLines.length; i++) {
       const line = pageLines[i];
       if (/DESCRIPTION/i.test(line.text) && /QTY|QUANTITY/i.test(line.text)) continue; // header row / repeated header on next page
-      if (STOP_RE.test(line.text)) break outer;
+      if (STOP_RE.test(line.text) || isSummaryRow(line.text)) break outer;
       const cells = cellsOf(line, columns);
       if (finishRow(cells, line.text)) continue;
       // Description wrapped onto its own printed line (only the description column has text).

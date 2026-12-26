@@ -9,6 +9,8 @@ export interface IInvoiceLine {
   quantity: number;
   rate: number;
   gstPercent: number;
+  /** The supplier's own wording for this item, as printed on the bill. */
+  billText?: string;
 }
 
 /** One PO line's position at the moment an uploaded invoice was captured. */
@@ -73,6 +75,7 @@ const InvoiceLineSchema = new Schema<IInvoiceLine>(
     quantity: { type: Number, required: true, min: 0 },
     rate: { type: Number, required: true, min: 0 },
     gstPercent: { type: Number, default: 18, min: 0, max: 28 },
+    billText: { type: String, trim: true, maxlength: 300 },
   },
   { _id: false }
 );

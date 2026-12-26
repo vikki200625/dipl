@@ -11,6 +11,7 @@ export { Warehouse, type IWarehouse } from "./warehouse";
 export { Inventory, type IInventory } from "./inventory";
 export { StockTransaction, type IStockTransaction } from "./stock-transaction";
 export { AuditLog, type IAuditLog } from "./audit-log";
+export { AiKey, type IAiKey } from "./ai-key";
 export { Task, type ITask } from "./task";
 export { SiteVisit, type ISiteVisit } from "./site-visit";
 export { ServiceRequest, type IServiceRequest } from "./service-request";

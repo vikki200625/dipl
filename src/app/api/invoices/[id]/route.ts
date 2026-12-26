@@ -4,14 +4,16 @@ import { connectDB } from "@/server/db/connection";
 import { VendorInvoice, type IInvoiceLine } from "@/server/models/vendor-invoice";
 import { PurchaseOrder } from "@/server/models/purchase-order";
 import { PrimaryOrder } from "@/server/models/primary-order";
-import { Product } from "@/server/models/product";
 import { Material } from "@/server/models/material";
 import { DeliveryReceipt } from "@/server/models/delivery-receipt";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
-import { invoiceTotals, postInvoice, PostingError } from "@/server/services/procurement";
+import { learnAliases } from "@/server/services/invoice-match";
+import { invoiceTotals, postInvoice, PostingError, resolveItemModels } from "@/server/services/procurement";
 
-type RawLine = { product?: string; quantity?: unknown; rate?: unknown; gstPercent?: unknown; primaryOrderLine?: unknown };
+type RawLine = { product?: string; quantity?: unknown; rate?: unknown; gstPercent?: unknown; primaryOrderLine?: unknown; billText?: unknown };
+
+const billTextOf = (l: RawLine) => (typeof l.billText === "string" && l.billText.trim() ? l.billText.trim().slice(0, 300) : undefined);
 
 const badLine = (l: { product?: string; quantity: number; rate: number; gstPercent: number }) =>
   !mongoose.isValidObjectId(l.product) ||
@@ -36,11 +38,10 @@ async function editStandalone(invoice: InstanceType<typeof VendorInvoice>, body:
     if (po.status === "cancelled") return errorResponse("That purchase order is cancelled", "VALIDATION_ERROR", 400);
     purchaseOrderId = body.purchaseOrder as string;
   }
-  if (!mongoose.isValidObjectId(body.warehouse)) return errorResponse("Choose the receiving warehouse", "VALIDATION_ERROR", 400);
-
   const mapped = (Array.isArray(body.lines) ? body.lines : []).map((l: RawLine) => ({
     product: l.product,
-    itemModel: "Product" as const,
+    itemModel: "Material" as "Product" | "Material", // settled below, once the items are looked up
+    billText: billTextOf(l),
     quantity: Number(l.quantity),
     rate: Number(l.rate),
     gstPercent: l.gstPercent === undefined || l.gstPercent === "" ? 18 : Number(l.gstPercent),
@@ -50,14 +51,16 @@ async function editStandalone(invoice: InstanceType<typeof VendorInvoice>, body:
   if (lines.length === 0 || lines.some(badLine))
     return errorResponse("Every line needs a SKU, a finite quantity above zero, a finite rate and GST between 0 and 28%", "VALIDATION_ERROR", 400);
 
-  const itemCount = await Product.countDocuments({ _id: { $in: lines.map((l) => l.product) } });
-  if (itemCount !== new Set(lines.map((l) => l.product)).size)
-    return errorResponse("One or more items no longer exist", "VALIDATION_ERROR", 400);
+  const models = await resolveItemModels(lines.map((l) => String(l.product)));
+  if (!models) return errorResponse("One or more items no longer exist", "VALIDATION_ERROR", 400);
+  for (const l of lines) l.itemModel = models.get(String(l.product))!;
+  if ([...models.values()].includes("Product") && !mongoose.isValidObjectId(body.warehouse))
+    return errorResponse("Choose the receiving warehouse", "VALIDATION_ERROR", 400);
 
   const totals = invoiceTotals(lines);
   invoice.vendor = body.vendor as unknown as mongoose.Types.ObjectId;
   invoice.purchaseOrder = purchaseOrderId as unknown as mongoose.Types.ObjectId | undefined;
-  invoice.warehouse = body.warehouse as unknown as mongoose.Types.ObjectId;
+  invoice.warehouse = (body.warehouse || undefined) as unknown as mongoose.Types.ObjectId;
   invoice.lines = lines as unknown as IInvoiceLine[];
   invoice.taxable = totals.taxable;
   invoice.gst = totals.gst;
@@ -77,6 +80,7 @@ async function editLogisticsLinked(invoice: InstanceType<typeof VendorInvoice>, 
   const mapped = (Array.isArray(body.lines) ? body.lines : []).map((l: RawLine) => ({
     product: l.product,
     itemModel: "Material" as const,
+    billText: billTextOf(l),
     quantity: Number(l.quantity),
     rate: Number(l.rate),
     gstPercent: l.gstPercent === undefined || l.gstPercent === "" ? 18 : Number(l.gstPercent),
@@ -197,6 +201,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (msg.includes("E11000")) return errorResponse("This supplier's invoice number is already captured", "DUPLICATE", 409);
     return errorResponse("Could not save the bill", "UPDATE_ERROR", 400);
   }
+
+  // A corrected item replaces what was remembered for this supplier's wording.
+  await learnAliases(String(invoice.vendor), (invoice.lines as IInvoiceLine[]).map((l) => ({ product: String(l.product), itemModel: l.itemModel, billText: l.billText })));
 
   if (isLogisticsLinked && invoiceNo !== previous.invoiceNo)
     await PrimaryOrder.updateOne({ _id: invoice.primaryOrder }, { $set: { invoiceNo } });

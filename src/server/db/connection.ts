@@ -33,6 +33,7 @@ import "@/server/models/whatsapp-message";
 import "@/server/models/delivery-issue";
 import "@/server/models/delivery-notice";
 import "@/server/models/challan";
+import "@/server/models/ai-key";
 
 const MONGODB_URI = requireEnv("MONGODB_URI");
 
