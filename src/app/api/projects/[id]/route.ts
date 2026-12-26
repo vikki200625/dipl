@@ -6,6 +6,7 @@ import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-
 import { OFFICE_ONLY_PROJECT_FIELDS, PROJECT_FIELDS } from "@/config/project-fields";
 import { canManageDeletes, softDelete } from "@/server/services/recycle";
 import { presentFor } from "@/server/services/project-access";
+import { recordProjectEdit } from "@/server/services/project-changes";
 
 export async function GET(
   _req: NextRequest,
@@ -36,6 +37,7 @@ export async function PATCH(
       user.role === "PROJECT_MANAGER" && OFFICE_ONLY_PROJECT_FIELDS.some((f) => f in body)
         ? "Only the office can change the customer, contract value, GST details or project team"
         : null,
+    onSaved: (user, previous, saved) => recordProjectEdit(previous, saved, user.id),
     scopeFn: (user) =>
       user.role === "PROJECT_MANAGER" ? { _id: { $in: user.assignedProjects || [] } } : null,
     present: presentFor,

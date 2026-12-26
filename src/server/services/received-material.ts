@@ -27,17 +27,18 @@ export interface ReceivedProject {
   items: ReceivedItem[];
 }
 
+/** What this user has seen so far, started on their first check. */
+export function seenBy(userId: string) {
+  return ReceivedSeen.findOneAndUpdate({ _id: userId }, { $setOnInsert: { from: firstFrom() } }, { upsert: true, new: true }).lean();
+}
+
 /**
  * Projects with material confirmed at site since this user last opened them, newest first.
  * Read from the delivery records themselves, so every way of confirming a delivery counts.
  * `onlyProjects` limits it to a Project Manager's own projects.
  */
 export async function unseenReceived(userId: string, onlyProjects?: string[]): Promise<ReceivedProject[]> {
-  const seen = await ReceivedSeen.findOneAndUpdate(
-    { _id: userId },
-    { $setOnInsert: { from: firstFrom() } },
-    { upsert: true, new: true }
-  ).lean();
+  const seen = await seenBy(userId);
   if (!seen) return [];
 
   const projects = await Project.find({

@@ -12,7 +12,7 @@ import { BRAND } from "@/config/brand";
 import { LogoMark, IconThemeToggle } from "@/components/brand";
 import { Modal } from "@/components/ui/modal";
 import { apiFetch } from "@/hooks/use-api";
-import { useReceivedMaterial } from "@/hooks/use-received-material";
+import { useChangedProjects } from "@/hooks/use-project-changes";
 import { GlobalSearch } from "./global-search";
 
 const COLLAPSIBLE_GROUPS = new Set(navigation.map((g) => g.label));
@@ -23,6 +23,33 @@ function isActive(pathname: string, href: string) {
   // "Add PO" lives under /procurement, so the Procurement entry must not also light up on it.
   if (href === "/procurement") return pathname === href || (pathname.startsWith(href + "/") && pathname !== "/procurement/new");
   return pathname === href || pathname.startsWith(href + "/");
+}
+
+interface Badge {
+  count: number;
+  tone: string;
+  /** Read after the number: "3 projects changed". */
+  label: string;
+}
+
+/** The numbers at the end of a menu entry. Zeros are left out. */
+function Badges({ list = [] }: { list?: Badge[] }) {
+  const shown = list.filter((b) => b.count > 0);
+  if (shown.length === 0) return null;
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1">
+      {shown.map((b) => (
+        <span
+          key={b.label}
+          title={`${b.count} ${b.label}`}
+          className={clsx("min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none tracking-normal text-paper-50 tnum", b.tone)}
+        >
+          {b.count}
+          <span className="sr-only"> {b.label}</span>
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export function Sidebar() {
@@ -64,7 +91,7 @@ export function Sidebar() {
       window.removeEventListener("focus", load);
     };
   }, [showsDispatches, pathname]);
-  const received = useReceivedMaterial(permissions.includes("project.view")).length;
+  const changed = useChangedProjects(permissions.includes("project.view"));
   const canApprove = canApproveOverBoq(role);
   const [approvals, setApprovals] = useState(0);
 
@@ -85,6 +112,21 @@ export function Sidebar() {
       window.removeEventListener("focus", load);
     };
   }, [canApprove, pathname]);
+  // Approvals sit on the page where this person decides them: the CEO dashboard if they have it, else Projects.
+  const hasCeoPage = permissions.includes("dashboard.view") && (!allowedHrefs || allowedHrefs.includes("/ceo"));
+  const approvalBadge = (tone: string): Badge => ({
+    count: approvals,
+    tone,
+    label: `${approvals === 1 ? "request" : "requests"} over or outside the BOQ waiting for approval`,
+  });
+  const badges: Record<string, Badge[]> = {
+    "/ceo": hasCeoPage ? [approvalBadge("bg-neg")] : [],
+    "/projects": [
+      { count: changed, tone: "bg-neg", label: `${changed === 1 ? "project" : "projects"} changed` },
+      ...(hasCeoPage ? [] : [approvalBadge("bg-warn")]),
+    ],
+    "/dispatches": [{ count: activeChallans, tone: "bg-ink-900", label: `active ${activeChallans === 1 ? "challan" : "challans"}` }],
+  };
   const initial = session?.user?.name?.trim().charAt(0).toUpperCase() || "?";
 
   function toggleGroup(label: string) {
@@ -161,7 +203,9 @@ export function Sidebar() {
                   className="w-full flex items-center justify-between px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400 hover:text-ink-700"
                 >
                   <span>{group.label}</span>
-                  <ChevronDown className={clsx("w-3 h-3 transition-transform", collapsed && "-rotate-90")} strokeWidth={2} />
+                  {/* A closed group would hide its numbers, so its heading carries the red ones. */}
+                  {collapsed && <Badges list={items.flatMap((i) => badges[i.href] ?? []).filter((b) => b.tone === "bg-neg")} />}
+                  <ChevronDown className={clsx("ml-1.5 w-3 h-3 transition-transform", collapsed && "-rotate-90")} strokeWidth={2} />
                 </button>
               ) : (
                 <div className="px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">
@@ -187,33 +231,7 @@ export function Sidebar() {
                       >
                         <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} />
                         <span className="truncate">{item.label}</span>
-                        {item.href === "/projects" && received > 0 && (
-                          <span
-                            title={`Material received at ${received} project${received === 1 ? "" : "s"}`}
-                            className="ml-auto shrink-0 min-w-5 rounded-full bg-ink-900 px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none text-paper-50 tnum"
-                          >
-                            {received}
-                            <span className="sr-only"> projects with new material received</span>
-                          </span>
-                        )}
-                        {item.href === "/projects" && approvals > 0 && (
-                          <span
-                            title={`${approvals} request${approvals === 1 ? "" : "s"} over or outside the BOQ waiting for approval`}
-                            className={clsx(received === 0 && "ml-auto", "shrink-0 min-w-5 rounded-full bg-neg px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none text-paper-50 tnum")}
-                          >
-                            {approvals}
-                            <span className="sr-only"> requests over or outside the BOQ waiting for approval</span>
-                          </span>
-                        )}
-                        {item.href === "/dispatches" && activeChallans > 0 && (
-                          <span
-                            title={`${activeChallans} active challan${activeChallans === 1 ? "" : "s"}`}
-                            className="ml-auto shrink-0 min-w-5 rounded-full bg-ink-900 px-1.5 py-0.5 text-center text-[10.5px] font-semibold leading-none text-paper-50 tnum"
-                          >
-                            {activeChallans}
-                            <span className="sr-only"> active challans</span>
-                          </span>
-                        )}
+                        <Badges list={badges[item.href]} />
                       </Link>
                     );
                   })}
@@ -253,9 +271,10 @@ export function Sidebar() {
           aria-controls="app-nav"
           aria-label={open ? "Close menu" : "Open menu"}
           onClick={() => setOpen((o) => !o)}
-          className="h-11 w-11 grid place-items-center text-ink-900 shrink-0"
+          className="relative h-11 w-11 grid place-items-center text-ink-900 shrink-0"
         >
           {open ? <X className="w-5 h-5" strokeWidth={1.8} /> : <Menu className="w-5 h-5" strokeWidth={1.8} />}
+          {!open && changed > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-neg" />}
         </button>
         <Link href={homeHref} className="flex items-center gap-2 min-w-0">
           <LogoMark size="sm" />

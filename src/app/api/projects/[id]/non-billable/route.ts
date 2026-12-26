@@ -10,6 +10,7 @@ import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { recordMaterialChange } from "@/server/services/project-changes";
 
 /**
  * Issue our own stock to a project at DIPL's cost, without charging the client.
@@ -112,6 +113,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         rate,
       },
     });
+
+    await recordMaterialChange({ project: project._id, kind: "received", item: material._id, quantity, userId: user.id });
 
     return successResponse(entry, 201);
   } catch (err) {

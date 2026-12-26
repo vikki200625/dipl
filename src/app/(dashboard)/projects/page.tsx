@@ -15,7 +15,9 @@ import { ReceivedMaterialButton } from "@/components/projects/received-material-
 import { canApproveOverBoq } from "@/config/permissions";
 import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, inrShort, qty } from "@/lib/format";
+import { markProjectListSeen } from "@/hooks/use-project-changes";
+import { inr, inrShort, qty, timeAgo } from "@/lib/format";
+import type { ProjectNews } from "@/server/services/project-changes";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 
 interface Data {
@@ -30,7 +32,8 @@ interface Data {
     totalCost?: number;
     contribution?: number;
   };
-  projects: ProjectEconomics[];
+  /** Latest change on top; `news` is what this user hasn't seen yet. */
+  projects: (ProjectEconomics & { news?: ProjectNews })[];
   materials: MaterialRow[];
 }
 
@@ -98,13 +101,17 @@ export default function ProjectsPage() {
   const [materialProject, setMaterialProject] = useState("all");
 
   const load = useCallback(() => {
-    apiFetch("/api/projects/economics").then((j) =>
-      j.success ? setData(j.data) : setError(j.error?.message ?? "Could not load projects")
-    );
+    apiFetch("/api/projects/economics").then((j) => {
+      if (!j.success) return setError(j.error?.message ?? "Could not load projects");
+      setData(j.data);
+      markProjectListSeen();
+    });
   }, []);
 
   useEffect(() => {
     load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
   }, [load]);
 
   const visible = useMemo(() => data?.projects.filter((p) => matches(filter, p.status)) ?? [], [data, filter]);
@@ -214,7 +221,7 @@ export default function ProjectsPage() {
             <EmptyState title="No projects here" description="Try another filter, or create a project." />
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {visible.map((p) => (
               <Link
                 key={p.id}
@@ -230,8 +237,21 @@ export default function ProjectsPage() {
                       </h3>
                       {p.location && <div className="text-[11.5px] text-ink-500 mt-1 truncate">{p.location}</div>}
                     </div>
-                    <StatusBadge status={p.status} className="shrink-0" />
+                    <div className="flex shrink-0 items-center gap-2">
+                      <StatusBadge status={p.status} />
+                      {p.news && (
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-neg px-1.5 text-[11px] font-semibold text-paper-50 tnum">
+                          {p.news.count}
+                          <span className="sr-only"> new {p.news.count === 1 ? "change" : "changes"}</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  {p.news && (
+                    <div className="mt-2 text-[12px] text-ink-700">
+                      {p.news.summary} <span className="text-ink-400">· {timeAgo(p.news.at)}</span>
+                    </div>
+                  )}
                   <div className="mt-4 flex items-center gap-3">
                     <Meter pct={p.progress} tone={p.progress >= 100 ? "pos" : "brand"} />
                     <span className="tnum text-[11.5px] font-medium text-ink-600 w-10 text-right">{p.progress}%</span>

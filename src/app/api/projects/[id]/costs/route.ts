@@ -5,6 +5,7 @@ import { Project } from "@/server/models/project";
 import { ProjectCost, COST_TYPES } from "@/server/models/project-cost";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { recordChange } from "@/server/services/project-changes";
 import { presentFor } from "@/server/services/project-access";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -46,6 +47,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       recordId: cost._id.toString(),
       newValue: { project: id, type: body.type, amount, description },
     });
+
+    await recordChange({ project: id, kind: "cost", text: `${body.type.charAt(0).toUpperCase()}${body.type.slice(1)} cost added: ${description.slice(0, 120)}`, userId: user.id });
 
     return successResponse(presentFor(user, cost), 201);
   } catch (err) {

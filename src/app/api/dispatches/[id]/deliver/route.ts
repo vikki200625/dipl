@@ -4,6 +4,7 @@ import { connectDB } from "@/server/db/connection";
 import { ProjectSiteLog, type IPriceBand } from "@/server/models/project-site-log";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { recordMaterialChange } from "@/server/services/project-changes";
 import * as X from "@/lib/exact-money";
 import { bandOf, rowFromBand, splitPriceBands } from "@/server/services/price-bands";
 import { presentFor } from "@/server/services/project-access";
@@ -92,6 +93,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       recordId: entry._id.toString(),
       newValue: { deliveryStatus: "delivered" },
     });
+    await recordMaterialChange({ project: existing.project, kind: "received", item: existing.material, quantity: fullQty, userId: user.id });
 
     const populated = await ProjectSiteLog.findById(id)
       .populate("project", "projectId name")
@@ -180,6 +182,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     module: "project_site_logs",
     recordId: entry._id.toString(),
     newValue: { deliveryStatus: "delivered", quantity: arrivedQty, shortfall: shortfallQty, shortfallEntry: shortfallEntry._id.toString() },
+  });
+  await recordMaterialChange({
+    project: existing.project,
+    kind: "received",
+    item: existing.material,
+    quantity: arrivedQty,
+    short: shortfallQty,
+    userId: user.id,
   });
 
   const populated = await ProjectSiteLog.findById(id)

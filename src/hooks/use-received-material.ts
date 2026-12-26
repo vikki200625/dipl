@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import type { ReceivedProject } from "@/server/services/received-material";
 
-const CHANGED = "received-material-changed";
+/** Fired when this user has seen something, so every number on screen is read again. */
+export const SEEN_CHANGED = "project-seen-changed";
 
 /** Projects with material received since this user last opened them. Kept current like the other menu badges. */
 export function useReceivedMaterial(enabled = true): ReceivedProject[] {
@@ -23,20 +24,20 @@ export function useReceivedMaterial(enabled = true): ReceivedProject[] {
         .catch(() => {});
     load();
     window.addEventListener("focus", load);
-    window.addEventListener(CHANGED, load);
+    window.addEventListener(SEEN_CHANGED, load);
     return () => {
       live = false;
       window.removeEventListener("focus", load);
-      window.removeEventListener(CHANGED, load);
+      window.removeEventListener(SEEN_CHANGED, load);
     };
   }, [enabled, pathname]);
 
   return projects;
 }
 
-/** Call when a project has been opened: its notification goes away for this user. */
+/** Call when a project has been opened: its notifications go away for this user. */
 export function markReceivedMaterialSeen(projectId: string) {
   apiPatch("/api/projects/received-material", { project: projectId })
-    .then(() => window.dispatchEvent(new Event(CHANGED)))
+    .then(() => window.dispatchEvent(new Event(SEEN_CHANGED)))
     .catch(() => {});
 }

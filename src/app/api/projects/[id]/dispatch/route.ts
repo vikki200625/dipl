@@ -13,6 +13,7 @@ import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { recordMaterialChange } from "@/server/services/project-changes";
 import { presentFor } from "@/server/services/project-access";
 
 /**
@@ -211,6 +212,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         billingType, rows: entries.length, ...(referenceNo ? { referenceNo } : {}),
       },
     });
+
+    await recordMaterialChange({ project: project._id, kind: "sent", item: material._id, quantity, userId: user.id });
 
     return successResponse(presentFor(user, { entry, entries }), 201);
   } catch (err) {

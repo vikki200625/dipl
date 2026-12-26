@@ -5,6 +5,7 @@ import { Project } from "@/server/models/project";
 import { ProjectMaterial } from "@/server/models/project-material";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { recordChange } from "@/server/services/project-changes";
 import { setPlannedMaterials } from "@/server/services/project-materials";
 import { resolveCatalogItems, catalogItemsExist } from "@/server/services/catalog";
 import { presentFor } from "@/server/services/project-access";
@@ -69,6 +70,12 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   if (!(await catalogItemsExist(items.map((i: { product: string }) => i.product))))
     return errorResponse("One or more materials no longer exist", "VALIDATION_ERROR", 400);
 
+  const plan = async () =>
+    (await ProjectMaterial.find({ project: id, planned: { $gt: 0 } }).select("product planned").lean())
+      .map((r) => `${r.product}:${r.planned}`)
+      .sort()
+      .join();
+  const planBefore = await plan();
   await setPlannedMaterials(id, items);
   await createAuditLog({
     userId: user.id,
@@ -77,6 +84,9 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
     recordId: id,
     newValue: { expectedMaterials: items.length },
   });
+  // The project form saves this list every time, changed or not. A new project's first list isn't a change either.
+  if (planBefore && planBefore !== (await plan()))
+    await recordChange({ project: id, kind: "boq", text: "Expected materials changed", userId: user.id });
 
   return successResponse(presentFor(user, await withCatalog(id)));
 }

@@ -30,12 +30,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { canDownloadReports } from "@/config/permissions";
 import { usePermission, usePermissions, useUserRole } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
-import { markReceivedMaterialSeen } from "@/hooks/use-received-material";
 import { inr, inrExact, inrPaise, inrRate, inrShort, inrText, priceBandText, qty, qtyDual, shortDate } from "@/lib/format";
 import { sumTexts } from "@/lib/exact-money";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 import { ProjectFormModal, type ProjectInput } from "../project-form";
 import { BoqApprovals } from "@/components/projects/boq-approvals";
+import { RecentChanges } from "@/components/projects/recent-changes";
 import { PendingMaterials } from "@/components/projects/pending-materials";
 import { RequirementModal, type RequirementMaterial } from "@/components/projects/requirement-modal";
 import { ProjectPurchaseOrders } from "@/components/projects/project-purchase-orders";
@@ -483,7 +483,6 @@ export default function ProjectDetailPage() {
   const load = useCallback(() => {
     apiFetch(`/api/projects/${id}/overview`).then((j) => {
       setRequestsKey((k) => k + 1);
-      if (j.success) markReceivedMaterialSeen(id);
       return j.success ? setD(j.data) : setError(j.error?.code === "NOT_FOUND" ? "notfound" : j.error?.message ?? "Could not load");
     });
   }, [id]);
@@ -708,6 +707,8 @@ export default function ProjectDetailPage() {
           <span className="tnum font-serif text-[22px] leading-none text-ink-900 w-14 text-right">{e.progress}%</span>
         </div>
       </div>
+
+      <RecentChanges key={id} projectId={id} refreshKey={requestsKey} />
 
       {showMoney && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">

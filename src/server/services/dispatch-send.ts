@@ -5,6 +5,7 @@ import { refreshStockValue } from "@/server/services/stock-value";
 import { bandsRow, splitPriceBands } from "@/server/services/price-bands";
 import { coverShortages } from "@/server/services/shortages";
 import { createAuditLog } from "@/lib/audit";
+import { recordMaterialChange } from "@/server/services/project-changes";
 import * as X from "@/lib/exact-money";
 
 type Failure = { ok: false; status: number; code: string; message: string };
@@ -108,6 +109,8 @@ export async function markDispatchInTransit(id: string, userId: string): Promise
     recordId: entry._id.toString(),
     newValue: { deliveryStatus: "in_transit" },
   });
+
+  await recordMaterialChange({ project: entry.project, kind: "sent", item: entry.material, quantity: entry.quantity, userId });
 
   return { ok: true, entryIds };
 }

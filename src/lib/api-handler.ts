@@ -207,6 +207,8 @@ interface UpdateOptions {
   guard?: (user: AuthUser, body: Record<string, unknown>, previous: Record<string, unknown>) => string | null;
   /** Leaves out what this user may not see of the saved record. */
   present?: Present;
+  /** Runs once the change is saved. */
+  onSaved?: (user: AuthUser, previous: Record<string, unknown>, saved: Record<string, unknown>) => Promise<void>;
 }
 
 export async function handleUpdate(
@@ -243,6 +245,7 @@ export async function handleUpdate(
       previousValue: previous as Record<string, unknown>,
       newValue: body,
     });
+    if (doc) await options.onSaved?.(user, previous as Record<string, unknown>, doc as Record<string, unknown>);
 
     return successResponse(options.present && doc ? options.present(user, doc as Record<string, unknown>) : doc);
   } catch (err: unknown) {

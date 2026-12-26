@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server";
 import mongoose from "mongoose";
+import { qty } from "@/lib/format";
 import { connectDB } from "@/server/db/connection";
 import { Project } from "@/server/models/project";
 import { BoqItem } from "@/server/models/boq-item";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { recordChange } from "@/server/services/project-changes";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -50,6 +52,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     recordId: item._id.toString(),
     newValue: { project: id, itemNo, quantity, supplyRate, installRate },
   });
+
+  await recordChange({ project: id, kind: "boq", text: `BOQ item ${itemNo} added: ${description.slice(0, 120)}, ${qty(quantity, unit)}`, userId: user.id });
 
   return successResponse(item, 201);
 }

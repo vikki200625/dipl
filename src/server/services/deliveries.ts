@@ -9,6 +9,7 @@ import { settlePendingWithVendorDelivery } from "@/server/services/shortages";
 import * as X from "@/lib/exact-money";
 import { notifyInTransit } from "@/server/services/whatsapp";
 import { createAuditLog } from "@/lib/audit";
+import { recordMaterialChange } from "@/server/services/project-changes";
 
 export class DeliveryError extends Error {
   constructor(
@@ -282,6 +283,13 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         invoices: invoices.map((i) => i._id.toString()),
       },
     });
+
+    if (order.destination === "project" && order.project)
+      await Promise.all(
+        receiptLines.map((line) =>
+          recordMaterialChange({ project: order.project!, kind: "sent", item: line.material, quantity: line.quantity, note: "by the vendor", userId: input.userId })
+        )
+      );
 
     return { receipt, fullyReceived };
   } catch (err) {

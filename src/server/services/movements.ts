@@ -3,6 +3,7 @@ import { Inventory } from "@/server/models/inventory";
 import { Product } from "@/server/models/product";
 import { StockTransaction } from "@/server/models/stock-transaction";
 import { createAuditLog } from "@/lib/audit";
+import { recordMaterialChange } from "@/server/services/project-changes";
 import { applyToProjectMaterial, projectMaterialBalance, takeFromSite } from "@/server/services/project-materials";
 
 export const PROJECT_TYPES = ["site_issue", "consumed", "site_return"];
@@ -86,7 +87,7 @@ export async function recordMovement(m: MovementInput) {
 
   // Freeze the price at posting time — the ledger must not change retroactively
   // when someone edits the product's purchase price later.
-  const product = await Product.findById(m.product).select("purchasePrice").lean<{ purchasePrice?: number }>();
+  const product = await Product.findById(m.product).select("purchasePrice name").lean<{ purchasePrice?: number; name?: string }>();
   const rate = product?.purchasePrice ?? 0;
 
   const txn = await StockTransaction.create({
@@ -116,6 +117,16 @@ export async function recordMovement(m: MovementInput) {
     previousValue: { quantity: previousQuantity },
     newValue: { quantity: newQuantity, project: m.project },
   });
+
+  if (m.project && (m.type === "site_issue" || m.type === "site_return"))
+    await recordMaterialChange({
+      project: m.project,
+      kind: m.type === "site_issue" ? "sent" : "returned",
+      item: m.product,
+      name: product?.name ?? "Material",
+      quantity: m.quantity,
+      userId: m.userId,
+    });
 
   return txn;
 }

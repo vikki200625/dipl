@@ -8,6 +8,7 @@ import { StockTransfer, type TransferParty, type IStockTransfer, type IStockTran
 import { computeEconomics } from "@/server/services/project-economics";
 import { nextTransferNo, nextChallanNo } from "@/server/services/order-no";
 import { createAuditLog } from "@/lib/audit";
+import { recordChange, recordMaterialChange } from "@/server/services/project-changes";
 import { consumeLots, receiveLot } from "@/server/services/stock-lots";
 import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
@@ -377,8 +378,19 @@ export async function createStockTransfer(input: CreateTransferInput, userId: st
     recordId: transfer._id.toString(),
     newValue: { transferNo, fromType: input.fromType, toType: input.toType, from: fromLabel, to: toLabel, lines: lines.length, challanNo },
   });
+  for (const l of lines) {
+    const moved = { item: l.material, quantity: l.quantity, userId };
+    if (fromProject) await recordMaterialChange({ ...moved, project: fromProject._id, kind: toProject ? "moved" : "returned" });
+    if (toProject) await recordMaterialChange({ ...moved, project: toProject._id, kind: "sent", ...(fromProject && { note: "from another project" }) });
+  }
 
   return transfer;
+}
+
+/** Tells the projects at either end that a transfer already reported to them was edited or cancelled. */
+async function noteTransferChange(transferNo: string, what: "changed" | "cancelled", projects: unknown[], userId: string) {
+  for (const project of new Set(projects.filter(Boolean).map(String)))
+    await recordChange({ project, kind: "transfer", text: `Stock transfer ${transferNo} ${what}`, userId });
 }
 
 /**
@@ -464,6 +476,7 @@ export async function deleteStockTransfer(id: string, userId: string) {
     recordId: id,
     previousValue: { transferNo: transfer.transferNo, lines: transfer.lines.length, challanNo: transfer.challanNo },
   });
+  await noteTransferChange(transfer.transferNo, "cancelled", [transfer.fromProject, transfer.toProject], userId);
 }
 
 /**
@@ -490,6 +503,7 @@ export async function updateStockTransfer(id: string, input: CreateTransferInput
 
   const { materialById, fromProject, toProject, resolved, fromLabel, toLabel } = await resolveTransferLines(input, freed);
 
+  const previousProjects = [transfer.fromProject, transfer.toProject];
   // Both the undo and the redo are now known to be valid — perform the writes.
   await reverseTransferEffects(transfer);
   const date = input.date ?? transfer.date;
@@ -519,6 +533,7 @@ export async function updateStockTransfer(id: string, input: CreateTransferInput
     recordId: transfer._id.toString(),
     newValue: { transferNo: transfer.transferNo, fromType: input.fromType, toType: input.toType, from: fromLabel, to: toLabel, lines: lines.length, challanNo },
   });
+  await noteTransferChange(transfer.transferNo, "changed", [...previousProjects, fromProject?._id, toProject?._id], userId);
 
   return transfer;
 }

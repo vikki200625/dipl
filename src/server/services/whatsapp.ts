@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { recordMaterialChange } from "@/server/services/project-changes";
 import { connectDB } from "@/server/db/connection";
 import { Project } from "@/server/models/project";
 import "@/server/models/employee"; // registers the model for populate()
@@ -383,6 +384,7 @@ export async function confirmDeliveryFromWhatsApp(noticeId: string, from: string
         { _id: p._id },
         { $set: { deliveryStatus: "delivered", deliveredAt: now, note: p.note ? `${p.note} · ${tag}` : tag } }
       );
+      await recordMaterialChange({ project: p.project, kind: "received", item: p.material, quantity: p.quantity, byName: `${notice.recipientName} (WhatsApp)` });
     }
 
     notice.status = "confirmed";
