@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { Search, Send, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
+import { BrowseMaterialsModal } from "@/components/inventory/browse-materials-modal";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { apiFetch, apiFetchAll, apiPost } from "@/hooks/use-api";
@@ -15,11 +16,14 @@ interface ProjectOption {
   name: string;
 }
 
-interface MaterialOption {
+export interface MaterialOption {
   _id: string;
   productId: string;
   name: string;
   size?: string;
+  category?: string;
+  make?: string;
+  modelNo?: string;
   unit: string;
   countedUnit?: string;
   countedUnitSize?: number;
@@ -103,6 +107,7 @@ export function NewDispatchModal({
   /** The exact query `results` belongs to — until a fetch for the current query lands, we're still searching. */
   const [resultsFor, setResultsFor] = useState("");
   const [highlighted, setHighlighted] = useState(0);
+  const [browsing, setBrowsing] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -121,6 +126,7 @@ export function NewDispatchModal({
       setResults([]);
       setResultsFor("");
       setCart([]);
+      setBrowsing(false);
       setError("");
       setConfirmingClose(false);
       setDraftNotice(loadDraft());
@@ -195,14 +201,22 @@ export function NewDispatchModal({
     setDraftNotice(null);
   }
 
-  function add(m: MaterialOption) {
+  function add(...materials: MaterialOption[]) {
     setSearch("");
     setResults([]);
     setResultsFor("");
     setError("");
     setCart((list) => {
-      if (list.some((it) => it.material._id === m._id)) return list;
-      return [...list, { material: m, quantity: "", entryUnit: countedUnitOf(m.unit, m.name, m.countedUnit, m.countedUnitSize) ? "piece" : "native", billingType: m.billingType === "non-billable" ? "non-billable" : "billable" }];
+      const fresh = materials.filter((m) => !list.some((it) => it.material._id === m._id));
+      return [
+        ...list,
+        ...fresh.map((m): CartItem => ({
+          material: m,
+          quantity: "",
+          entryUnit: countedUnitOf(m.unit, m.name, m.countedUnit, m.countedUnitSize) ? "piece" : "native",
+          billingType: m.billingType === "non-billable" ? "non-billable" : "billable",
+        })),
+      ];
     });
   }
 
@@ -408,7 +422,12 @@ export function NewDispatchModal({
         </div>
 
         <div className="relative" ref={boxRef}>
-          <div className="label mb-1.5">Add material</div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <div className="label">Add material</div>
+            <button type="button" onClick={() => setBrowsing(true)} className="link text-[12.5px]">
+              Browse all items
+            </button>
+          </div>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
             <input
@@ -554,6 +573,17 @@ export function NewDispatchModal({
           </Button>
         </div>
       </div>
+
+      {browsing && (
+        <BrowseMaterialsModal
+          addedIds={cart.map((it) => it.material._id)}
+          onClose={() => setBrowsing(false)}
+          onAdd={(materials) => {
+            add(...materials);
+            setBrowsing(false);
+          }}
+        />
+      )}
     </Modal>
   );
 }
