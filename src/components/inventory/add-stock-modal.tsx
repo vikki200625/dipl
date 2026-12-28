@@ -37,9 +37,8 @@ interface Line {
   countedUnitSize?: number;
   quantity: string;
   // Convenience only — typing a piece count fills a suggested quantity below,
-  // which stays fully editable: a pipe cut on site never converts back to an
-  // exact multiple of the counted size (e.g. 6 pieces might really be 55 Mtr,
-  // not 60, if one was already partly used).
+  // which stays fully editable: a part-used one never converts back to an
+  // exact multiple of the counted size. Never shown for metre items.
   pieces: string;
 }
 
@@ -128,6 +127,8 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
     setResults([]);
     setError("");
   }
+
+  const anyCounted = lines.some((l) => countedUnitOf(l.unit, l.name, l.countedUnit, l.countedUnitSize));
 
   function updateLine(i: number, quantity: string) {
     setLines((prev) => prev.map((l, j) => (j === i ? { ...l, quantity } : l)));
@@ -320,7 +321,7 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
                       )}
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-ink-400">
-                          {counted ? `${l.unit} (exact)` : "Quantity to add"}
+                          {counted ? `${l.unit} (exact)` : `Quantity to add (${l.unit})`}
                         </span>
                         <input
                           type="number"
@@ -348,8 +349,8 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
                   <tr>
                     <th className="th">Material</th>
                     <th className="th w-28 text-right">On hand</th>
-                    <th className="th w-24 text-right">Pieces</th>
-                    <th className="th w-28 text-right">Qty to add</th>
+                    {anyCounted && <th className="th w-24 text-right">Pieces</th>}
+                    <th className="th w-36 text-right">Qty to add</th>
                     <th className="th w-10" />
                   </tr>
                 </thead>
@@ -368,27 +369,32 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
                         <td className="px-3 py-2.5 text-right tnum text-[12.5px] text-ink-500 whitespace-nowrap">
                           {qtyDual(l.available, l.unit, l.name, l.countedUnit, l.countedUnitSize)}
                         </td>
+                        {anyCounted && (
+                          <td className="px-3 py-2.5">
+                            {counted && (
+                              <input
+                                type="number"
+                                min={0}
+                                value={l.pieces}
+                                onChange={(e) => updatePieces(i, e.target.value)}
+                                placeholder={counted.unit}
+                                className="field !py-1.5 !text-[12.5px] text-right"
+                              />
+                            )}
+                          </td>
+                        )}
                         <td className="px-3 py-2.5">
-                          {counted && (
+                          <div className="flex items-center gap-1.5">
                             <input
                               type="number"
                               min={0}
-                              value={l.pieces}
-                              onChange={(e) => updatePieces(i, e.target.value)}
-                              placeholder={counted.unit}
-                              className="field !py-1.5 !text-[12.5px] text-right"
+                              step="any"
+                              value={l.quantity}
+                              onChange={(e) => updateLine(i, e.target.value)}
+                              className={clsx("field !py-1.5 !text-[12.5px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
                             />
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <input
-                            type="number"
-                            min={0}
-                            value={l.quantity}
-                            onChange={(e) => updateLine(i, e.target.value)}
-                            placeholder={l.unit}
-                            className={clsx("field !py-1.5 !text-[12.5px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
-                          />
+                            <span className="w-7 shrink-0 text-[12px] text-ink-500">{l.unit}</span>
+                          </div>
                         </td>
                         <td className="px-2 py-2.5 text-center">
                           <button type="button" onClick={() => removeLine(i)} className="p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>
@@ -400,7 +406,7 @@ export function AddStockModal({ open, onClose, onAdded }: { open: boolean; onClo
                   })}
                 </tbody>
               </table>
-              {lines.some((l) => countedUnitOf(l.unit, l.name, l.countedUnit, l.countedUnitSize)) && (
+              {anyCounted && (
                 <p className="px-3 py-2 text-[11px] text-ink-400 border-t border-paper-200">
                   Pieces fills in a suggested quantity — correct it if a piece was partly used on site.
                 </p>

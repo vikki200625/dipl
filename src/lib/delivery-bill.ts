@@ -7,6 +7,7 @@ export interface DeliveryLine {
   name: string;
   unit?: string;
   quantity: number;
+  pieces?: number;
   receivedQty?: number;
   rate?: number;
 }

@@ -31,6 +31,7 @@ import { canDownloadReports } from "@/config/permissions";
 import { usePermission, usePermissions, useUserRole } from "@/hooks/use-permission";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inr, inrExact, inrPaise, inrRate, inrShort, inrText, priceBandText, qty, qtyDual, shortDate } from "@/lib/format";
+import { rowQty } from "@/lib/pieces";
 import { sumTexts } from "@/lib/exact-money";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 import { ProjectFormModal, type ProjectInput } from "../project-form";
@@ -74,6 +75,8 @@ interface Overview {
     _id: string;
     type: string;
     quantity: number;
+    pieces?: number;
+    piecesFor?: number;
     createdAt: string;
     notes?: string;
     product?: { sku: string; name: string; unit: string; purchasePrice?: number; countedUnit?: string; countedUnitSize?: number };
@@ -1266,7 +1269,7 @@ export default function ProjectDetailPage() {
                           <div className="text-[11.5px] text-ink-500 truncate max-w-[220px]">{t.product?.name}</div>
                           {t.notes && <div className="text-[11px] text-ink-400 italic truncate max-w-[220px]">{t.notes}</div>}
                         </td>
-                        <td className="tdn">{qtyDual(t.quantity, t.product?.unit, t.product?.name, t.product?.countedUnit, t.product?.countedUnitSize)}</td>
+                        <td className="tdn">{t.pieces ? rowQty(t, t.product?.unit) : qtyDual(t.quantity, t.product?.unit, t.product?.name, t.product?.countedUnit, t.product?.countedUnitSize)}</td>
                         {showMoney && <td className="tdn">{inr(t.quantity * (t.product?.purchasePrice ?? 0))}</td>}
                       </tr>
                     );

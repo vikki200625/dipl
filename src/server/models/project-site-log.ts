@@ -33,6 +33,10 @@ export interface IProjectSiteLog extends Document {
   rate: number;                            // per-unit purchase price at the time (numeric mirror)
   rateExact?: string;                      // exact per-unit rate as decimal text — the source of truth
   value: number;                           // quantity × rate (numeric mirror)
+  /** Pieces counted by hand for the whole send, the metres they cover, and the id its rows share (see lib/pieces). */
+  pieces?: number;
+  piecesFor?: number;
+  sendId?: string;
   valueExact?: string;                     // exact quantity × rate as decimal text
   /** The prices this movement was actually made up of — one entry per PO rate. */
   priceBands: IPriceBand[];
@@ -96,6 +100,9 @@ const ProjectSiteLogSchema = new Schema<IProjectSiteLog>(
       required: true,
     },
     quantity: { type: Number, required: true, min: 0 },
+    pieces: { type: Number, min: 0 },
+    piecesFor: { type: Number, min: 0 },
+    sendId: { type: String },
     rate: { type: Number, required: true, default: 0 },
     value: { type: Number, default: 0 },
     rateExact: { type: String, trim: true },

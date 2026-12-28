@@ -7,8 +7,10 @@ import { Modal } from "@/components/ui/modal";
 import { BrowseMaterialsModal } from "@/components/inventory/browse-materials-modal";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
+import { PiecesInput } from "@/components/ui/pieces-input";
 import { apiFetch, apiFetchAll, apiPost } from "@/hooks/use-api";
-import { inrRate, qtyDual, countedUnitOf } from "@/lib/format";
+import { inrRate, qtyDual, countedUnitOf, isMetreUnit } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 
 interface ProjectOption {
   _id: string;
@@ -35,6 +37,8 @@ export interface MaterialOption {
 interface CartItem {
   material: MaterialOption;
   quantity: string;
+  /** Pipe only: pieces, typed by hand beside the metres. */
+  pieces?: string;
   entryUnit: "native" | "piece";
   billingType: "billable" | "non-billable";
   error?: string;
@@ -44,10 +48,18 @@ interface Draft {
   projectId: string;
   receiverName: string;
   receiverPhone: string;
-  cart: { material: MaterialOption; quantity: string; entryUnit: "native" | "piece"; billingType?: "billable" | "non-billable" }[];
+  cart: { material: MaterialOption; quantity: string; pieces?: string; entryUnit: "native" | "piece"; billingType?: "billable" | "non-billable" }[];
 }
 
 const DRAFT_KEY = "dispatch-draft-v1";
+
+/** Pipe is now entered in metres, with the pieces beside it. A draft saved earlier with "10 pieces" must come back as 60 Mtr, 10 pc. */
+function pieceDraftToMetres(it: Draft["cart"][number]): Draft["cart"][number] {
+  if (it.entryUnit !== "piece" || !isMetreUnit(it.material.unit)) return it;
+  const n = Number(it.quantity);
+  const metres = n > 0 ? String(Math.round(n * (it.material.countedUnitSize || 6) * 100) / 100) : it.quantity;
+  return { ...it, entryUnit: "native", quantity: metres, pieces: Number.isInteger(n) && n > 0 ? String(n) : "" };
+}
 
 function loadDraft(): Draft | null {
   try {
@@ -55,7 +67,7 @@ function loadDraft(): Draft | null {
     if (!raw) return null;
     const d = JSON.parse(raw) as Draft;
     if (!d || !Array.isArray(d.cart) || d.cart.length === 0) return null;
-    return d;
+    return { ...d, cart: d.cart.map(pieceDraftToMetres) };
   } catch {
     return null;
   }
@@ -228,6 +240,10 @@ export function NewDispatchModal({
     setCart((list) => list.map((it) => (it.material._id === id ? { ...it, quantity, error: undefined } : it)));
   }
 
+  function setPieces(id: string, pieces: string) {
+    setCart((list) => list.map((it) => (it.material._id === id ? { ...it, pieces, error: undefined } : it)));
+  }
+
   function setBilling(id: string, billingType: "billable" | "non-billable") {
     setCart((list) => list.map((it) => (it.material._id === id ? { ...it, billingType, error: undefined } : it)));
   }
@@ -289,7 +305,7 @@ export function NewDispatchModal({
       projectId,
       receiverName,
       receiverPhone,
-      cart: cart.map(({ material, quantity, entryUnit, billingType }) => ({ material, quantity, entryUnit, billingType })),
+      cart: cart.map(({ material, quantity, pieces, entryUnit, billingType }) => ({ material, quantity, pieces, entryUnit, billingType })),
     });
     setConfirmingClose(false);
     onClose();
@@ -305,6 +321,10 @@ export function NewDispatchModal({
       return it.entryUnit === "piece" ? n * (counted?.size ?? 1) : n;
     };
 
+    if (cart.some((it) => parsePieces(it.pieces) === null)) {
+      setCart((list) => list.map((it) => (parsePieces(it.pieces) === null ? { ...it, error: PIECES_ERROR } : it)));
+      return setError("Fix the marked lines.");
+    }
     const bad = cart.filter((it) => !(Number(it.quantity) > 0));
     if (bad.length > 0) {
       setCart((list) =>
@@ -322,6 +342,7 @@ export function NewDispatchModal({
       const res = await apiPost(`/api/projects/${projectId}/dispatch`, {
         material: it.material._id,
         quantity: stockQtyFor(it),
+        pieces: it.pieces,
         billingType: it.billingType,
         receiverName: receiverName.trim() || undefined,
         receiverPhone: receiverPhone.trim() || undefined,
@@ -515,7 +536,7 @@ export function NewDispatchModal({
                     {it.error && <p className="mt-1 text-[11.5px] text-neg">{it.error}</p>}
                   </div>
 
-                  <div className="shrink-0 flex items-end gap-2">
+                  <div className="shrink-0 flex items-start gap-2">
                     {(() => {
                       const counted = countedUnitOf(it.material.unit, it.material.name, it.material.countedUnit, it.material.countedUnitSize);
                       if (!counted) return null;
@@ -538,14 +559,26 @@ export function NewDispatchModal({
                         </div>
                       );
                     })()}
+                    <div className="flex flex-col items-end gap-1.5">
+                    <span className="inline-flex items-center gap-1.5">
                     <input
                       type="number"
                       min={0}
-                      placeholder={it.entryUnit === "piece" ? "Nos" : it.material.unit}
+                      step="any"
+                      aria-label={`Quantity of ${it.material.name}${it.entryUnit === "piece" ? "" : ` in ${it.material.unit}`}`}
+                      placeholder="0"
                       value={it.quantity}
                       onChange={(e) => setQuantity(it.material._id, e.target.value)}
-                      className={clsx("field !w-24 text-right", it.error && "!border-neg")}
+                      className={clsx("field !w-24 text-right", it.error && it.error !== PIECES_ERROR && "!border-neg")}
                     />
+                    {!countedUnitOf(it.material.unit, it.material.name, it.material.countedUnit, it.material.countedUnitSize) && (
+                      <span className="w-7 text-[12px] text-ink-500">{it.material.unit}</span>
+                    )}
+                    </span>
+                    {takesPieces(it.material.unit, it.material.name) && (
+                      <PiecesInput name={it.material.name} value={it.pieces ?? ""} onChange={(v) => setPieces(it.material._id, v)} className={clsx("!w-24", it.error === PIECES_ERROR && "!border-neg")} />
+                    )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => remove(it.material._id)}

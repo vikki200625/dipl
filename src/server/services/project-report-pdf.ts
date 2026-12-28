@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import path from "path";
 import type { ProjectOverviewData } from "./project-overview";
+import { mergeMoves, rowQty } from "@/lib/pieces";
 import { countedUnitOf, inrText } from "@/lib/format";
 
 // PDFKit's built-in fonts (Helvetica etc.) only cover WinAnsi — no ₹ glyph — so the PDF
@@ -21,7 +22,7 @@ const qty = (n: number, unit?: string) => {
   return unit ? `${v} ${unit}` : v;
 };
 // Shows both units for a material that's counted differently from how it's stocked
-// (e.g. pipes stocked by the Mtr but counted in Nos) — same rule used by the live app.
+// (e.g. stocked in Nos but counted in boxes) — same rule used by the live app.
 const qtyDual = (n: number, unit?: string, name?: string, countedUnit?: string, countedUnitSize?: number) => {
   const base = qty(n, unit);
   const counted = countedUnitOf(unit, name, countedUnit, countedUnitSize);
@@ -398,6 +399,7 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
         align: "right",
         render: (r) => {
           const prod = r.product as { unit?: string; name?: string; countedUnit?: string; countedUnitSize?: number } | undefined;
+          if (r.pieces) return rowQty(r as unknown as { quantity: number }, prod?.unit);
           return qtyDual(r.quantity as number, prod?.unit, prod?.name, prod?.countedUnit, prod?.countedUnitSize);
         },
       },
@@ -419,7 +421,8 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
     }
     const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
 
-    for (const [key, rowsForDay] of days) {
+    for (const [key, saved] of days) {
+      const rowsForDay = mergeMoves(saved as { quantity: number }[]) as unknown as Record<string, unknown>[];
       const dayValue = rowsForDay.reduce(
         (s, r) => s + (r.quantity as number) * ((r.product as { purchasePrice?: number } | undefined)?.purchasePrice ?? 0),
         0

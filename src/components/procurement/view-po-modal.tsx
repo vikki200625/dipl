@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
 import { inrExact, inrRate, qtyDual, shortDate } from "@/lib/format";
+import { withPieces } from "@/lib/pieces";
 import {
   PurchaseOrderPaper,
   PurchaseOrderPrintStyle,
@@ -104,7 +105,7 @@ export function ViewPoModal({ orderId, onClose }: { orderId: string | null; onCl
                           {l.billingType === "non-billable" && <span className="ml-1.5 text-pos">· non-billable</span>}
                         </div>
                       </td>
-                      <td className="tdn">{qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
+                      <td className="tdn">{withPieces(qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize), l.pieces)}</td>
                       <td className="tdn">{inrRate(l.rate)}</td>
                       <td className="tdn font-medium">{inrExact(l.amount)}</td>
                     </tr>

@@ -2,7 +2,9 @@
 
 import { AlertTriangle } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
+import { PiecesInput } from "@/components/ui/pieces-input";
 import type { DeliveryLine } from "@/lib/delivery-bill";
+import { takesPieces } from "@/lib/pieces";
 
 export interface ReceiveRow {
   l: DeliveryLine & { size?: string; productId?: string; billingType?: "billable" | "non-billable"; unit: string };
@@ -18,6 +20,8 @@ export function ReceiveLinesTable({
   rows,
   receiveNow,
   setReceiveNow,
+  piecesText,
+  setPiecesNow,
   expectedFromInvoice,
   billedByKey,
   showBill,
@@ -25,10 +29,13 @@ export function ReceiveLinesTable({
   rows: ReceiveRow[];
   receiveNow: Record<string, string>;
   setReceiveNow: Dispatch<SetStateAction<Record<string, string>>>;
+  piecesText: (r: ReceiveRow) => string;
+  setPiecesNow: Dispatch<SetStateAction<Record<string, string>>>;
   expectedFromInvoice: (r: ReceiveRow) => number | null;
   billedByKey: Record<string, { qty: number; status: string }>;
   showBill: boolean;
 }) {
+  const anyPipe = rows.some((r) => takesPieces(r.l.unit, r.l.name));
   return (
     <div className="border border-paper-200 overflow-x-auto">
       <table className="w-full min-w-[560px]">
@@ -41,6 +48,7 @@ export function ReceiveLinesTable({
             {showBill && <th className="th w-28 text-right">On this bill</th>}
             <th className="th w-24 text-right">Receiving now</th>
             <th className="th w-14">Unit</th>
+            {anyPipe && <th className="th w-28 text-right">Pieces</th>}
           </tr>
         </thead>
         <tbody>
@@ -89,7 +97,7 @@ export function ReceiveLinesTable({
                   type="number"
                   min={0}
                   max={r.balance}
-                  step="1"
+                  step="any"
                   disabled={r.balance === 0}
                   value={receiveNow[r.key] ?? ""}
                   onChange={(e) => setReceiveNow((prev) => ({ ...prev, [r.key]: e.target.value }))}
@@ -98,6 +106,19 @@ export function ReceiveLinesTable({
                 />
               </td>
               <td className="px-2 py-1.5 text-[12px] text-ink-500">{r.l.unit}</td>
+              {anyPipe && (
+                <td className="px-2 py-1.5 text-right">
+                  {takesPieces(r.l.unit, r.l.name) && (
+                    <PiecesInput
+                      name={r.l.name}
+                      value={piecesText(r)}
+                      disabled={r.balance === 0}
+                      onChange={(v) => setPiecesNow((p) => ({ ...p, [r.key]: v }))}
+                      className="!w-16 !py-1 !text-[13px]"
+                    />
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

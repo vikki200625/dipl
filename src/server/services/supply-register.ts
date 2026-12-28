@@ -3,6 +3,7 @@ import PDFDocument from "pdfkit";
 import { Project } from "@/server/models/project";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import "@/server/models/material";
+import { rowQty, withPieces } from "@/lib/pieces";
 
 /**
  * The complete record of everything sent to a project site — billable and
@@ -21,6 +22,10 @@ export interface SupplyRow {
   unit: string;
   billingType: "billable" | "non-billable";
   quantity: number;
+  /** Pipe only: hand-typed pieces, when this row is the whole send. */
+  pieces?: number;
+  /** Pipe only: "5 MTR of 63 MTR (10 pc)", when it is one price batch of it. */
+  partOf?: string;
   rate: number;
   value: number;
   referenceNo?: string;
@@ -64,6 +69,7 @@ export async function getSupplyRegister(projectId: string): Promise<SupplyRegist
       billingType?: "billable" | "non-billable";
       complimentary?: boolean;
       quantity: number; rate: number; value: number;
+      pieces?: number; piecesFor?: number; sendId?: string;
       referenceNo?: string; note?: string;
       createdBy?: { name?: string } | null;
     }[]>();
@@ -80,6 +86,8 @@ export async function getSupplyRegister(projectId: string): Promise<SupplyRegist
       unit: (l.material?.unit || "Nos").toUpperCase(),
       billingType,
       quantity: Math.round((l.quantity || 0) * 10000) / 10000,
+      pieces: l.pieces && l.quantity === l.piecesFor ? l.pieces : undefined,
+      partOf: l.pieces && l.quantity !== l.piecesFor ? rowQty(l, (l.material?.unit || "").toUpperCase()) : undefined,
       // Non-billable still has a real cost — DIPL pays it, the customer doesn't.
       rate: Math.round((l.rate || 0) * 10000) / 10000,
       value: Math.round((l.value || 0) * 100) / 100,
@@ -129,13 +137,14 @@ function addRows(sheet: ExcelJS.Worksheet, rows: SupplyRow[]) {
       Math.round(r.value * 100) / 100,
       STATUS_LABEL[r.deliveryStatus] ?? r.deliveryStatus,
       show(r.expectedDate), show(r.deliveredAt),
-      [r.referenceNo, r.note].filter(Boolean).join(" / "),
+      [r.partOf, r.referenceNo, r.note].filter(Boolean).join(" / "),
       r.raisedBy ?? "",
     ]);
     row.eachCell((cell, c) => {
       cell.font = FONT;
       cell.border = BORDER;
       cell.alignment = { vertical: "middle", wrapText: true, horizontal: c === 1 || c >= 7 && c <= 9 ? "right" : "left" };
+      if (c === 7 && r.pieces) cell.numFmt = `${Number.isInteger(r.quantity) ? "0" : "0.00##"}" (${r.pieces} pc)"`;
       if (c === 8 || c === 9) cell.numFmt = "#,##0.00";
     });
     row.height = 28;
@@ -151,7 +160,7 @@ function styleHeader(row: ExcelJS.Row, sheet: ExcelJS.Worksheet) {
     cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
   });
   row.height = 26;
-  HEADERS.forEach((_, i) => { sheet.getColumn(i + 1).width = [6, 12, 12, 42, 8, 22, 10, 12, 14, 12, 12, 12, 36, 18][i]; });
+  HEADERS.forEach((_, i) => { sheet.getColumn(i + 1).width = [6, 12, 12, 42, 8, 22, 18, 12, 14, 12, 12, 12, 36, 18][i]; });
   sheet.views = [{ state: "frozen", ySplit: 1 }];
 }
 
@@ -221,11 +230,11 @@ export async function buildSupplyRegisterPdf(reg: SupplyRegister) {
     { label: "Code", w: 66, r: (r: SupplyRow) => r.productId },
     { label: "Description", w: 190, r: (r: SupplyRow) => r.description },
     { label: "Bill", w: 62, r: (r: SupplyRow) => r.billingType === "billable" ? "Billable" : "DIPL cost" },
-    { label: "Qty", w: 56, r: (r: SupplyRow) => String(r.quantity) },
+    { label: "Qty", w: 56, r: (r: SupplyRow) => withPieces(String(r.quantity), r.pieces) },
     { label: "Rate", w: 60, r: (r: SupplyRow) => String(Math.round(r.rate * 100) / 100) },
     { label: "Value", w: 66, r: (r: SupplyRow) => String(Math.round(r.value * 100) / 100) },
     { label: "Status", w: 60, r: (r: SupplyRow) => STATUS_LABEL[r.deliveryStatus] ?? r.deliveryStatus },
-    { label: "Reference", w: 145, r: (r: SupplyRow) => [r.referenceNo, r.note].filter(Boolean).join(" / ") },
+    { label: "Reference", w: 145, r: (r: SupplyRow) => [r.partOf, r.referenceNo, r.note].filter(Boolean).join(" / ") },
   ];
   let x = 32;
   doc.font("Helvetica-Bold").fontSize(7);

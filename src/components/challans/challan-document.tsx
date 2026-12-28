@@ -13,6 +13,7 @@ import { usePermission } from "@/hooks/use-permission";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import { PO_LETTERHEAD } from "@/config/brand";
 import { inr, inrFull, qtyDual, countedUnitOf, shortDate } from "@/lib/format";
+import { mergeSends, rowQty } from "@/lib/pieces";
 import { mulTexts, sumTexts } from "@/lib/exact-money";
 import { rupeesInWords } from "@/lib/number-words";
 import { ChallanPricingSummary } from "./challan-pricing-summary";
@@ -31,6 +32,9 @@ interface Line {
   receiverName?: string;
   receiverPhone?: string;
   material?: { name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number };
+  pieces?: number;
+  piecesFor?: number;
+  sendId?: string;
 }
 
 interface Challan {
@@ -333,7 +337,9 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
   const costTotal = sumTexts(rows.map(costOf));
   const freeCostTotal = sumTexts(rows.filter((r) => r.free).map(costOf));
   const sent = rows.filter((r) => r.deliveryStatus === "in_transit").length;
-  const paperRows = Math.max(5, rows.length);
+  // On paper the price batches of one counted pipe send print as a single line: "63 MTR (10 pc)".
+  const paperLines = mergeSends(rows);
+  const paperRows = Math.max(5, paperLines.length);
 
   return (
     <div className="space-y-8">
@@ -433,7 +439,7 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                                 </div>
                               )}
                             </td>
-                            <td className="tdn">{qtyDual(r.quantity, r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize)}</td>
+                            <td className="tdn">{r.pieces ? rowQty(r, r.material?.unit) : qtyDual(r.quantity, r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize)}</td>
                             <td className="tdn">{inrFull(r.rateExact ?? String(r.rate ?? 0))}</td>
                             <td className="tdn">
                               {r.free ? (
@@ -598,7 +604,7 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
             </thead>
             <tbody>
               {Array.from({ length: paperRows }).map((_, i) => {
-                const r = rows[i];
+                const r = paperLines[i];
                 return (
                   <tr key={i} className="h-7 align-top text-center">
                     <td className={cell}>{r ? `${i + 1}.` : ""}</td>
@@ -606,7 +612,7 @@ export function ChallanDocument({ challanId }: { challanId: string }) {
                     <td className={cell} />
                     <td className={cell}>{r?.material?.unit}</td>
                     <td className={cell}>
-                      {r?.quantity}
+                      {r?.pieces ? rowQty(r) : r?.quantity}
                       {r &&
                         (() => {
                           const counted = countedUnitOf(r.material?.unit, r.material?.name, r.material?.countedUnit, r.material?.countedUnitSize);

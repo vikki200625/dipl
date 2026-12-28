@@ -122,6 +122,9 @@ export async function getProjectOverviewData(id: string, opts?: { fullHistory?: 
       _id: l._id,
       type: TYPE_MAP[l.type] ?? l.type,
       quantity: l.quantity,
+      pieces: l.pieces,
+      piecesFor: l.piecesFor,
+      sendId: l.sendId,
       createdAt: l.date,
       notes: l.note,
       product: mat

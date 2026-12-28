@@ -29,6 +29,7 @@ import { Modal } from "@/components/ui/modal";
 import { apiFetch, apiFetchAll, apiPost, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { inrExact, inrRate, qtyDual, r2 } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import { matchesSearch } from "@/lib/search";
 import { setNavigationGuard } from "@/lib/unsaved-guard";
 
@@ -74,6 +75,8 @@ interface OrderLine {
   name: string;
   unit: string;
   quantity: string;
+  /** Pipe only: pieces, typed by hand beside the metres. */
+  pieces: string;
   rate: string;
   billingType: "billable" | "non-billable";
   /** Free-text note typed against this line — e.g. "25 MTR X 22 ROLL" — printed under the item description on the PO. */
@@ -105,7 +108,7 @@ function todayISO() {
 function normalizeForm(d: Partial<PoForm>): PoForm {
   return {
     vendorId: d.vendorId || "",
-    lines: Array.isArray(d.lines) ? d.lines.map((l) => ({ ...l, remark: l.remark ?? "" })) : [],
+    lines: Array.isArray(d.lines) ? d.lines.map((l) => ({ ...l, remark: l.remark ?? "", pieces: l.pieces ?? "" })) : [],
     orderDate: d.orderDate || todayISO(),
     expectedDate: d.expectedDate || "",
     destination: d.destination === "project" ? "project" : "inventory",
@@ -198,6 +201,7 @@ function parseRestockParam(raw: string | null): OrderLine[] {
       name: p.name,
       unit: p.unit,
       quantity: String(p.quantity),
+      pieces: "",
       rate: p.rate ? String(p.rate) : "",
       billingType: p.billingType === "non-billable" ? "non-billable" : "billable",
       remark: "",
@@ -430,12 +434,13 @@ function NewPrimaryOrderForm() {
       const o = j.data;
       const filled: PoForm = {
         vendorId: typeof o.vendor === "string" ? o.vendor : o.vendor?._id ?? "",
-        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; unit: string; quantity: number; rate: number; billingType?: string; remark?: string }) => ({
+        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; unit: string; quantity: number; pieces?: number; rate: number; billingType?: string; remark?: string }) => ({
           material: typeof l.material === "string" ? l.material : l.material?._id,
           productId: l.productId,
           name: l.name,
           unit: l.unit,
           quantity: String(l.quantity),
+          pieces: l.pieces ? String(l.pieces) : "",
           rate: String(l.rate),
           billingType: l.billingType === "non-billable" ? "non-billable" : "billable",
           remark: l.remark ?? "",
@@ -564,6 +569,7 @@ function NewPrimaryOrderForm() {
           name: m.name + (m.size ? ` · ${m.size}` : ""),
           unit: m.unit,
           quantity: "1",
+          pieces: "",
           // Prefill at exact 2dp: last purchase price if we have one, else the list MRP.
           rate: m.purchasePrice || m.mrp ? String(r2(m.purchasePrice || m.mrp || 0)) : "",
           // Starts from the material's own billing tag; can be changed per line below.
@@ -635,6 +641,8 @@ function NewPrimaryOrderForm() {
     if (!orderDate) return setError("Please pick a PO date.");
     if (!vendorId) return setError("Please select a vendor.");
     if (lines.length === 0) return setError("Add at least one material.");
+    const badPieces = lines.find((l) => parsePieces(l.pieces) === null);
+    if (badPieces) return setError(`${badPieces.name}: ${PIECES_ERROR}.`);
     if (badQtyRate) return setError("Every line needs a quantity above zero and a rate.");
     if (!expectedDate) return setError("Please pick an expected delivery date.");
     if (destination === "project" && !projectId) return setError("Please select a project for direct delivery.");
@@ -642,7 +650,7 @@ function NewPrimaryOrderForm() {
     setSaving(true);
     const payload = {
       vendor: vendorId,
-      lines: lines.map((l) => ({ material: l.material, quantity: l.quantity, rate: l.rate, billingType: l.billingType, remark: l.remark })),
+      lines: lines.map((l) => ({ material: l.material, quantity: l.quantity, pieces: l.pieces, rate: l.rate, billingType: l.billingType, remark: l.remark })),
       orderDate,
       expectedDate,
       destination,
@@ -1089,6 +1097,22 @@ function NewPrimaryOrderForm() {
                             {l.unit}
                           </span>
                         </div>
+                        {takesPieces(l.unit, l.name) && (
+                          <div className="relative mt-1">
+                            <input
+                              type="number"
+                              min={0}
+                              step={1}
+                              inputMode="numeric"
+                              placeholder="0"
+                              className={clsx("field !py-1.5 !text-[13px] !pr-9 text-right", parsePieces(l.pieces) === null && "!border-neg")}
+                              value={l.pieces}
+                              onChange={(e) => updateLine(i, { pieces: e.target.value })}
+                              aria-label={`Pieces of ${l.name}`}
+                            />
+                            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10.5px] text-ink-400">pc</span>
+                          </div>
+                        )}
                       </td>
                       <td className="px-2 py-1.5">
                         <input

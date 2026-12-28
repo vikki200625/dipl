@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/button";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { inr, qtyDual, shortDate } from "@/lib/format";
+import { rowQty } from "@/lib/pieces";
 
 interface PendingDispatch {
   _id: string;
   productId: string;
   quantity: number;
+  pieces?: number;
+  piecesFor?: number;
   rate: number;
   value: number;
   date: string;
@@ -100,7 +103,7 @@ export function PendingDeliveriesBell() {
                     </div>
                     <div className="text-[11.5px] text-ink-400">
                       {d.project?.name ?? "—"} ·{" "}
-                      {qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} ·{" "}
+                      {d.pieces ? rowQty(d, d.material?.unit) : qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} ·{" "}
                       {inr(d.value)} · {shortDate(d.date)}
                     </div>
                   </div>
@@ -131,7 +134,7 @@ export function PendingDeliveriesBell() {
                       aria-label={`Quantity received — ${d.material?.name ?? d.productId}`}
                     />
                     <span className="text-[11.5px] text-ink-400">
-                      of {qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} sent
+                      of {d.pieces ? rowQty(d, d.material?.unit) : qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} sent
                     </span>
                     <Button size="sm" onClick={() => deliver(d._id, Number(receivedNow))} disabled={delivering === d._id}>
                       {delivering === d._id ? "…" : "Confirm"}

@@ -6,8 +6,10 @@ import { Search, Send, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormSelect } from "@/components/ui/form-field";
+import { PiecesInput } from "@/components/ui/pieces-input";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inrRate, qtyDual } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import { matchesSearch } from "@/lib/search";
 
 interface ProjectOption {
@@ -19,6 +21,8 @@ interface ProjectOption {
 interface PickedLine {
   m: BoqMaterial;
   quantity: string;
+  /** Pipe only: pieces, typed by hand beside the metres. */
+  pieces?: string;
   billingType: "billable" | "non-billable";
   error?: string;
 }
@@ -154,6 +158,9 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
     const bad = picked.find((p) => !(Number(p.quantity) > 0));
     if (bad) return setError(`Enter a quantity above zero for ${bad.m.name}.`);
 
+    const badPieces = picked.find((p) => parsePieces(p.pieces) === null);
+    if (badPieces) return setError(`${badPieces.m.name}: ${PIECES_ERROR}.`);
+
     setSending(true);
     setError("");
     // One request per item, in the order ticked; whatever fails stays on screen with its reason.
@@ -162,6 +169,7 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
       const res = await apiPost(`/api/projects/${projectId}/dispatch`, {
         material: line.m.productId,
         quantity: Number(line.quantity),
+        pieces: line.pieces,
         billingType: line.billingType,
       });
       if (res.success === false) failed.push({ ...line, error: res.error?.message ?? "Could not dispatch this item." });
@@ -285,6 +293,9 @@ export function DirectDispatchModal({ open, onClose, onDispatched }: { open: boo
                       className="field !w-24 text-right"
                       aria-label={`Quantity of ${p.m.name}`}
                     />
+                    {takesPieces(p.m.unit, p.m.name) && (
+                      <PiecesInput name={p.m.name} value={p.pieces ?? ""} onChange={(v) => patchLine(p.m.productId, { pieces: v })} />
+                    )}
                     <select
                       value={p.billingType}
                       onChange={(e) => patchLine(p.m.productId, { billingType: e.target.value as "billable" | "non-billable" })}

@@ -9,11 +9,14 @@ import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { inr, inrRate, qtyDual, shortDate } from "@/lib/format";
+import { rowQty } from "@/lib/pieces";
 
 export interface VehicleItem {
   sku: string;
   name: string;
   quantity: number;
+  pieces?: number;
+  piecesFor?: number;
   unit: string;
   countedUnit?: string;
   countedUnitSize?: number;
@@ -150,7 +153,7 @@ export function VehicleDetailModal({
                           <div className="text-[13px] font-medium text-ink-900">{it.name}</div>
                           <div className="text-[11.5px] text-ink-400">{it.sku}</div>
                         </td>
-                        <td className="tdn">{qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)}</td>
+                        <td className="tdn">{it.pieces ? rowQty(it, it.unit) : qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)}</td>
                         <td className="tdn">{inrRate(it.rate)}</td>
                         <td className="tdn font-medium">{inr(it.value)}</td>
                       </tr>

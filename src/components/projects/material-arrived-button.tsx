@@ -5,11 +5,14 @@ import { PackageCheck, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import { qtyDual, shortDate } from "@/lib/format";
+import { rowQty } from "@/lib/pieces";
 
 interface PendingDispatch {
   _id: string;
   productId: string;
   quantity: number;
+  pieces?: number;
+  piecesFor?: number;
   date: string;
   material?: { name: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number };
 }
@@ -94,7 +97,7 @@ export function MaterialArrivedButton({
                     {d.material?.size && <span className="text-ink-400"> · {d.material.size}</span>}
                   </div>
                   <div className="text-[11.5px] text-ink-400">
-                    {qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} ·
+                    {d.pieces ? rowQty(d, d.material?.unit) : qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} ·
                     dispatched {shortDate(d.date)}
                   </div>
                 </div>
@@ -124,7 +127,7 @@ export function MaterialArrivedButton({
                     aria-label={`Quantity received — ${d.material?.name ?? d.productId}`}
                   />
                   <span className="text-[11.5px] text-ink-400">
-                    of {qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} sent
+                    of {d.pieces ? rowQty(d, d.material?.unit) : qtyDual(d.quantity, d.material?.unit ?? "", d.material?.name, d.material?.countedUnit, d.material?.countedUnitSize)} sent
                   </span>
                   <Button size="sm" onClick={() => confirm(d._id, Number(receivedNow))} disabled={confirming === d._id}>
                     {confirming === d._id ? "…" : "Confirm"}

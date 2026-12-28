@@ -24,6 +24,10 @@ export interface IStockTransferLine {
   countedUnit?: string;
   countedUnitSize?: number;
   quantity: number;
+  /** Pieces counted by hand for the whole send, the metres they cover, and the id its rows share (see lib/pieces). */
+  pieces?: number;
+  piecesFor?: number;
+  sendId?: string;
   rate: number;
   value: number;
   /** Billing nature of the moved stock, as resolved from the source row. */
@@ -62,6 +66,9 @@ const StockTransferLineSchema = new Schema<IStockTransferLine>(
     countedUnit: { type: String, trim: true },
     countedUnitSize: { type: Number },
     quantity: { type: Number, required: true, min: 0 },
+    pieces: { type: Number, min: 0 },
+    piecesFor: { type: Number, min: 0 },
+    sendId: { type: String },
     rate: { type: Number, required: true, default: 0, min: 0 },
     value: { type: Number, required: true, default: 0, min: 0 },
     billingType: { type: String, enum: BILLING_TYPES, default: "billable" },

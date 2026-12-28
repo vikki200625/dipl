@@ -11,6 +11,7 @@ import { apiFetch, apiDelete } from "@/hooks/use-api";
 import { useAssignedProjects, usePermission, useUserRole } from "@/hooks/use-permission";
 import { PO_LETTERHEAD } from "@/config/brand";
 import { qtyDual, shortDate } from "@/lib/format";
+import { mergeSends, rowQty } from "@/lib/pieces";
 import { NewTransferModal } from "@/components/transfers/new-transfer-modal";
 
 interface TransferLine {
@@ -23,6 +24,9 @@ interface TransferLine {
   countedUnit?: string;
   countedUnitSize?: number;
   quantity: number;
+  pieces?: number;
+  piecesFor?: number;
+  sendId?: string;
   rate: number;
   value: number;
   billingType?: "billable" | "non-billable";
@@ -117,7 +121,9 @@ export function TransferDocument({ transferId }: { transferId: string }) {
     mayTransfer &&
     (role !== "PROJECT_MANAGER" ||
       (!!t?.fromProject && assigned.includes(t.fromProject._id) && (!t.toProject || assigned.includes(t.toProject._id))));
-  const paperRows = Math.max(5, t?.lines.length ?? 0);
+  // On paper the price batches of one counted pipe send print as a single line: "63 MTR (10 pc)".
+  const paperLines = mergeSends(t?.lines ?? []);
+  const paperRows = Math.max(5, paperLines.length);
 
   async function confirmDeleteTransfer() {
     setDeleting(true);
@@ -243,7 +249,7 @@ export function TransferDocument({ transferId }: { transferId: string }) {
                             {l.size && ` · ${l.size}`}
                           </div>
                         </td>
-                        <td className="tdn">{qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
+                        <td className="tdn">{l.pieces ? rowQty(l, l.unit) : qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -318,14 +324,14 @@ export function TransferDocument({ transferId }: { transferId: string }) {
             </thead>
             <tbody>
               {Array.from({ length: paperRows }).map((_, i) => {
-                const l = t.lines[i];
+                const l = paperLines[i];
                 return (
                   <tr key={i} className="h-8 align-top">
                     <td className={`${cell} text-center`}>{l ? i + 1 : ""}</td>
                     <td className={`${cell} text-center`}>{l ? `${l.name}${l.make ? ` / ${l.make}` : ""}` : ""}</td>
                     <td className={`${cell} text-center`}>{l?.size}</td>
                     <td className={`${cell} text-center`}>{l?.unit}</td>
-                    <td className={`${cell} text-center`}>{l?.quantity}</td>
+                    <td className={`${cell} text-center`}>{l?.pieces ? rowQty(l) : l?.quantity}</td>
                   </tr>
                 );
               })}
@@ -355,7 +361,7 @@ export function TransferDocument({ transferId }: { transferId: string }) {
             fromProject: t.fromProject,
             toType: t.toType,
             toProject: t.toProject,
-            lines: t.lines.map((l) => ({
+            lines: mergeSends(t.lines).map((l) => ({
               material: l.material,
               productId: l.productId,
               name: l.name,
@@ -365,6 +371,7 @@ export function TransferDocument({ transferId }: { transferId: string }) {
               countedUnit: l.countedUnit,
               countedUnitSize: l.countedUnitSize,
               quantity: l.quantity,
+              pieces: l.pieces,
               billingType: l.billingType,
             })),
             senderName: t.senderName,

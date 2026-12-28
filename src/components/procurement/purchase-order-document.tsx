@@ -12,6 +12,7 @@ import { usePermission, useUserRole } from "@/hooks/use-permission";
 import { DeleteButton } from "@/components/recycle/delete-button";
 import { PO_LETTERHEAD } from "@/config/brand";
 import { inrExact, inrRate, qtyDual, shortDate } from "@/lib/format";
+import { withPieces } from "@/lib/pieces";
 import { rupeesInWords } from "@/lib/number-words";
 import {
   PurchaseOrderPaper,
@@ -45,7 +46,7 @@ interface PoReceipt {
   receivedAt?: string;
   receivedBy?: string;
   challanNumber?: string;
-  lines?: { name: string; size?: string; quantity: number; unit: string; countedUnit?: string; countedUnitSize?: number }[];
+  lines?: { name: string; size?: string; quantity: number; pieces?: number; unit: string; countedUnit?: string; countedUnitSize?: number }[];
 }
 
 function Info({ icon, children }: { icon: ReactNode; children: ReactNode }) {
@@ -229,7 +230,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                                   <Chip tone="slate">Billable</Chip>
                                 )}
                               </td>
-                              <td className="tdn">{qtyDual(ordered, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
+                              <td className="tdn">{withPieces(qtyDual(ordered, l.unit, l.name, l.countedUnit, l.countedUnitSize), l.pieces)}</td>
                               <td className="tdn text-ink-500">{qtyDual(received, l.unit, l.name, l.countedUnit, l.countedUnitSize)}</td>
                               <td className={"tdn " + (balance > 0 ? "font-semibold text-warn" : "text-pos")}>
                                 {qtyDual(balance, l.unit, l.name, l.countedUnit, l.countedUnitSize)}
@@ -327,7 +328,7 @@ export function PurchaseOrderDocument({ orderId }: { orderId: string }) {
                           <div className="mt-1 text-ink-600">
                             {(r.lines ?? []).map((l, idx) => (
                               <span key={idx} className="mr-3 inline-block">
-                                {qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize)} {l.name}
+                                {withPieces(qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize), l.pieces)} {l.name}
                                 {l.size ? ` · ${l.size}` : ""}
                               </span>
                             ))}

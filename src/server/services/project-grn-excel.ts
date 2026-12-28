@@ -8,6 +8,7 @@ import { Project } from "@/server/models/project";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import { VendorInvoice } from "@/server/models/vendor-invoice";
 import { ordinal } from "@/lib/format";
+import { totalPieces, type PieceMark } from "@/lib/pieces";
 import "@/server/models/material";
 import "@/server/models/customer";
 
@@ -56,6 +57,8 @@ export interface GrnItem {
   billingType: "billable" | "non-billable";
   referenceNo?: string;
   byColumn: Record<string, number>;
+  /** Pipe only: hand-typed pieces per column (minus for a transfer out); absent when not fully known. */
+  piecesByColumn: Record<string, number>;
   total: number;
   cumulative: number; // received from the 1st GRN up to this one
   /** Cumulative qty up to and including each part (0-based part index as string key). */
@@ -75,7 +78,7 @@ export interface GrnSummary {
   includesNonBillable: boolean;
 }
 
-interface ReceivedLine {
+interface ReceivedLine extends PieceMark {
   material: { _id: mongoose.Types.ObjectId; name: string; size?: string; make?: string; unit: string; category?: string } | null;
   productId: string;
   quantity: number;
@@ -130,14 +133,14 @@ async function grnContext(projectId: string) {
   const [lines, returnLines, challans, transferChallans] = await Promise.all([
     ProjectSiteLog.find({ project: projectId, type: "dispatch", deliveryStatus: "delivered" })
       .populate("material", "name size make unit category")
-      .select("material productId quantity date note billingType referenceNo complimentary deliveryReceipt stockTransferNo source")
+      .select("material productId quantity pieces piecesFor sendId date note billingType referenceNo complimentary deliveryReceipt stockTransferNo source")
       .sort({ date: 1, _id: 1 })
       .lean<ReceivedLine[]>(),
     // Stock moved OUT of this project (transferred to another project or back
     // to inventory) — written as "returned" logs by the transfer flow.
     ProjectSiteLog.find({ project: projectId, type: "returned" })
       .populate("material", "name size make unit category")
-      .select("material productId quantity date note billingType referenceNo complimentary stockTransferNo source")
+      .select("material productId quantity pieces piecesFor sendId date note billingType referenceNo complimentary stockTransferNo source")
       .sort({ date: 1, _id: 1 })
       .lean<ReceivedLine[]>(),
     Challan.find({ project: projectId }).select("challanNo dispatchDate source stockTransferNo").lean<{ challanNo: string; dispatchDate: string; source?: string; stockTransferNo?: string }[]>(),
@@ -297,6 +300,25 @@ export async function getGrnSummary(
   const columns = new Map<string, GrnColumn>();
   const items = new Map<string, GrnItem & { remarks: Set<string> }>();
   const cumulative = new Map<string, number>();
+  // The rows behind each cell, to work out whether its piece count is fully known.
+  const cells = new Map<string, { in: ReceivedLine[]; out: ReceivedLine[] }>();
+  const addToCell = (item: GrnItem, column: string, l: ReceivedLine, side: "in" | "out") => {
+    const k = `${item.materialId}|${item.billingType}|${column}`;
+    const c = cells.get(k) ?? { in: [], out: [] };
+    c[side].push(l);
+    cells.set(k, c);
+  };
+  const piecesOf = (item: GrnItem) => {
+    const out: Record<string, number> = {};
+    for (const column of Object.keys(item.byColumn)) {
+      const c = cells.get(`${item.materialId}|${item.billingType}|${column}`);
+      if (!c) continue;
+      const got = c.in.length ? totalPieces(c.in) : 0;
+      const gone = c.out.length ? totalPieces(c.out) : 0;
+      if (got !== undefined && gone !== undefined) out[column] = got - gone;
+    }
+    return out;
+  };
   const billingOf = (l: ReceivedLine): "billable" | "non-billable" =>
     l.billingType === "non-billable" || (l.billingType === undefined && l.complimentary) ? "non-billable" : "billable";
   const ensureItem = (
@@ -317,6 +339,7 @@ export async function getGrnSummary(
       billingType,
       referenceNo: l.referenceNo,
       byColumn: {},
+      piecesByColumn: {},
       total: 0,
       cumulative: 0,
       cumulativeByPart: {},
@@ -366,6 +389,7 @@ export async function getGrnSummary(
     columns.set(columnKey, col);
 
     item.byColumn[columnKey] = (item.byColumn[columnKey] ?? 0) + l.quantity;
+    addToCell(item, columnKey, l, "in");
     item.total += l.quantity;
     if (l.referenceNo) item.remarks.add(l.referenceNo);
     if (l.note) item.remarks.add(l.note);
@@ -416,6 +440,7 @@ export async function getGrnSummary(
     columns.set(columnKey, col);
 
     item.byColumn[columnKey] = (item.byColumn[columnKey] ?? 0) - l.quantity;
+    addToCell(item, columnKey, l, "out");
     item.total -= l.quantity;
     if (l.referenceNo) item.remarks.add(l.referenceNo);
     if (l.note) item.remarks.add(l.note);
@@ -429,6 +454,7 @@ export async function getGrnSummary(
         return {
           ...item,
           byColumn: Object.fromEntries(Object.entries(item.byColumn).map(([ck, q]) => [ck, r4(q)])),
+        piecesByColumn: piecesOf(item),
           total: r4(item.total),
           cumulative: r4(arr[arr.length - 1] ?? item.total),
           cumulativeByPart: Object.fromEntries(arr.map((v, i) => [String(i), r4(v)])),
@@ -439,6 +465,7 @@ export async function getGrnSummary(
       return {
         ...item,
         byColumn: Object.fromEntries(Object.entries(item.byColumn).map(([ck, q]) => [ck, r4(q)])),
+        piecesByColumn: piecesOf(item),
         total: r4(item.total),
         cumulative: cum,
         cumulativeByPart: { "0": cum },
@@ -568,8 +595,8 @@ function buildGrnSheet(
   sheet.getColumn(1).width = 7;
   sheet.getColumn(2).width = 48;
   sheet.getColumn(3).width = 11;
-  segments.forEach((seg, i) => {
-    sheet.getColumn(segCol(i)).width = seg.type === "challan" ? 14 : 16;
+  segments.forEach((_, i) => {
+    sheet.getColumn(segCol(i)).width = 18;
   });
 
   const styleCell = (cell: ExcelJS.Cell, fill?: ExcelJS.FillPattern, align: "left" | "center" = "center") => {
@@ -648,6 +675,16 @@ function buildGrnSheet(
 
   const partKeys = (part: number) => visibleParts.find((vp) => vp.index === part)?.cols.map((c) => c.key) ?? [];
   const itemPartTotal = (it: GrnItem, part: number) => partKeys(part).reduce((s, k) => s + (it.byColumn[k] ?? 0), 0);
+  /** Pieces over a set of columns, only when every one of them that has goods has a count. */
+  const itemPieces = (it: GrnItem, keys: string[]) => {
+    const used = keys.filter((k) => it.byColumn[k] !== undefined);
+    if (!used.length || used.some((k) => it.piecesByColumn[k] === undefined)) return undefined;
+    return used.reduce((s, k) => s + it.piecesByColumn[k], 0);
+  };
+  // The cell stays a number so it can still be added up; only how it looks carries the count.
+  const showPieces = (cell: ExcelJS.Cell, pieces?: number) => {
+    if (pieces) cell.numFmt = `${Number.isInteger(cell.value) ? "0" : "0.00##"}" (${pieces} pc)"`;
+  };
   const itemPartCum = (it: GrnItem, part: number) => it.cumulativeByPart[String(part)] ?? 0;
 
   // Material rows. The combined sheet groups into a billable and a non-billable
@@ -671,9 +708,13 @@ function buildGrnSheet(
       const cell = r.getCell(segCol(i));
       if (seg.type === "challan") {
         const q = item.byColumn[seg.col.key];
-        if (q) cell.value = q;
+        if (q) {
+          cell.value = q;
+          showPieces(cell, itemPieces(item, [seg.col.key]));
+        }
       } else if (seg.type === "this") {
         cell.value = itemPartTotal(item, seg.part);
+        showPieces(cell, itemPieces(item, partKeys(seg.part)));
       } else {
         cell.value = itemPartCum(item, seg.part);
       }

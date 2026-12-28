@@ -10,6 +10,7 @@ import * as X from "@/lib/exact-money";
 import { notifyInTransit } from "@/server/services/whatsapp";
 import { createAuditLog } from "@/lib/audit";
 import { recordMaterialChange } from "@/server/services/project-changes";
+import { takesPieces } from "@/lib/pieces";
 
 export class DeliveryError extends Error {
   constructor(
@@ -24,6 +25,8 @@ export class DeliveryError extends Error {
 export interface ReceiveLineInput {
   lineId: string;
   quantity: number;
+  /** Pipe only: pieces counted by hand on this delivery. */
+  pieces?: number;
 }
 
 export interface ReceiveDeliveryInput {
@@ -46,6 +49,7 @@ interface ReceiptLine {
   name: string;
   unit: string;
   quantity: number;
+  pieces?: number;
   rate: number;
   billingType: "billable" | "non-billable";
 }
@@ -101,6 +105,8 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
       for (const l of order.lines) requested.set(l.lineId, remainingOf(l));
     }
 
+    const typedPieces = new Map((input.lines ?? []).map((l) => [l.lineId, l.pieces]));
+
     const receiptLines: ReceiptLine[] = [];
     for (const [lineId, rawQty] of requested) {
       const line = (order.lines as IPrimaryOrderLine[]).find((l: IPrimaryOrderLine) => l.lineId === lineId);
@@ -122,6 +128,14 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         name: line.name,
         unit: line.unit,
         quantity: qty,
+        // With no quantities given the whole order arrives as ordered, so the PO's own count stands.
+        pieces: !takesPieces(line.unit, line.name)
+          ? undefined
+          : input.lines?.length
+            ? typedPieces.get(lineId)
+            : Math.abs(qty - line.quantity) < EPS
+              ? line.pieces
+              : undefined,
         rate: line.rate,
         // Older orders have no line-level flag; fall back to the whole-PO setting.
         billingType:
@@ -203,6 +217,7 @@ export async function receiveDelivery(input: ReceiveDeliveryInput) {
         productId: line.productId,
         type: "dispatch" as const,
         quantity: line.quantity,
+        ...(line.pieces ? { pieces: line.pieces, piecesFor: line.quantity, sendId: new mongoose.Types.ObjectId().toString() } : {}),
         rate: line.rate,
         rateExact: X.toText(X.exact(line.rate)),
         value: Number(X.mulTexts(line.quantity, line.rate)),

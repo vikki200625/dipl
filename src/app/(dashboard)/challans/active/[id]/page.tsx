@@ -6,7 +6,8 @@ import { ArrowLeft, Download, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch } from "@/hooks/use-api";
-import { inr, qty, shortDate } from "@/lib/format";
+import { inr, shortDate } from "@/lib/format";
+import { rowQty } from "@/lib/pieces";
 
 interface ChallanDetails {
   _id: string;
@@ -23,6 +24,9 @@ interface ChallanDetails {
     _id: string;
     productId: string;
     quantity: number;
+    pieces?: number;
+    piecesFor?: number;
+    sendId?: string;
     deliveryStatus: "in_transit" | "delivered" | "requested";
     material: { name: string; make?: string; size?: string; unit: string } | null;
   }[];
@@ -138,7 +142,7 @@ export default function ActiveChallanDetailsPage({ params }: { params: Promise<{
                         {[line.productId, line.material?.size, line.material?.make].filter(Boolean).join(" · ")}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2 text-right text-[11px] font-medium text-ink-800 print:text-black">{qty(line.quantity, line.material?.unit ?? "")}</td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right text-[11px] font-medium text-ink-800 print:text-black">{rowQty(line, line.material?.unit ?? "")}</td>
                     <td className="whitespace-nowrap px-2 py-2 text-right print:text-black">
                       <span className="hidden print:inline text-[10px] capitalize">{line.deliveryStatus.replace("_", " ")}</span>
                       <span className="print:hidden"><Status status={line.deliveryStatus} /></span>

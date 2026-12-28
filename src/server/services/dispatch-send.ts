@@ -7,6 +7,7 @@ import { coverShortages } from "@/server/services/shortages";
 import { createAuditLog } from "@/lib/audit";
 import { recordMaterialChange } from "@/server/services/project-changes";
 import * as X from "@/lib/exact-money";
+import type { PieceMark } from "@/lib/pieces";
 
 type Failure = { ok: false; status: number; code: string; message: string };
 
@@ -19,7 +20,7 @@ type Failure = { ok: false; status: number; code: string; message: string };
  * a challan lists everything dated its day, so goods sent later must not join a challan
  * that already went out with an earlier part of the same request.
  */
-export async function markDispatchInTransit(id: string, userId: string): Promise<{ ok: true; entryIds: string[] } | Failure> {
+export async function markDispatchInTransit(id: string, userId: string, mark: PieceMark = {}): Promise<{ ok: true; entryIds: string[] } | Failure> {
   const entry = await ProjectSiteLog.findOne({ _id: id, type: "dispatch" });
   if (!entry) return { ok: false, status: 404, code: "NOT_FOUND", message: "Dispatch not found" };
   if (entry.deliveryStatus !== "requested")
@@ -37,6 +38,7 @@ export async function markDispatchInTransit(id: string, userId: string): Promise
         source: entry.source ?? "inventory",
         date: new Date(),
         requestedAt: entry.requestedAt ?? entry.date,
+        ...mark,
       },
     },
     { new: true }
@@ -53,7 +55,7 @@ export async function markDispatchInTransit(id: string, userId: string): Promise
     if (taken.modifiedCount !== 1) {
       // Stock isn't there — revert the claim rather than leave an in_transit entry with
       // nothing decremented. Nothing irreversible has happened yet, so this is a clean abort.
-      await ProjectSiteLog.updateOne({ _id: entry._id }, { $set: { deliveryStatus: "requested", date: entry.date } });
+      await ProjectSiteLog.updateOne({ _id: entry._id }, { $set: { deliveryStatus: "requested", date: entry.date }, $unset: { pieces: 1, piecesFor: 1, sendId: 1 } });
       return { ok: false, status: 409, code: "INSUFFICIENT_STOCK", message: "Not enough stock to send this quantity" };
     }
   }
@@ -119,7 +121,7 @@ export async function markDispatchInTransit(id: string, userId: string): Promise
  * Sends part (or all) of a requested line. The part sent becomes its own in-transit row;
  * what is left stays on the original row as "requested", so it keeps showing as pending.
  */
-export async function sendRequestedQuantity(id: string, quantity: number, userId: string): Promise<{ ok: true; entryIds: string[] } | Failure> {
+export async function sendRequestedQuantity(id: string, quantity: number, userId: string, mark: PieceMark = {}): Promise<{ ok: true; entryIds: string[] } | Failure> {
   const entry = await ProjectSiteLog.findOne({ _id: id, type: "dispatch" }).lean();
   if (!entry) return { ok: false, status: 404, code: "NOT_FOUND", message: "Dispatch not found" };
   if (entry.deliveryStatus !== "requested")
@@ -129,7 +131,7 @@ export async function sendRequestedQuantity(id: string, quantity: number, userId
 
   const order = X.cmp(X.exact(quantity), X.exact(entry.quantity));
   if (order > 0) return { ok: false, status: 400, code: "VALIDATION_ERROR", message: `Only ${entry.quantity} is still pending` };
-  if (order === 0) return markDispatchInTransit(id, userId);
+  if (order === 0) return markDispatchInTransit(id, userId, mark);
 
   // Check before splitting, so a request with no stock behind it is left as one line.
   if (!entry.reserved && !(await InventoryLog.exists({ material: entry.material, quantityToDispatch: { $gte: quantity } })))
@@ -161,5 +163,5 @@ export async function sendRequestedQuantity(id: string, quantity: number, userId
     await ProjectSiteLog.updateOne({ _id: entry._id }, { $set: { quantity: q, rate: r, rateExact, value, valueExact, priceBands } });
     throw err;
   }
-  return markDispatchInTransit(part._id.toString(), userId);
+  return markDispatchInTransit(part._id.toString(), userId, mark);
 }

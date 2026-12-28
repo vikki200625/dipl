@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import type { ProjectOverviewData } from "./project-overview";
 import { qtyDual } from "@/lib/format";
+import { mergeMoves, rowQty } from "@/lib/pieces";
 
 const HEADER_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8E0D0" } };
 const TOTAL_FILL: ExcelJS.FillPattern = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3EDE0" } };
@@ -305,6 +306,9 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
       createdAt: string;
       type: string;
       quantity: number;
+      pieces?: number;
+      piecesFor?: number;
+      sendId?: string;
       product?: { sku: string; name: string; unit: string; purchasePrice?: number; countedUnit?: string; countedUnitSize?: number };
     };
     const byDay = new Map<string, Move[]>();
@@ -316,7 +320,8 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
     }
     const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
 
-    for (const [key, rowsForDay] of days) {
+    for (const [key, saved] of days) {
+      const rowsForDay = mergeMoves(saved);
       const dayValue = rowsForDay.reduce((s, t) => s + t.quantity * (t.product?.purchasePrice ?? 0), 0);
       const dayLabel = new Date(key).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
       const dayRow = moveSheet.addRow([`${dayLabel}  ·  ${rowsForDay.length} movement${rowsForDay.length === 1 ? "" : "s"}`]);
@@ -333,7 +338,7 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
           type: t.type.replace(/_/g, " "),
           sku: t.product?.sku ?? "",
           name: t.product?.name ?? "",
-          quantity: qtyDual(t.quantity, t.product?.unit, t.product?.name, t.product?.countedUnit, t.product?.countedUnitSize),
+          quantity: t.pieces ? rowQty(t, t.product?.unit) : qtyDual(t.quantity, t.product?.unit, t.product?.name, t.product?.countedUnit, t.product?.countedUnitSize),
           value: t.quantity * (t.product?.purchasePrice ?? 0),
         });
         row.getCell("value").numFmt = RUPEE_FMT;

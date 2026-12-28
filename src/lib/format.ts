@@ -76,17 +76,11 @@ export function qty(n: number, unit?: string) {
   return unit ? `${v} ${unit}` : v;
 }
 
-// GI pipe is bought/stocked by the Mtr (that's how the vendor invoices it) but dispatched to
-// site by the Nos (piece) — a standard trading length of 6m per piece. This was the first
-// (and for a while only) material counted differently from how it's stocked, hardcoded here
-// before every material could say so for itself via Material.countedUnit/countedUnitSize —
-// kept as the fallback for any material that still hasn't been given those fields.
-const GI_PIPE_NAME_RE = /^G\.?\s*I\.?\s*PIPES?\b/i;
-export const GI_PIPE_METERS_PER_PIECE = 6;
+const METRE_RE = /^(m|mt|mtrs?|met(er|re)s?|rmt)\.?$/i;
 
-/** True for the GI pipe SKUs: bought/stocked by the Mtr, but dispatched to site by the Nos (piece). */
-export function isGiPipe(unit?: string, name?: string) {
-  return (unit ?? "").toLowerCase() === "mtr" && !!name && GI_PIPE_NAME_RE.test(name);
+/** True for anything stocked in metres, however the unit is spelt (Mtr, MTR, Meter…). */
+export function isMetreUnit(unit?: string) {
+  return METRE_RE.test((unit ?? "").trim());
 }
 
 export interface CountedUnit {
@@ -95,14 +89,14 @@ export interface CountedUnit {
 }
 
 /**
- * A material's "counted" unit (e.g. Nos) and how many stock units make up
- * one, if it has one — the material's own `countedUnit`/`countedUnitSize`
- * take priority; falls back to the legacy GI pipe special case for
- * materials that predate those fields.
+ * A material's "counted" unit (e.g. Box) and how many stock units make up
+ * one, if it has one. Never for anything stocked in metres: pipe is bought,
+ * sent and paid for by the metre, and lengths vary, so no piece count is
+ * worked out — even where older materials still carry "6 Mtr per Nos".
  */
-export function countedUnitOf(unit?: string, name?: string, countedUnit?: string, countedUnitSize?: number): CountedUnit | null {
+export function countedUnitOf(unit?: string, _name?: string, countedUnit?: string, countedUnitSize?: number): CountedUnit | null {
+  if (isMetreUnit(unit)) return null;
   if (countedUnit && countedUnitSize && countedUnitSize > 0) return { unit: countedUnit, size: countedUnitSize };
-  if (isGiPipe(unit, name)) return { unit: "Nos", size: GI_PIPE_METERS_PER_PIECE };
   return null;
 }
 

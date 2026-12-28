@@ -12,6 +12,7 @@ import { recordChange, recordMaterialChange } from "@/server/services/project-ch
 import { consumeLots, receiveLot } from "@/server/services/stock-lots";
 import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import type { IPriceBand } from "@/server/models/project-site-log";
 
 export type { TransferParty };
@@ -21,6 +22,8 @@ const EPS = 1e-6;
 export interface TransferLineInput {
   material: string;
   quantity: number;
+  /** Pipe only: pieces counted by hand. */
+  pieces?: unknown;
   /** Which nature's balance to move when the source project holds the material
       as both billable and non-billable. Optional when only one nature exists
       (and always derived from the catalogue marking for inventory sources). */
@@ -75,6 +78,7 @@ export async function transferableMaterials(projectId: string) {
 type ResolvedLine = {
   materialId: string;
   quantity: number;
+  pieces?: number;
   rate: number;
   /** Exact text of `rate`. */
   rateText?: string;
@@ -125,6 +129,7 @@ async function resolveTransferLines(input: CreateTransferInput, freed: Map<strin
     throw new TransferError("A material can appear only once per billing nature");
   if (input.lines.some((l) => !Number.isFinite(l.quantity) || !(l.quantity > 0)))
     throw new TransferError("Every line needs a quantity above zero");
+  if (input.lines.some((l) => parsePieces(l.pieces) === null)) throw new TransferError(PIECES_ERROR);
 
   const materials = await Material.find({ _id: { $in: ids }, isActive: { $ne: false } }).lean<MaterialDoc[]>();
   const materialById = new Map(materials.map((m) => [String(m._id), m]));
@@ -167,7 +172,7 @@ async function resolveTransferLines(input: CreateTransferInput, freed: Map<strin
       if (l.quantity > balance + EPS)
         throw new TransferError(`Only ${balance} ${m.unit} of ${m.name} (${nature === "non-billable" ? "non-billable" : "billable"}) available at ${fromProject!.name}`);
       // Preserve the source row's billing nature on both legs of the transfer.
-      return { materialId: l.material, quantity: l.quantity, rate: row?.rate ?? 0, rateText: row?.rateExact, bands: row?.remainingBands, billingType: nature };
+      return { materialId: l.material, quantity: l.quantity, pieces: parsePieces(l.pieces) ?? undefined, rate: row?.rate ?? 0, rateText: row?.rateExact, bands: row?.remainingBands, billingType: nature };
     });
   } else {
     const logs = await InventoryLog.find({ material: { $in: ids } }).lean();
@@ -179,7 +184,7 @@ async function resolveTransferLines(input: CreateTransferInput, freed: Map<strin
       const available = (log?.quantityToDispatch ?? 0) + (freed.get(`${l.material}|${nature}`) ?? freed.get(l.material) ?? 0);
       if (l.quantity > available + EPS)
         throw new TransferError(`Only ${available} ${m.unit} of ${m.name} available in inventory`);
-      return { materialId: l.material, quantity: l.quantity, rate: log?.purchasePrice ?? 0, billingType: nature };
+      return { materialId: l.material, quantity: l.quantity, pieces: parsePieces(l.pieces) ?? undefined, rate: log?.purchasePrice ?? 0, billingType: nature };
     });
   }
 
@@ -245,6 +250,7 @@ async function writeTransferLines(
       bands = takeBands(r.bands ?? [], r.quantity, r.rateText ?? String(r.rate));
     }
 
+    const mark = r.pieces && takesPieces(m.unit, m.name) ? { pieces: r.pieces, piecesFor: r.quantity, sendId: new mongoose.Types.ObjectId().toString() } : {};
     for (const band of bands) {
       const rateText = band.rateExact ?? String(band.rate);
       const valueText = band.valueExact ?? String(band.value);
@@ -257,6 +263,7 @@ async function writeTransferLines(
           productId: m.productId,
           type: "returned",
           quantity: band.quantity,
+          ...mark,
           rate: band.rate,
           rateExact: rateText,
           value,
@@ -282,6 +289,7 @@ async function writeTransferLines(
           productId: m.productId,
           type: "dispatch",
           quantity: band.quantity,
+          ...mark,
           rate: band.rate,
           rateExact: rateText,
           value,
@@ -332,6 +340,7 @@ async function writeTransferLines(
         countedUnit: m.countedUnit,
         countedUnitSize: m.countedUnitSize,
         quantity: band.quantity,
+        ...mark,
         rate: band.rate,
         value,
         billingType: r.billingType,

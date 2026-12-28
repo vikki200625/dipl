@@ -8,6 +8,7 @@ import { DeliveryNotice } from "@/server/models/delivery-notice";
 import { DeliveryIssue } from "@/server/models/delivery-issue";
 import { WhatsAppMessage } from "@/server/models/whatsapp-message";
 import { User } from "@/server/models/user";
+import { mergeSends, withPieces } from "@/lib/pieces";
 import { openChallanForDay, getChallanShareToken } from "@/server/services/challan";
 
 /**
@@ -148,8 +149,8 @@ function sendInTransitTemplate(to: string, params: string[], deliverPayload: str
 // Template variables cannot contain newlines, tabs or runs of spaces.
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
-function summarise(lines: { name: string; qty: number; unit: string }[]) {
-  const text = lines.map((l) => `${l.name} x ${l.qty} ${l.unit}`).join(", ");
+function summarise(lines: DispatchLine[]) {
+  const text = lines.map((l) => `${l.name} x ${withPieces(`${l.qty} ${l.unit}`, l.pieces)}`).join(", ");
   return clean(text.length > 400 ? `${text.slice(0, 397)}...` : text);
 }
 
@@ -162,6 +163,7 @@ interface DispatchLine {
   name: string;
   qty: number;
   unit: string;
+  pieces?: number;
 }
 
 /**
@@ -171,7 +173,7 @@ interface DispatchLine {
  * No prices: these messages go to Project Managers.
  */
 function tableRows(lines: DispatchLine[]): string[] {
-  const rowOf = (l: DispatchLine, i: number) => clean(`${i + 1}. ${l.name} | ${num(l.qty)} ${l.unit}`).slice(0, 250);
+  const rowOf = (l: DispatchLine, i: number) => clean(`${i + 1}. ${l.name} | ${withPieces(`${num(l.qty)} ${l.unit}`, l.pieces)}`).slice(0, 250);
   if (lines.length <= MAX_TABLE_ROWS) return lines.map(rowOf);
   const shown = lines.slice(0, MAX_TABLE_ROWS - 1).map(rowOf);
   return [...shown, `+${lines.length - (MAX_TABLE_ROWS - 1)} more items - see the challan`];
@@ -298,9 +300,9 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
         continue;
       }
 
-      const lines: DispatchLine[] = projectLogs.map((l) => {
+      const lines: DispatchLine[] = mergeSends(projectLogs).map((l) => {
         const m = l.material as unknown as { name?: string; unit?: string } | null;
-        return { name: m?.name ?? l.productId, qty: l.quantity, unit: m?.unit ?? "" };
+        return { name: m?.name ?? l.productId, qty: l.quantity, unit: m?.unit ?? "", pieces: l.quantity === l.piecesFor ? l.pieces : undefined };
       });
 
       let challan: { no: string; url: string } | null = null;

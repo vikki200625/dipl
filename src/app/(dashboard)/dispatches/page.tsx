@@ -12,17 +12,21 @@ import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
 import { Chip, type Tone } from "@/components/ui/status-badge";
+import { PiecesInput } from "@/components/ui/pieces-input";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { MaterialArrivedButton } from "@/components/projects/material-arrived-button";
 import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { inrText, priceBandText, qty, shortDate } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR, rowQty, withPieces } from "@/lib/pieces";
 import { sumTexts } from "@/lib/exact-money";
 
 interface Dispatch {
   _id: string;
   productId: string;
   quantity: number;
+  pieces?: number;
+  piecesFor?: number;
   rate: number;
   value: number;
   /** Exact rate / value as stored decimal text; absent on rows saved before exact values existed. */
@@ -99,6 +103,7 @@ export default function DispatchesPage() {
   const [dispatching, setDispatching] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendQtys, setSendQtys] = useState<Record<string, string>>({});
+  const [sendPieces, setSendPieces] = useState<Record<string, string>>({});
   const [sendError, setSendError] = useState("");
   const [challanBusy, setChallanBusy] = useState(false);
   const [challanError, setChallanError] = useState("");
@@ -127,15 +132,17 @@ export default function DispatchesPage() {
     for (const { row, quantity } of items) {
       const name = row.material?.name ?? row.productId;
       if (!(quantity > 0)) return setSendError(`${name}: enter a valid quantity.`);
+      if (parsePieces(sendPieces[row._id]) === null) return setSendError(`${name}: ${PIECES_ERROR}.`);
       if (quantity > maxSend(row)) return setSendError(`${name}: at most ${qty(maxSend(row), row.material?.unit ?? "")} can be sent now.`);
     }
     setSending(true);
     setSendError("");
-    const res = await apiPatch("/api/dispatches/send", { items: items.map((i) => ({ id: i.row._id, quantity: i.quantity })) });
+    const res = await apiPatch("/api/dispatches/send", { items: items.map((i) => ({ id: i.row._id, quantity: i.quantity, pieces: sendPieces[i.row._id] })) });
     setSending(false);
     if (res.success === false) return setSendError(res.error?.message ?? "Could not send the selected dispatches");
     const failed = res.data?.failed ?? [];
     setSendQtys({});
+    setSendPieces({});
     if (failed.length) setSendError(`${failed.length} of ${items.length} could not be sent: ${failed[0].message}`);
     // Sent rows now belong to today, so follow them there: that is where their challan is.
     else setSelectedKey((k) => (k ? { ...k, date: res.data.day } : k));
@@ -380,6 +387,7 @@ export default function DispatchesPage() {
           setSelectedKey(null);
           setSendError("");
           setSendQtys({});
+    setSendPieces({});
         }}
         title={selectedDay ? `Dispatched on ${shortDate(selectedDay.date)}` : "Dispatch detail"}
         maxWidth="max-w-3xl"
@@ -442,7 +450,16 @@ export default function DispatchesPage() {
                             {!groupByProject && r.project && <span className="font-sans"> · {r.project.name}</span>}
                           </div>
                         </td>
-                        <td className="tdn">{qty(r.quantity, r.material?.unit ?? "")}</td>
+                        <td className="tdn">
+                          {r.pieces && r.quantity !== r.piecesFor ? (
+                            <>
+                              {qty(r.quantity, r.material?.unit ?? "")}
+                              <div className="text-[11px] text-ink-400">of {withPieces(qty(r.piecesFor ?? 0, r.material?.unit ?? ""), r.pieces)}</div>
+                            </>
+                          ) : (
+                            rowQty(r, r.material?.unit ?? "")
+                          )}
+                        </td>
                         <td className="tdn text-ink-400">
                           {qty(r.available ?? 0, r.material?.unit ?? "")}
                           {r.deliveryStatus === "requested" && r.reserved && (
@@ -474,6 +491,16 @@ export default function DispatchesPage() {
                                     aria-label={`Quantity of ${r.material?.name ?? r.productId} to send`}
                                   />
                                 </label>
+                              )}
+                              {canIssue && maxSend(r) > 0 && takesPieces(r.material?.unit, r.material?.name) && (
+                                <div className="mt-1 flex justify-end">
+                                  <PiecesInput
+                                    name={r.material?.name ?? r.productId}
+                                    value={sendPieces[r._id] ?? ""}
+                                    onChange={(v) => setSendPieces((p) => ({ ...p, [r._id]: v }))}
+                                    className="!w-20 !py-1"
+                                  />
+                                </div>
                               )}
                               {r.expectedDate && (
                                 <div className="mt-1 text-[11px] text-ink-400 whitespace-nowrap">Expected {shortDate(r.expectedDate)}</div>

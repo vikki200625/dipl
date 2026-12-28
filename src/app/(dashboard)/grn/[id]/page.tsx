@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/modal";
 import { apiFetch, apiPatch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
 import { ordinal, shortDate } from "@/lib/format";
+import { withPieces } from "@/lib/pieces";
 
 interface Column {
   key: string;
@@ -25,11 +26,19 @@ interface Item {
   billingType: "billable" | "non-billable";
   referenceNo?: string;
   byColumn: Record<string, number>;
+  piecesByColumn?: Record<string, number>;
   total: number;
   cumulative: number;
   cumulativeByPart: Record<string, number>;
   remark: string;
 }
+/** Pieces over a set of columns, only when every one of them that has goods has a count. */
+function itemPieces(it: Item, keys: string[]) {
+  const used = keys.filter((k) => it.byColumn[k] !== undefined);
+  if (!used.length || used.some((k) => it.piecesByColumn?.[k] === undefined)) return undefined;
+  return used.reduce((s, k) => s + it.piecesByColumn![k], 0);
+}
+
 interface LotInfo {
   key: string;
   day: string;
@@ -332,11 +341,11 @@ export default function GrnDetailPage({ params }: { params: Promise<{ id: string
                       {segments.map((seg) =>
                         seg.type === "challan" ? (
                           <td key={seg.col.key} className={`${cell} text-center`}>
-                            {item.byColumn[seg.col.key] != null && fmtNum(item.byColumn[seg.col.key])}
+                            {item.byColumn[seg.col.key] != null && withPieces(fmtNum(item.byColumn[seg.col.key]), itemPieces(item, [seg.col.key]))}
                           </td>
                         ) : seg.type === "this" ? (
                           <td key={`this-${seg.part}`} className={`${yellow} text-center`}>
-                            {fmtNum(itemPartTotal(item, seg.part))}
+                            {withPieces(fmtNum(itemPartTotal(item, seg.part)), itemPieces(item, visibleParts.find((p) => p.index === seg.part)?.cols.map((c) => c.key) ?? []))}
                           </td>
                         ) : (
                           <td key={`cum-${seg.part}`} className={`${yellow} text-center`}>

@@ -1,11 +1,12 @@
 import { connectDB } from "@/server/db/connection";
 import { Challan } from "@/server/models/challan";
+import type { PieceMark } from "@/lib/pieces";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import "@/server/models/material";
 import "@/server/models/project";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 
-interface VehicleItem {
+interface VehicleItem extends PieceMark {
   sku: string;
   name: string;
   size?: string;
@@ -43,7 +44,7 @@ type ChallanDoc = {
   project: { _id?: unknown; projectId: string; name: string } | null;
 };
 
-type LogDoc = {
+type LogDoc = PieceMark & {
   project: unknown;
   productId: string;
   quantity: number;
@@ -101,6 +102,9 @@ export async function GET() {
       name: l.material?.name ?? l.productId,
       size: l.material?.size || undefined,
       quantity: l.quantity,
+      pieces: l.pieces,
+      piecesFor: l.piecesFor,
+      sendId: l.sendId,
       unit: l.material?.unit ?? "",
       countedUnit: l.material?.countedUnit,
       countedUnitSize: l.material?.countedUnitSize,

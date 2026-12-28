@@ -2,10 +2,11 @@ import { NextRequest } from "next/server";
 import { connectDB } from "@/server/db/connection";
 import { PrimaryOrder } from "@/server/models/primary-order";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
+import { parsePieces, PIECES_ERROR } from "@/lib/pieces";
 import { receiveDelivery, DeliveryError, type ReceiveLineInput } from "@/server/services/deliveries";
 
 interface Body {
-  lines?: { lineId?: string; quantity?: unknown }[];
+  lines?: { lineId?: string; quantity?: unknown; pieces?: unknown }[];
   challanNumber?: string;
   receivedBy?: string;
   receivedAt?: string;
@@ -15,7 +16,7 @@ interface Body {
 
 /**
  * Record a (possibly partial) delivery against a purchase order.
- * Body: { lines: [{ lineId, quantity }], challanNumber?, receivedBy?, receivedAt?, invoiceId? }
+ * Body: { lines: [{ lineId, quantity, pieces? }], challanNumber?, receivedBy?, receivedAt?, invoiceId? }
  * Omit `lines` to receive everything still outstanding.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -27,10 +28,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const body = (await req.json().catch(() => ({}))) as Body;
 
+  if (Array.isArray(body.lines) && body.lines.some((l) => parsePieces(l?.pieces) === null)) return errorResponse(PIECES_ERROR, "VALIDATION_ERROR", 400);
   const lines: ReceiveLineInput[] | undefined = Array.isArray(body.lines)
     ? body.lines
         .filter((l) => l && typeof l.lineId === "string")
-        .map((l) => ({ lineId: String(l.lineId), quantity: Number(l.quantity ?? 0) }))
+        .map((l) => ({ lineId: String(l.lineId), quantity: Number(l.quantity ?? 0), pieces: parsePieces(l.pieces) ?? undefined }))
     : undefined;
 
   const receivedAt = body.receivedAt ? new Date(String(body.receivedAt)) : undefined;

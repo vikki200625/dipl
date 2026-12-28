@@ -14,6 +14,7 @@ import {
 } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import { r2 } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import { nextOrderNo } from "@/server/services/order-no";
 import { billStatusFor } from "@/server/services/bill-status";
 
@@ -108,11 +109,12 @@ export async function POST(req: NextRequest) {
   const materialIds = rawLines.map((l: { material?: string }) => l.material).filter(Boolean);
   if (materialIds.some((id: string) => !mongoose.isValidObjectId(id)))
     return errorResponse("One of the materials is invalid", "VALIDATION_ERROR", 400);
+  if (rawLines.some((l: { pieces?: unknown }) => parsePieces(l.pieces) === null)) return errorResponse(PIECES_ERROR, "VALIDATION_ERROR", 400);
 
   const materials = await Material.find({ _id: { $in: materialIds } }).lean();
   const matMap = new Map(materials.map((m) => [String(m._id), m]));
 
-  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; billingType?: unknown; remark?: unknown }) => {
+  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; billingType?: unknown; remark?: unknown; pieces?: unknown }) => {
     const mat = matMap.get(l.material);
     const quantity = Number(l.quantity);
     const rate = Number(l.rate);
@@ -134,6 +136,7 @@ export async function POST(req: NextRequest) {
       countedUnit: mat?.countedUnit || undefined,
       countedUnitSize: mat?.countedUnitSize || undefined,
       quantity,
+      pieces: takesPieces(mat?.unit, mat?.name) ? (parsePieces(l.pieces) ?? undefined) : undefined,
       receivedQty: 0,
       rate: r2(rate),
       amount: r2(quantity * rate),

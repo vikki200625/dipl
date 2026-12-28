@@ -6,8 +6,10 @@ import { Check, Search, Trash2, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormInput, FormSelect } from "@/components/ui/form-field";
+import { PiecesInput } from "@/components/ui/pieces-input";
 import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
 import { qtyDual } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 
 type Party = "project" | "inventory";
 
@@ -27,6 +29,8 @@ interface Line {
   countedUnitSize?: number;
   available: number;
   quantity: string;
+  /** Pipe only: pieces, typed by hand. */
+  pieces?: string;
   /** Which nature's balance this line draws from, when the source holds both. */
   billingType?: "billable" | "non-billable";
 }
@@ -45,7 +49,7 @@ export interface EditingTransfer {
   fromProject?: { _id: string } | null;
   toType: Party;
   toProject?: { _id: string } | null;
-  lines: { material: string; productId: string; name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number; quantity: number; billingType?: string }[];
+  lines: { material: string; productId: string; name: string; make?: string; size?: string; unit: string; countedUnit?: string; countedUnitSize?: number; quantity: number; pieces?: number; billingType?: string }[];
   senderName?: string;
   senderPhone?: string;
   receiverName?: string;
@@ -113,6 +117,7 @@ export function NewTransferModal({
               countedUnitSize: l.countedUnitSize,
               available: l.quantity,
               quantity: String(l.quantity),
+              pieces: l.pieces ? String(l.pieces) : "",
               billingType: l.billingType === "non-billable" ? "non-billable" : l.billingType === "billable" ? "billable" : undefined,
             }))
           : []
@@ -254,6 +259,9 @@ export function NewTransferModal({
   function updateLine(i: number, quantity: string) {
     setLines((prev) => prev.map((l, j) => (j === i ? { ...l, quantity } : l)));
   }
+  function updatePieces(i: number, pieces: string) {
+    setLines((prev) => prev.map((l, j) => (j === i ? { ...l, pieces } : l)));
+  }
   function removeLine(i: number) {
     setLines((prev) => prev.filter((_, j) => j !== i));
   }
@@ -270,6 +278,9 @@ export function NewTransferModal({
     if (lines.some((l) => !(Number(l.quantity) > 0))) return setError("Every line needs a quantity above zero.");
     if (lines.some((l) => Number(l.quantity) > effectiveAvailable(l) + 1e-6)) return setError("A line asks for more than is available.");
 
+    const badPieces = lines.find((l) => parsePieces(l.pieces) === null);
+    if (badPieces) return setError(`${badPieces.name}: ${PIECES_ERROR}.`);
+
     setSaving(true);
     setError("");
     const body = {
@@ -277,7 +288,7 @@ export function NewTransferModal({
       fromProject: fromType === "project" ? fromProjectId : undefined,
       toType,
       toProject: toType === "project" ? toProjectId : undefined,
-      lines: lines.map((l) => ({ material: l.materialId, quantity: Number(l.quantity), billingType: l.billingType })),
+      lines: lines.map((l) => ({ material: l.materialId, quantity: Number(l.quantity), pieces: l.pieces, billingType: l.billingType })),
       senderName: senderName.trim() || undefined,
       senderPhone: senderPhone.trim() || undefined,
       receiverName: receiverName.trim() || undefined,
@@ -468,6 +479,11 @@ export function NewTransferModal({
                         placeholder={l.unit}
                         className={clsx("field !py-1.5 !text-[12.5px] text-right", !(Number(l.quantity) > 0) && "!border-neg")}
                       />
+                      {takesPieces(l.unit, l.name) && (
+                        <div className="mt-1 flex justify-end">
+                          <PiecesInput name={l.name} value={l.pieces ?? ""} onChange={(v) => updatePieces(i, v)} className="!w-16 !py-1.5 !text-[12.5px]" />
+                        </div>
+                      )}
                     </td>
                     <td className="px-2 py-2.5 text-center">
                       <button type="button" onClick={() => removeLine(i)} className="p-1.5 text-ink-400 hover:text-neg" aria-label={`Remove ${l.name}`}>

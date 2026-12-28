@@ -10,6 +10,7 @@ import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import { recordMaterialChange } from "@/server/services/project-changes";
 
 /**
@@ -36,6 +37,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!mongoose.isValidObjectId(body.material)) return errorResponse("Choose a material", "VALIDATION_ERROR", 400);
   const quantity = Number(body.quantity);
   if (!Number.isFinite(quantity) || !(quantity > 0)) return errorResponse("Quantity must be a finite number above zero", "VALIDATION_ERROR", 400);
+  const pieces = parsePieces(body.pieces);
+  if (pieces === null) return errorResponse(PIECES_ERROR, "VALIDATION_ERROR", 400);
   const typedRate = Number(body.rate);
   if (!Number.isFinite(typedRate) || !(typedRate >= 0)) return errorResponse("Cost rate must be a finite non-negative number", "VALIDATION_ERROR", 400);
 
@@ -70,6 +73,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       ? bands.map((b) => ({ quantity: b.quantity, rate: b.rateExact ?? String(b.rate), value: b.valueExact ?? String(b.value), priceBands: [{ ...b, date: now }] }))
       : [{ quantity, rate: X.toText(X.exact(typedRate)), value: X.toText(X.mul(X.exact(quantity), X.exact(typedRate))), priceBands: [] }];
 
+    const mark = pieces && takesPieces(material.unit, material.name) ? { pieces, piecesFor: quantity, sendId: new mongoose.Types.ObjectId().toString() } : {};
     const entries = [];
     for (const batch of batches)
       entries.push(
@@ -79,6 +83,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           productId: material.productId,
           type: "dispatch",
           quantity: batch.quantity,
+          ...mark,
           rate: Number(batch.rate),
           rateExact: batch.rate,
           value: Number(batch.value),

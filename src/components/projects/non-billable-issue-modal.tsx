@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { FormInput, FormTextarea } from "@/components/ui/form-field";
 import { apiFetchAll, apiPost } from "@/hooks/use-api";
 import { inrRate, qtyDual } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import { matchesSearch } from "@/lib/search";
 
 interface StockMaterial {
@@ -38,6 +39,7 @@ export function NonBillableIssueModal({
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<StockMaterial | null>(null);
   const [quantity, setQuantity] = useState("");
+  const [pieces, setPieces] = useState("");
   const [rate, setRate] = useState("");
   const [referenceNo, setReferenceNo] = useState("");
   const [note, setNote] = useState("");
@@ -55,6 +57,7 @@ export function NonBillableIssueModal({
     setSearch("");
     setSelected(null);
     setQuantity("");
+    setPieces("");
     setRate("");
     setReferenceNo("");
     setNote("");
@@ -71,6 +74,7 @@ export function NonBillableIssueModal({
 
   function pick(m: StockMaterial) {
     setSelected(m);
+    setPieces("");
     setSearch("");
     setRate(String(m.purchasePrice || ""));
     setError("");
@@ -83,12 +87,14 @@ export function NonBillableIssueModal({
       return setError(
         `Only ${qtyDual(selected.available, selected.unit, selected.name, selected.countedUnit, selected.countedUnitSize)} is available to issue.`
       );
+    if (parsePieces(pieces) === null) return setError(`${PIECES_ERROR}.`);
     if (!(Number(rate) >= 0)) return setError("Cost rate cannot be negative.");
     setSaving(true);
     setError("");
     const res = await apiPost(`/api/projects/${projectId}/non-billable`, {
       material: selected._id,
       quantity: Number(quantity),
+      pieces,
       rate: Number(rate),
       referenceNo,
       note,
@@ -176,6 +182,9 @@ export function NonBillableIssueModal({
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
               />
+              {takesPieces(selected.unit, selected.name) && (
+                <FormInput label="Pieces (pc)" type="number" min={0} step={1} value={pieces} onChange={(e) => setPieces(e.target.value)} />
+              )}
               <FormInput label="Cost rate (₹)" type="number" min={0} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} />
               <FormInput
                 label="Reference / challan no."

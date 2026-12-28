@@ -13,6 +13,7 @@ import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import { recordMaterialChange } from "@/server/services/project-changes";
 import { presentFor } from "@/server/services/project-access";
 
@@ -49,6 +50,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!mongoose.isValidObjectId(body.material)) return errorResponse("Choose a material", "VALIDATION_ERROR", 400);
   const quantity = Number(body.quantity);
   if (!(quantity > 0)) return errorResponse("Quantity must be above zero", "VALIDATION_ERROR", 400);
+
+  const pieces = parsePieces(body.pieces);
+  if (pieces === null) return errorResponse(PIECES_ERROR, "VALIDATION_ERROR", 400);
 
   const requestOnly = body.requestOnly === true;
   // Raising a requirement only reserves stock and doesn't move anything, so it needs the
@@ -171,6 +175,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       ? bands.map((b) => ({ quantity: b.quantity, rate: b.rateExact ?? String(b.rate), value: b.valueExact ?? String(b.value), priceBands: [b] }))
       : [{ quantity, rate: X.toText(X.exact(rate)), value: X.toText(X.mul(X.exact(quantity), X.exact(rate))), priceBands: [] }];
 
+    // Every row of this send carries the same hand-typed count, so documents can print it once.
+    const mark = pieces && takesPieces(material.unit, material.name) ? { pieces, piecesFor: quantity, sendId: new mongoose.Types.ObjectId().toString() } : {};
     const entries = [];
     for (const batch of batches) {
       entries.push(
@@ -180,6 +186,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           productId: material.productId,
           type: "dispatch",
           quantity: batch.quantity,
+          ...mark,
           rate: Number(batch.rate),
           rateExact: batch.rate,
           value: Number(batch.value),
@@ -208,7 +215,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       module: "project_site_logs",
       recordId: entry._id.toString(),
       newValue: {
-        project: project._id.toString(), material: material.productId, quantity,
+        project: project._id.toString(), material: material.productId, quantity, ...(pieces ? { pieces } : {}),
         billingType, rows: entries.length, ...(referenceNo ? { referenceNo } : {}),
       },
     });

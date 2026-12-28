@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { PO_LETTERHEAD } from "@/config/brand";
 import { qtyDual, r2 } from "@/lib/format";
+import { withPieces } from "@/lib/pieces";
 import { rupeesInWords } from "@/lib/number-words";
 
 export interface PurchaseOrderLine {
@@ -14,6 +15,8 @@ export interface PurchaseOrderLine {
   countedUnit?: string;
   countedUnitSize?: number;
   quantity: number;
+  /** Pipe only: pieces typed by hand beside the metres. */
+  pieces?: number;
   /** How much has already arrived across all receipts. */
   receivedQty?: number;
   rate: number;
@@ -209,7 +212,7 @@ export function PurchaseOrderPaper({ order: o }: { order: PurchaseOrder }) {
                 </td>
                 <td className={`${cell} text-center`}>{l?.size}</td>
                 <td className={`${cell} text-center`}>{l?.unit}</td>
-                <td className={`${cell} text-center`}>{l ? qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize) : ""}</td>
+                <td className={`${cell} text-center`}>{l ? withPieces(qtyDual(l.quantity, l.unit, l.name, l.countedUnit, l.countedUnitSize), l.pieces) : ""}</td>
                 <td className={`${cell} text-center`}>{l ? money(l.rate) : ""}</td>
                 <td className={`${cell} text-right`}>{l ? money(l.amount) : ""}</td>
               </tr>

@@ -8,6 +8,7 @@ import { DeliveryReceipt } from "@/server/models/delivery-receipt";
 import { getAuthenticatedUser, errorResponse, successResponse } from "@/lib/api-utils";
 import { createAuditLog } from "@/lib/audit";
 import { r2 } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import { canManageDeletes, softDelete } from "@/server/services/recycle";
 import { Site } from "@/server/models/site";
 
@@ -138,13 +139,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const materialIds = rawLines.map((l: { material?: string }) => l.material).filter(Boolean);
   if (materialIds.some((mid: string) => !mongoose.isValidObjectId(mid)))
     return errorResponse("One of the materials is invalid", "VALIDATION_ERROR", 400);
+  if (rawLines.some((l: { pieces?: unknown }) => parsePieces(l.pieces) === null)) return errorResponse(PIECES_ERROR, "VALIDATION_ERROR", 400);
 
   const materials = await Material.find({ _id: { $in: materialIds } }).lean();
   const matMap = new Map(materials.map((m) => [String(m._id), m]));
 
   // Keep stable line ids across an edit so nothing references a line by position.
   const usedLineIds = new Set<string>();
-  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; lineId?: string; billingType?: unknown; remark?: unknown }) => {
+  const lines = rawLines.map((l: { material: string; quantity: unknown; rate: unknown; lineId?: string; billingType?: unknown; remark?: unknown; pieces?: unknown }) => {
     const mat = matMap.get(l.material);
     const quantity = Number(l.quantity);
     const rate = Number(l.rate);
@@ -174,6 +176,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       countedUnit: mat?.countedUnit || undefined,
       countedUnitSize: mat?.countedUnitSize || undefined,
       quantity,
+      pieces: takesPieces(mat?.unit, mat?.name) ? (parsePieces(l.pieces) ?? undefined) : undefined,
       receivedQty: 0,
       rate: r2(rate),
       amount: r2(quantity * rate),

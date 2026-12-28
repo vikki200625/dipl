@@ -20,9 +20,9 @@ export interface IMaterial extends Document {
   unit: string;              // Nos, Pc, Kg, Pcs, Ltr, Mtr …
   /** Default commercial nature of this item. Billable = charged to the customer; non-billable = DIPL's own cost. */
   billingType: BillingType;
-  /** How this is physically counted at site, when that differs from `unit` (e.g. pipes stocked by the Mtr but counted in Nos). */
+  /** How this is physically counted at site, when that differs from `unit` (e.g. stocked in Nos, counted in boxes). Ignored for anything in metres. */
   countedUnit?: string;
-  /** How many `unit` make up one `countedUnit` — e.g. 6 (Mtr per Nos). Required for `countedUnit` to mean anything. */
+  /** How many `unit` make up one `countedUnit` — e.g. 12 (Nos per Box). Required for `countedUnit` to mean anything. */
   countedUnitSize?: number;
   size?: string;             // primary human-readable size string
   mrp?: number;              // list/ex-factory rate (₹) from the supplier price list — used to prefill PO line rates

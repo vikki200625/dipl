@@ -6,9 +6,11 @@ import { AlertTriangle, Search, Send } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/status-badge";
+import { PiecesInput } from "@/components/ui/pieces-input";
 import { usePermission } from "@/hooks/use-permission";
 import { apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
 import { qtyDual } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 
 interface Material {
   materialId: string;
@@ -54,6 +56,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
   const [groups, setGroups] = useState<ProjectGroup[] | null>(null);
   const [picked, setPicked] = useState<Record<string, boolean>>({}); // `${projectId}|${materialId}`
   const [qtys, setQtys] = useState<Record<string, string>>({});
+  const [pieces, setPieces] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -74,6 +77,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
     if (open) {
       setPicked({});
       setQtys({});
+      setPieces({});
       setError("");
       setSearch("");
     }
@@ -87,6 +91,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
   function qtyText(g: ProjectGroup, m: Material) {
     return qtys[`${g.project._id}|${m.materialId}`] ?? (m.requested > 0 ? String(Math.min(m.requested, sendable(m))) : "");
   }
+  const piecesText = (g: ProjectGroup, m: Material) => pieces[`${g.project._id}|${m.materialId}`] ?? "";
   const sendQty = (g: ProjectGroup, m: Material) => Number(qtyText(g, m));
 
   async function dispatch(g: ProjectGroup) {
@@ -97,6 +102,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
     for (const m of chosen) {
       const n = sendQty(g, m);
       if (!(n > 0)) return setError(`${m.name}: enter a quantity to send.`);
+      if (parsePieces(piecesText(g, m)) === null) return setError(`${m.name}: ${PIECES_ERROR}.`);
       if (n > sendable(m)) return setError(`${m.name}: only ${qtyDual(sendable(m), m.unit, m.name, m.countedUnit, m.countedUnitSize)} in stock.`);
       if (m.requested > 0 && n > m.requested)
         return setError(`${m.name}: only ${qtyDual(m.requested, m.unit, m.name, m.countedUnit, m.countedUnitSize)} is pending.`);
@@ -108,6 +114,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
     const fail = (msg: string) => {
       setBusy("");
       setQtys({});
+      setPieces({});
       setPicked({});
       load();
       onChanged();
@@ -120,11 +127,12 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
       .filter((m) => m.requests.length > 0)
       .flatMap((m) => {
         let left = sendQty(g, m);
-        const parts: { id: string; quantity: number }[] = [];
+        const parts: { id: string; quantity: number; pieces: string; together: string }[] = [];
         for (const r of [...m.requests].sort((a, b) => Number(b.reserved) - Number(a.reserved))) {
           const take = r4(Math.min(left, r.quantity));
           if (take <= 0) break;
-          parts.push({ id: r.id, quantity: take });
+          // One count for everything of this item going out now, even when it fills several requests.
+          parts.push({ id: r.id, quantity: take, pieces: piecesText(g, m), together: m.materialId });
           left = r4(left - take);
         }
         return parts;
@@ -143,6 +151,7 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
       const res = await apiPost(`/api/projects/${g.project._id}/dispatch`, {
         material: m.materialId,
         quantity: sendQty(g, m),
+        pieces: piecesText(g, m),
         requestOnly: false,
       });
       if (res.success === false) return fail(`${m.name}: ${res.error?.message ?? "could not dispatch"}`);
@@ -289,6 +298,16 @@ export function ProjectMaterialsModal({ open, onClose, onChanged }: { open: bool
                                 </div>
                               ) : (
                                 <span className="text-[12px] text-ink-400">No stock</span>
+                              )}
+                              {canSend > 0 && takesPieces(m.unit, m.name) && (
+                                <div className="mt-1 flex justify-end">
+                                  <PiecesInput
+                                    name={m.name}
+                                    value={piecesText(g, m)}
+                                    onChange={(v) => setPieces((p) => ({ ...p, [key]: v }))}
+                                    className="!w-20 !py-1"
+                                  />
+                                </div>
                               )}
                               {canSend > 0 && picked[key] && m.requested > 0 && staysPending > 0 && (
                                 <div className="mt-1 text-[11px] text-warn whitespace-nowrap">

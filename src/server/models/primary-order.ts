@@ -22,6 +22,8 @@ export interface IPrimaryOrderLine {
   countedUnit?: string;
   countedUnitSize?: number;
   quantity: number;                   // ordered quantity
+  /** Pipe only: pieces typed by hand beside the metres, printed as "63 MTR (10 pc)". */
+  pieces?: number;
   receivedQty: number;                // how much has actually arrived across all receipts
   rate: number;
   amount: number;                     // quantity × rate
@@ -84,6 +86,7 @@ const PrimaryOrderLineSchema = new Schema<IPrimaryOrderLine>(
     countedUnit: { type: String, trim: true },
     countedUnitSize: { type: Number, min: 0 },
     quantity: { type: Number, required: true, min: 0 },
+    pieces: { type: Number, min: 0 },
     receivedQty: { type: Number, default: 0, min: 0 },
     rate: { type: Number, required: true, min: 0 },
     amount: { type: Number, required: true, min: 0 },

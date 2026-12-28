@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormInput } from "@/components/ui/form-field";
 import { apiFetch, apiPost } from "@/hooks/use-api";
 import { inr, shortDate } from "@/lib/format";
+import { parsePieces, takesPieces, PIECES_ERROR } from "@/lib/pieces";
 import { ReceiveLinesTable } from "@/components/procurement/receive-lines-table";
 import { DeliveryBillPanel, type ReadBill } from "@/components/procurement/delivery-bill-panel";
 import { BillLineMatches } from "@/components/procurement/bill-line-matches";
@@ -21,6 +22,7 @@ export interface ReceiveLine {
   size?: string;
   unit: string;
   quantity: number;
+  pieces?: number;
   receivedQty?: number;
   rate?: number;
   amount?: number;
@@ -103,6 +105,7 @@ function ReceiveDeliveryModalInner({
   const billOnly = mode === "bill-only";
   const { data: session } = useSession();
   const [receiveNow, setReceiveNow] = useState<Record<string, string>>(() => initReceiving(order));
+  const [piecesNow, setPiecesNow] = useState<Record<string, string>>({});
   const [invoicedByLine, setInvoicedByLine] = useState<Record<string, number>>({});
   const [invoicedByMaterial, setInvoicedByMaterial] = useState<Record<string, number>>({});
   const invoicePrefillRef = useRef(false);
@@ -174,6 +177,10 @@ function ReceiveDeliveryModalInner({
       return { l, key, ordered, received, balance, now };
     });
   }, [order, receiveNow]);
+
+  /** Typed pieces; until something is typed, a line arriving exactly as ordered shows the PO's own count. */
+  const piecesText = (r: (typeof rows)[number]) =>
+    piecesNow[r.key] ?? (r.l.pieces && r.received === 0 && r.now === r.ordered ? String(r.l.pieces) : "");
 
   const invoicedFor = (r: (typeof rows)[number]) =>
     (r.l.lineId ? invoicedByLine[r.l.lineId] : undefined) ?? (r.l.material ? invoicedByMaterial[r.l.material] : undefined);
@@ -324,11 +331,12 @@ function ReceiveDeliveryModalInner({
       if (r.now < 0) return setError("Quantities can't be negative.");
       if (r.now > r.balance + 1e-6)
         return setError(`Only ${r.balance} ${r.l.unit} of ${r.l.name} is still outstanding.`);
+      if (parsePieces(piecesText(r)) === null) return setError(`${r.l.name}: ${PIECES_ERROR}.`);
     }
 
     const linePayload = rows
       .filter((r) => r.now > 1e-6 && r.l.lineId)
-      .map((r) => ({ lineId: r.l.lineId!, quantity: r.now }));
+      .map((r) => ({ lineId: r.l.lineId!, quantity: r.now, ...(takesPieces(r.l.unit, r.l.name) ? { pieces: piecesText(r) } : {}) }));
     // Orders created before per-line ids existed can't address individual lines; receive everything.
     const payloadLines = rows.some((r) => r.l.lineId) ? linePayload : [];
 
@@ -412,6 +420,8 @@ function ReceiveDeliveryModalInner({
               rows={rows}
               receiveNow={receiveNow}
               setReceiveNow={setReceiveNow}
+              piecesText={piecesText}
+              setPiecesNow={setPiecesNow}
               expectedFromInvoice={expectedFromInvoice}
               billedByKey={billedByKey}
               showBill={bill.lines.length > 0}

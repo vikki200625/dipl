@@ -17,6 +17,8 @@ export interface IDeliveryReceiptLine {
   name: string;
   unit: string;
   quantity: number;
+  /** Pipe only: pieces counted by hand on this delivery. */
+  pieces?: number;
   rate: number;
 }
 
@@ -47,6 +49,7 @@ const ReceiptLineSchema = new Schema<IDeliveryReceiptLine>(
     name: { type: String, required: true, trim: true },
     unit: { type: String, required: true, trim: true },
     quantity: { type: Number, required: true, min: 0 },
+    pieces: { type: Number, min: 0 },
     rate: { type: Number, required: true, min: 0 },
   },
   { _id: false }

@@ -4,6 +4,7 @@ import { sourceFilter } from "@/server/services/challan";
 import { ProjectSiteLog } from "@/server/models/project-site-log";
 import "@/server/models/material";
 import "@/server/models/project";
+import type { PieceMark } from "@/lib/pieces";
 
 /**
  * Active challans — generated challans whose goods are still on the road:
@@ -11,7 +12,7 @@ import "@/server/models/project";
  * confirms everything arrived, the challan drops off this list.
  */
 
-interface Line {
+interface Line extends PieceMark {
   _id: mongoose.Types.ObjectId;
   project: mongoose.Types.ObjectId;
   productId: string;
@@ -86,13 +87,13 @@ type Movement = {
   inTransit: number;
   requested: number;
   value: number;
-  lines: {
+  lines: (PieceMark & {
     _id: string;
     productId: string;
     quantity: number;
     deliveryStatus: "in_transit" | "delivered" | "requested";
     material: { name: string; make?: string; size?: string; unit: string } | null;
-  }[];
+  })[];
 };
 
 export async function getActiveChallans(): Promise<Movement[]> {
@@ -164,6 +165,9 @@ export async function getActiveChallans(): Promise<Movement[]> {
           _id: String(l._id),
           productId: l.productId,
           quantity: l.quantity,
+          pieces: l.pieces,
+          piecesFor: l.piecesFor,
+          sendId: l.sendId,
           deliveryStatus: l.deliveryStatus,
           material: l.material,
         })),

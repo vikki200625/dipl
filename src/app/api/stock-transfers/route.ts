@@ -10,9 +10,10 @@ export function parseTransferBody(body: Record<string, unknown>): CreateTransfer
   const fromType: TransferParty = body.fromType === "project" ? "project" : "inventory";
   const toType: TransferParty = body.toType === "project" ? "project" : "inventory";
   const lines: CreateTransferInput["lines"] = Array.isArray(body.lines)
-    ? (body.lines as { material?: string; quantity?: unknown; billingType?: unknown }[]).map((l) => ({
+    ? (body.lines as { material?: string; quantity?: unknown; pieces?: unknown; billingType?: unknown }[]).map((l) => ({
         material: String(l.material ?? ""),
         quantity: Number(l.quantity),
+        pieces: l.pieces,
         billingType:
           l.billingType === "non-billable" || l.billingType === "billable" ? (l.billingType as "billable" | "non-billable") : undefined,
       }))

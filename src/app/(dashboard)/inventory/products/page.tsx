@@ -11,7 +11,7 @@ import { FormInput, FormSelect } from "@/components/ui/form-field";
 import { Chip } from "@/components/ui/status-badge";
 import { apiFetch, apiPost, useFetch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, inrRate, inrShort, qtyDual, shortDate } from "@/lib/format";
+import { inr, inrRate, inrShort, isMetreUnit, qtyDual, shortDate } from "@/lib/format";
 import { PendingDeliveriesBell } from "@/components/inventory/pending-deliveries-bell";
 import { StockQuickView } from "@/components/inventory/stock-quick-view";
 
@@ -331,26 +331,31 @@ export default function MaterialCataloguePage() {
           <FormInput label="Size / Spec" value={form.size} onChange={(e) => set("size", e.target.value)} className="col-span-2" />
           <FormInput label="Initial quantity" type="number" min="0" value={form.quantity} onChange={(e) => set("quantity", e.target.value)} />
           <FormInput label="Purchase rate" type="number" min="0" value={form.purchasePrice} onChange={(e) => set("purchasePrice", e.target.value)} />
-          <FormInput
-            label="Counted in (optional)"
-            value={form.countedUnit}
-            onChange={(e) => set("countedUnit", e.target.value)}
-            placeholder="e.g. Nos"
-          />
-          <FormInput
-            label={`${form.unit || "unit"} per ${form.countedUnit || "counted unit"}`}
-            type="number"
-            min="0"
-            step="0.01"
-            value={form.countedUnitSize}
-            onChange={(e) => set("countedUnitSize", e.target.value)}
-            placeholder="e.g. 6"
-          />
+          {!isMetreUnit(form.unit) && (
+            <>
+              <FormInput
+                label="Counted in (optional)"
+                value={form.countedUnit}
+                onChange={(e) => set("countedUnit", e.target.value)}
+                placeholder="e.g. Box"
+              />
+              <FormInput
+                label={`${form.unit || "unit"} per ${form.countedUnit || "counted unit"}`}
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.countedUnitSize}
+                onChange={(e) => set("countedUnitSize", e.target.value)}
+                placeholder="e.g. 6"
+              />
+            </>
+          )}
         </div>
         <p className="mt-2 text-[12px] text-ink-400">
-          Code is auto-generated from the category (e.g. VLV-063). If this material is physically counted in a
-          different unit than it&apos;s stocked in (e.g. pipes stocked by the Mtr but counted in Nos), set both
-          fields above so quantities show both everywhere.
+          Code is auto-generated from the category (e.g. VLV-063).{" "}
+          {isMetreUnit(form.unit)
+            ? "Anything stocked in metres is entered and shown in metres only."
+            : "If this material is physically counted in a different unit than it's stocked in (e.g. stocked in Nos but counted in boxes), set both fields above so quantities show both everywhere."}
         </p>
         {saveError && <p className="mt-3 text-[13px] text-neg">{saveError}</p>}
         <div className="mt-5 flex justify-end gap-2">

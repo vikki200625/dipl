@@ -9,6 +9,7 @@ import { receiveLot } from "@/server/services/stock-lots";
 import { refreshStockValue } from "@/server/services/stock-value";
 import * as X from "@/lib/exact-money";
 import { seesMoney } from "@/server/services/project-access";
+import { isMetreUnit } from "@/lib/format";
 
 /** What a new material may set. Stock, price and the active flag are handled separately. */
 const CREATABLE_FIELDS = [
@@ -215,6 +216,11 @@ export async function POST(req: NextRequest) {
     if (!Number.isFinite(qtyNum) || qtyNum < 0) return errorResponse("Quantity cannot be negative", "VALIDATION_ERROR", 400);
     if (!Number.isFinite(priceNum) || priceNum < 0) return errorResponse("Purchase price cannot be negative", "VALIDATION_ERROR", 400);
 
+    // Metres are never also counted in pieces.
+    if (isMetreUnit(fields.unit as string | undefined)) {
+      delete fields.countedUnit;
+      delete fields.countedUnitSize;
+    }
     // "Counted in" is optional, but half-set is meaningless — either both are given, or neither.
     if (fields.countedUnit && !fields.countedUnitSize)
       return errorResponse("Enter how many units make up one counted unit", "VALIDATION_ERROR", 400);
