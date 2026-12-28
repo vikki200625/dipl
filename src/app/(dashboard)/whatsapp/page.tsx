@@ -234,7 +234,7 @@ export default function WhatsAppPage() {
         {!configured && (
           <div className="shrink-0 flex items-center gap-2 bg-[#b3463f]/10 border-b border-[#b3463f]/25 px-4 py-2 text-[12.5px] text-[#8a3630]">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            WhatsApp sending is not configured — WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID are not set, so messages cannot
+            WhatsApp sending is not configured — WHATSAPP_TOKEN is not set, so messages cannot
             be sent yet. Incoming messages shown below are still logged.
           </div>
         )}

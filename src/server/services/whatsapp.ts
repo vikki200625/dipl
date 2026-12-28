@@ -13,29 +13,39 @@ import { openChallanForDay, getChallanShareToken } from "@/server/services/chall
 
 /**
  * WhatsApp Business Cloud API (Meta). Everything here is optional: with no
- * credentials configured the app behaves exactly as before and nothing is sent.
+ * token configured the app behaves exactly as before and nothing is sent.
  *
- * Env vars:
- *   WHATSAPP_TOKEN            permanent access token (System User)
- *   WHATSAPP_PHONE_NUMBER_ID  the sending number's id (not the number itself)
+ * Secrets, always from env vars:
+ *   WHATSAPP_TOKEN            permanent access token (System User); setting it turns sending on
  *   WHATSAPP_VERIFY_TOKEN     any string you choose; pasted into Meta's webhook setup
  *   WHATSAPP_APP_SECRET       Meta app secret; used to verify webhook signatures
+ *
+ * Optional, each with a working default:
+ *   WHATSAPP_PHONE_NUMBER_ID  the sending number's id (default: DIPL's number)
  *   WHATSAPP_TEMPLATE_NAME    approved template name (default: material_in_transit)
  *   WHATSAPP_TEMPLATE_LANG    template language code (default: en)
  *   WHATSAPP_DEFAULT_COUNTRY_CODE  prefixed to 10-digit numbers (default: 91)
- *   WHATSAPP_DISPATCH_TEMPLATE_PREFIX  e.g. "dispatch_notice_" — when set (and PUBLIC_APP_URL is https),
+ *   WHATSAPP_DISPATCH_TEMPLATE_PREFIX  (default: dispatch_notice_) — when the public address is https,
  *                             dispatches go out as one table message with the challan PDF attached,
  *                             using the approved templates "<prefix>1" … "<prefix>6" (one per row count)
  *   PUBLIC_APP_URL            the https address Meta can reach, used for the challan PDF link
- *                             (falls back to NEXTAUTH_URL)
+ *                             (default: Vercel's own production address, then NEXTAUTH_URL)
  */
+const phoneNumberId = () => process.env.WHATSAPP_PHONE_NUMBER_ID || "1376155128921409";
+
+/** Vercel gives its production address without "https://". */
+function publicBase() {
+  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return (process.env.PUBLIC_APP_URL || (vercel && `https://${vercel}`) || process.env.NEXTAUTH_URL || "").replace(/\/$/, "");
+}
+
 const GRAPH = "https://graph.facebook.com/v21.0";
 
 export const DELIVER_PAYLOAD_PREFIX = "dlv:";
 export const ISSUE_PAYLOAD_PREFIX = "iss:";
 
 export function isWhatsAppConfigured() {
-  return Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
+  return Boolean(process.env.WHATSAPP_TOKEN);
 }
 
 /** Digits only, with country code. "98765 43210" -> "919876543210". */
@@ -50,7 +60,7 @@ export function normalizePhone(raw: string): string {
 
 async function graphSend(body: Record<string, unknown>): Promise<{ ok: boolean; id?: string; error?: string }> {
   try {
-    const res = await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+    const res = await fetch(`${GRAPH}/${phoneNumberId()}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", ...body }),
@@ -282,9 +292,9 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
       groups.set(key, g);
     }
 
-    const prefix = process.env.WHATSAPP_DISPATCH_TEMPLATE_PREFIX;
-    const base = (process.env.PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "").replace(/\/$/, "");
-    const canAttachChallan = Boolean(prefix) && base.startsWith("https://");
+    const prefix = process.env.WHATSAPP_DISPATCH_TEMPLATE_PREFIX || "dispatch_notice_";
+    const base = publicBase();
+    const canAttachChallan = base.startsWith("https://");
 
     for (const { projectId, day, source, logs: projectLogs } of groups.values()) {
       const project = await Project.findById(projectId)
@@ -327,7 +337,7 @@ export async function notifyInTransit(logIds: (string | mongoose.Types.ObjectId)
         const issuePayload = `${ISSUE_PAYLOAD_PREFIX}${notice._id}`;
 
         const result =
-          challan && prefix
+          challan
             ? await sendDispatchTemplate(r.phone, {
                 prefix,
                 project: project.name,
