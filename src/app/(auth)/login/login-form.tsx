@@ -2,11 +2,10 @@
 
 import { useState } from "react";
 import { signIn, getSession } from "next-auth/react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { getHomeHref } from "@/config/navigation";
 
 export function LoginForm() {
-  const router = useRouter();
   const callback = useSearchParams().get("callbackUrl") || "/app";
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -21,6 +20,7 @@ export function LoginForm() {
       const result = await signIn("credentials", { identifier, password, redirect: false });
       if (result?.error) {
         setError("Those credentials are not recognised.");
+        setLoading(false);
         return;
       }
       let target = /^\/(?![/\\])/.test(callback) ? callback : "/app";
@@ -28,11 +28,11 @@ export function LoginForm() {
         const session = await getSession();
         target = getHomeHref(session?.user?.role, session?.user?.permissions ?? []);
       }
-      router.replace(target);
-      router.refresh();
+      // A full page load, and the button stays on "Signing in…" until it happens. Resetting it here
+      // made a slow first load look like a failed login, so people clicked again.
+      window.location.replace(target);
     } catch {
       setError("Could not reach the server. Please try again.");
-    } finally {
       setLoading(false);
     }
   }
