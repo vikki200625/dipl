@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, ChevronDown, FolderKanban, Plus, Search, Send, Shuffle } from "lucide-react";
+import { Activity, ChevronDown, FileSpreadsheet, FolderKanban, Plus, Search, Send, Shuffle } from "lucide-react";
 import { ProjectMaterialsModal } from "@/components/inventory/project-materials-modal";
 import { NewDispatchModal } from "@/components/inventory/new-dispatch-modal";
 import { AddStockModal } from "@/components/inventory/add-stock-modal";
@@ -169,6 +169,13 @@ export default function InventoryStockPage() {
                 <Plus className="h-4 w-4" /> Add Material
               </button>
             )}
+            <a
+              href="/api/inventory/export"
+              className="btn-ghost inline-flex items-center gap-1.5"
+              title="Download every active material with stock position — Summary sheet first, then one sheet per category"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" /> Export materials
+            </a>
             <button type="button" onClick={() => setActivityOpen(true)} className="btn-ghost">
               <Activity className="h-3.5 w-3.5" /> What&apos;s changed
             </button>
