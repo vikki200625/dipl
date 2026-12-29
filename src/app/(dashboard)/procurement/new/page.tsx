@@ -73,6 +73,7 @@ interface OrderLine {
   material: string;
   productId: string;
   name: string;
+  size?: string;
   unit: string;
   quantity: string;
   /** Pipe only: pieces, typed by hand beside the metres. */
@@ -434,10 +435,11 @@ function NewPrimaryOrderForm() {
       const o = j.data;
       const filled: PoForm = {
         vendorId: typeof o.vendor === "string" ? o.vendor : o.vendor?._id ?? "",
-        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; unit: string; quantity: number; pieces?: number; rate: number; billingType?: string; remark?: string }) => ({
+        lines: (Array.isArray(o.lines) ? o.lines : []).map((l: { material: string | { _id: string }; productId: string; name: string; size?: string; unit: string; quantity: number; pieces?: number; rate: number; billingType?: string; remark?: string }) => ({
           material: typeof l.material === "string" ? l.material : l.material?._id,
           productId: l.productId,
           name: l.name,
+          size: l.size ?? "",
           unit: l.unit,
           quantity: String(l.quantity),
           pieces: l.pieces ? String(l.pieces) : "",
@@ -567,6 +569,7 @@ function NewPrimaryOrderForm() {
           material: m._id,
           productId: m.productId,
           name: m.name + (m.size ? ` · ${m.size}` : ""),
+          size: m.size ?? "",
           unit: m.unit,
           quantity: "1",
           pieces: "",
@@ -1060,7 +1063,7 @@ function NewPrimaryOrderForm() {
                   return (
                     <tr key={l.material} className={clsx(justAdded === l.material && "bg-pos/5")}>
                       <td className="px-2 py-1.5 text-[13px] text-ink-900">
-                        {l.name}
+                        {l.size && !l.name.endsWith(` · ${l.size}`) ? `${l.name} · ${l.size}` : l.name}
                         <input
                           type="text"
                           value={l.remark}
