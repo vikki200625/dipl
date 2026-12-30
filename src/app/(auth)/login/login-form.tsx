@@ -4,11 +4,13 @@ import { useState } from "react";
 import { signIn, getSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { getHomeHref } from "@/config/navigation";
+import { Eye, EyeOff } from "lucide-react";
 
 export function LoginForm() {
   const callback = useSearchParams().get("callbackUrl") || "/app";
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -56,20 +58,28 @@ export function LoginForm() {
           placeholder="admin"
         />
       </div>
-      <div>
+      <div className="relative">
         <label htmlFor="admin-pass" className="label">
           Password
         </label>
         <input
           id="admin-pass"
-          type="password"
+          type={showPassword ? "text" : "password"}
           autoComplete="current-password"
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className={inputCls}
+          className={`${inputCls} pr-12`}
           placeholder="••••••••"
         />
+        <button
+          type="button"
+          onClick={() => setShowPassword((v) => !v)}
+          className="absolute right-3 top-[calc(100%+1.5rem)] text-ink-400 hover:text-ink-900"
+          aria-label={showPassword ? "Hide password" : "Show password"}
+        >
+          {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+        </button>
       </div>
       {error && <p className="text-[13px] text-neg">{error}</p>}
       <button
