@@ -19,8 +19,8 @@ const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 function pinIcon(loc: Pinned, on: boolean) {
-  const kind = loc.type === "WAREHOUSE" ? "wh" : "site";
-  const head = loc.type === "WAREHOUSE" ? "WH" : loc.code.replace(/^SITE-0*/, "S");
+  const kind = loc.type === "WAREHOUSE" ? "wh" : "proj";
+  const head = loc.type === "WAREHOUSE" ? "WH" : "PRJ";
   return L.divIcon({
     className: "",
     iconSize: [0, 0],

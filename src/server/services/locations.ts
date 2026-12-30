@@ -1,8 +1,9 @@
 import { Inventory } from "@/server/models/inventory";
 import { Warehouse } from "@/server/models/warehouse";
-import { Site } from "@/server/models/site";
-import { StockTransaction } from "@/server/models/stock-transaction";
-import { computeEconomics, SITE_MOVES } from "@/server/services/project-economics";
+import { Project } from "@/server/models/project";
+import { InventoryLog } from "@/server/models/inventory-log";
+import { Material } from "@/server/models/material";
+import { computeEconomics } from "@/server/services/project-economics";
 
 export interface PinSku {
   code: string;
@@ -14,7 +15,7 @@ export interface PinSku {
 
 export interface MapLocation {
   id: string;
-  type: "WAREHOUSE" | "SITE";
+  type: "WAREHOUSE" | "PROJECT";
   code: string;
   name: string;
   address: string;
@@ -48,25 +49,23 @@ function summarise(lines: Line[]) {
 }
 
 export async function mapLocations(): Promise<MapLocation[]> {
-  const [warehouses, sites, whLines, siteLines, { economics }] = await Promise.all([
+  const [warehouses, projects, whLines, godownLogs, materialDocs, { economics, materials: projectMaterials }] =
+    await Promise.all([
     Warehouse.find({ isDeleted: { $ne: true } }).lean<
       { _id: unknown; name: string; location?: string; latitude?: number; longitude?: number; status: string }[]
     >(),
-    Site.find({ isDeleted: { $ne: true } })
-      .populate("project", "projectId name")
-      .lean<
-        {
-          _id: unknown;
-          siteId: string;
-          name: string;
-          address?: string;
-          city?: string;
-          latitude?: number;
-          longitude?: number;
-          status: string;
-          project?: { _id: unknown; projectId: string; name: string };
-        }[]
-      >(),
+    Project.find({ isDeleted: { $ne: true } }).lean<
+      {
+        _id: unknown;
+        projectId: string;
+        name: string;
+        location?: string;
+        latitude?: number;
+        longitude?: number;
+        status: string;
+        progress?: number;
+      }[]
+    >(),
     Inventory.aggregate([
       { $match: { quantity: { $gt: 0 } } },
       { $lookup: { from: "products", localField: "product", foreignField: "_id", as: "p" } },
@@ -82,28 +81,38 @@ export async function mapLocations(): Promise<MapLocation[]> {
         },
       },
     ]),
-    StockTransaction.aggregate([
-      { $match: { site: { $ne: null }, type: { $in: SITE_MOVES } } },
-      {
-        $group: {
-          _id: { site: "$site", product: "$product" },
-          net: {
-            $sum: { $cond: [{ $eq: ["$type", "site_issue"] }, "$quantity", { $multiply: ["$quantity", -1] }] },
-          },
-        },
-      },
-      { $lookup: { from: "products", localField: "_id.product", foreignField: "_id", as: "p" } },
-      { $unwind: "$p" },
-    ]),
+    InventoryLog.find({ quantityToDispatch: { $gt: 0 } }).lean<
+      { material: unknown; productId: string; quantityToDispatch: number; purchasePrice: number; totalValueExact?: string }[]
+    >(),
+    Material.find({}, "productId name unit").lean<{ _id: unknown; productId: string; name: string; unit: string }[]>(),
     computeEconomics(),
   ]);
 
   const out: MapLocation[] = [];
 
+  // InventoryLog is the single godown pool (it carries no warehouse), so its
+  // available Material stock is shown on the pinned godown warehouse pin.
+  const godown = warehouses.find((w) => w.latitude != null && w.longitude != null) ?? warehouses[0];
+  const materialById = new Map(materialDocs.map((m) => [String(m._id), m]));
+  const godownLines: Line[] = godownLogs.map((l) => {
+    const m = materialById.get(String(l.material));
+    return {
+      key: l.productId,
+      sku: l.productId,
+      name: m?.name ?? l.productId,
+      unit: m?.unit ?? "",
+      qty: l.quantityToDispatch,
+      value: l.totalValueExact ? Number(l.totalValueExact) : l.quantityToDispatch * l.purchasePrice,
+    };
+  });
+
   for (const w of warehouses) {
-    const lines: Line[] = whLines
-      .filter((l) => String(l.warehouse) === String(w._id))
-      .map((l) => ({ key: l.sku, sku: l.sku, name: l.name, unit: l.unit, qty: l.quantity, value: l.quantity * l.rate }));
+    const lines: Line[] = [
+      ...whLines
+        .filter((l) => String(l.warehouse) === String(w._id))
+        .map((l) => ({ key: l.sku, sku: l.sku, name: l.name, unit: l.unit, qty: l.quantity, value: l.quantity * l.rate })),
+      ...(godown && String(w._id) === String(godown._id) ? godownLines : []),
+    ];
     out.push({
       id: String(w._id),
       type: "WAREHOUSE",
@@ -117,35 +126,37 @@ export async function mapLocations(): Promise<MapLocation[]> {
     });
   }
 
-  for (const s of sites) {
-    const lines: Line[] = siteLines
-      .filter((l) => String(l._id.site) === String(s._id))
-      .map((l) => ({
-        key: l.p.sku,
-        sku: l.p.sku,
-        name: l.p.name,
-        unit: l.p.unit,
-        qty: l.net,
-        value: l.net * (l.p.purchasePrice ?? 0),
-      }));
-    const eco = s.project ? economics.find((e) => e.id === String(s.project!._id)) : undefined;
+  // A project is pinned by its own latitude/longitude (set on the project form);
+  // the map drops it until both are present. Its stock is the material still at
+  // the project — delivered, minus consumed and returned — from the same
+  // economics rows the project screens use.
+  for (const p of projects) {
+    const eco = economics.find((e) => e.id === String(p._id));
+    const bySku = new Map<string, Line>();
+    for (const r of projectMaterials) {
+      if (r.projectId !== String(p._id) || !(r.balance > 0)) continue;
+      const cur = bySku.get(r.sku) ?? { key: r.sku, sku: r.sku, name: r.name, unit: r.unit, qty: 0, value: 0 };
+      cur.qty += r.balance;
+      cur.value += r.balanceValue;
+      bySku.set(r.sku, cur);
+    }
     out.push({
-      id: String(s._id),
-      type: "SITE",
-      code: s.siteId,
-      name: s.name,
-      address: [s.address, s.city].filter(Boolean).join(", "),
-      lat: s.latitude ?? null,
-      lng: s.longitude ?? null,
-      status: s.status,
-      projectId: s.project ? String(s.project._id) : undefined,
-      projectCode: s.project?.projectId,
-      projectName: s.project?.name,
-      completionPct: eco?.progress ?? 0,
+      id: String(p._id),
+      type: "PROJECT",
+      code: p.projectId,
+      name: p.name,
+      address: p.location ?? "",
+      lat: p.latitude ?? null,
+      lng: p.longitude ?? null,
+      status: p.status,
+      projectId: String(p._id),
+      projectCode: p.projectId,
+      projectName: p.name,
+      completionPct: eco?.progress ?? p.progress ?? 0,
       earned: eco?.earned ?? 0,
       contribution: eco?.contribution ?? 0,
       materialVariance: eco?.boq.materialVariance ?? null,
-      ...summarise(lines),
+      ...summarise([...bySku.values()]),
     });
   }
 

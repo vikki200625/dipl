@@ -45,7 +45,7 @@ interface Move {
   project: string;
 }
 
-type Filter = "ALL" | "WAREHOUSE" | "SITE";
+type Filter = "ALL" | "WAREHOUSE" | "PROJECT";
 
 const MOVE_LABEL: Record<string, string> = {
   purchase: "Purchase",
@@ -162,8 +162,8 @@ export default function ControlRoomPage() {
   const selected = locations.find((l) => l.id === selectedId) ?? null;
   const unpinned = locations.filter((l) => l.lat == null || l.lng == null);
   const whValue = locations.filter((l) => l.type === "WAREHOUSE").reduce((s, l) => s + l.stockValue, 0);
-  const siteValue = locations.filter((l) => l.type === "SITE").reduce((s, l) => s + l.stockValue, 0);
-  const stockTotal = whValue + siteValue;
+  const projectValue = locations.filter((l) => l.type === "PROJECT").reduce((s, l) => s + l.stockValue, 0);
+  const stockTotal = whValue + projectValue;
   const actions = dash ? actionsFrom(dash) : [];
   const lead = dash ? [...dash.projects].filter((p) => p.earned > 0).sort((a, b) => b.contribution - a.contribution)[0] : undefined;
   const thin = dash
@@ -197,7 +197,7 @@ export default function ControlRoomPage() {
                 Live ledger · {new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
               </span>
               <div className="ml-auto flex flex-wrap items-center gap-1">
-                {(["ALL", "WAREHOUSE", "SITE"] as const).map((f) => (
+                {(["ALL", "WAREHOUSE", "PROJECT"] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
@@ -208,7 +208,7 @@ export default function ControlRoomPage() {
                       filter === f ? "bg-ink-900 text-paper-50 ring-1 ring-ink-900" : "bg-paper-100 text-ink-600 ring-1 ring-paper-300"
                     )}
                   >
-                    {f === "ALL" ? "All" : f === "WAREHOUSE" ? "Warehouses" : "Sites"}
+                    {f === "ALL" ? "All" : f === "WAREHOUSE" ? "Warehouses" : "Projects"}
                   </button>
                 ))}
               </div>
@@ -242,7 +242,7 @@ export default function ControlRoomPage() {
                       {stockTotal ? `${Math.round((whValue / stockTotal) * 100)}% of stock is in warehouses` : "No stock held"}
                     </div>
                     <p className="text-[11px] text-ink-500 mt-0.5 leading-snug">
-                      Warehouses {inrShort(whValue)} · sites {inrShort(siteValue)}.
+                      Warehouses {inrShort(whValue)} · projects {inrShort(projectValue)}.
                     </p>
                   </div>
                   <div className="min-w-0">
@@ -265,7 +265,7 @@ export default function ControlRoomPage() {
               <Panel title="Layers" defaultOpen={isDesktop}>
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
                   <Legend color="#2563eb" label="Warehouse" />
-                  <Legend color="#7c3aed" label="Site store" />
+                  <Legend color="#0f766e" label="Project" />
                 </div>
                 {unpinned.length > 0 && (
                   <p className="text-[11px] text-ink-500 leading-relaxed">
@@ -327,12 +327,17 @@ export default function ControlRoomPage() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="kicker">
-                    {selected.type === "WAREHOUSE" ? "Warehouse" : `Site · ${selected.code}`}
+                    {selected.type === "WAREHOUSE"
+                      ? "Warehouse"
+                      : selected.type === "PROJECT"
+                        ? `Project · ${selected.code}`
+                        : `Site · ${selected.code}`}
                   </div>
                   <h2 className="font-serif text-[22px] leading-tight text-ink-900 mt-0.5">{selected.name}</h2>
                   <div className="tnum text-[12px] text-ink-600 mt-0.5">
-                    {inrShort(selected.stockValue)} · {selected.skuCount} SKUs
-                    {selected.type === "SITE" && ` · ${selected.completionPct}% done`}
+                    {selected.type === "WAREHOUSE"
+                      ? `${inrShort(selected.stockValue)} · ${selected.skuCount} SKUs`
+                      : `${inrShort(selected.stockValue)} · ${selected.skuCount} SKUs · ${selected.completionPct ?? 0}% done`}
                   </div>
                 </div>
                 <button
@@ -347,13 +352,13 @@ export default function ControlRoomPage() {
               {selected.address && <p className="text-[11.5px] text-ink-500 mt-2 leading-relaxed">{selected.address}</p>}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {selected.status && <StatusBadge status={selected.status} />}
-                {selected.projectCode && <Chip tone="slate">{selected.projectCode}</Chip>}
+                {selected.type !== "PROJECT" && selected.projectCode && <Chip tone="slate">{selected.projectCode}</Chip>}
               </div>
               <div className="mt-3 grid grid-cols-2 gap-1.5">
                 <Tile label="Stock here" value={inrShort(selected.stockValue)} sub={`${selected.skuCount} SKUs`} />
-                {selected.type === "SITE" ? (
+                {selected.type === "PROJECT" ? (
                   <>
-                    <Tile label="Done" value={`${selected.completionPct}%`} sub={`${inrShort(selected.earned ?? 0)} earned`} />
+                    <Tile label="Done" value={`${selected.completionPct ?? 0}%`} sub={`${inrShort(selected.earned ?? 0)} earned`} />
                     <Tile
                       label="Contribution"
                       value={inrShort(selected.contribution ?? 0)}
@@ -375,7 +380,7 @@ export default function ControlRoomPage() {
                   />
                 )}
               </div>
-              {selected.type === "SITE" && (
+              {selected.type !== "WAREHOUSE" && (
                 <div className="mt-2">
                   <Meter
                     pct={selected.completionPct ?? 0}
@@ -417,12 +422,11 @@ export default function ControlRoomPage() {
                     Open job
                   </Link>
                 )}
-                <Link
-                  href={selected.type === "WAREHOUSE" ? "/inventory" : "/sites"}
-                  className="btn-ghost !text-[12px] !py-1"
-                >
-                  {selected.type === "WAREHOUSE" ? "DIPL Godown" : "Sites"}
-                </Link>
+                {selected.type === "WAREHOUSE" && (
+                  <Link href="/inventory" className="btn-ghost !text-[12px] !py-1">
+                    DIPL Godown
+                  </Link>
+                )}
               </div>
             </aside>
           )}
@@ -478,12 +482,12 @@ export default function ControlRoomPage() {
                           className={clsx("cursor-pointer", l.id === selectedId ? "bg-brand-50" : "hover:bg-paper-100")}
                         >
                           <td className="td font-medium text-ink-900">
-                            <span className="text-ink-400 mr-1">{l.type === "WAREHOUSE" ? "WH" : "S"}</span>
+                            <span className="text-ink-400 mr-1">{l.type === "WAREHOUSE" ? "WH" : l.type === "PROJECT" ? "PRJ" : "S"}</span>
                             {l.name}
                           </td>
                           <td className="tdn font-medium">{inrShort(l.stockValue)}</td>
                           <td className="tdn">{l.skuCount}</td>
-                          <td className="tdn">{l.type === "SITE" ? l.completionPct : "—"}</td>
+                          <td className="tdn">{l.type !== "WAREHOUSE" ? l.completionPct : "—"}</td>
                         </tr>
                       ))}
                     </tbody>

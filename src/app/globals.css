@@ -386,8 +386,8 @@
   .site-pin-wh .site-pin-head {
     background: #2563eb;
   }
-  .site-pin-site .site-pin-head {
-    background: #7c3aed;
+  .site-pin-proj .site-pin-head {
+    background: #0f766e;
   }
   .site-pin.is-on .site-pin-head {
     transform: scale(1.15);
