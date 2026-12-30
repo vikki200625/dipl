@@ -18,5 +18,16 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
   const data = await getProjectOverviewData(id);
   if (!data) return errorResponse("Not found", "NOT_FOUND", 404);
-  return successResponse(presentFor(user, { ...data, economics: presentEconomics(user, data.economics) }));
+  const presented = presentFor(user, { ...data, economics: presentEconomics(user, data.economics) });
+  // A Project Manager sees no money in general, but the amounts of cost
+  // entries he entered himself are his own record — hand those back.
+  if (user.role === "PROJECT_MANAGER") {
+    const ownAmounts = new Map(
+      data.costs.filter((c) => String(c.createdBy ?? "") === user.id).map((c) => [String(c._id), c.amount])
+    );
+    presented.costs = presented.costs.map((c) =>
+      ownAmounts.has(String(c._id)) ? { ...c, amount: ownAmounts.get(String(c._id)) } : c
+    );
+  }
+  return successResponse(presented);
 }

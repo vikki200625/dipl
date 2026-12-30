@@ -1,7 +1,7 @@
 import mongoose, { Schema } from "mongoose";
 
 /** Kinds about one material carry its name and quantity; the rest carry a ready sentence in `text`. */
-export const MATERIAL_CHANGES = ["sent", "received", "returned", "moved"] as const;
+export const MATERIAL_CHANGES = ["sent", "received", "returned", "moved", "consumed"] as const;
 export const OTHER_CHANGES = ["transfer", "boq", "status", "dates", "manager", "cost"] as const;
 export type MaterialChangeKind = (typeof MATERIAL_CHANGES)[number];
 export type OtherChangeKind = (typeof OTHER_CHANGES)[number];

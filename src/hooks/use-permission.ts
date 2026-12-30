@@ -19,6 +19,11 @@ export function useUserRole(): string | null {
   return (session?.user?.role as string) || null;
 }
 
+export function useUserId(): string {
+  const { data: session } = useSession();
+  return (session?.user as { id?: string } | undefined)?.id ?? "";
+}
+
 /** Project ids this user is scoped to. Only meaningful for PROJECT_MANAGER. */
 export function useAssignedProjects(): string[] {
   const { data: session } = useSession();

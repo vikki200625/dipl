@@ -18,6 +18,7 @@ import {
   Plus,
   Receipt,
   Shuffle,
+  Trash2,
 } from "lucide-react";
 import { SectionHeader } from "@/components/ui/page-header";
 import { KpiCard } from "@/components/ui/kpi-card";
@@ -28,8 +29,8 @@ import { Chip, Meter, StatusBadge } from "@/components/ui/status-badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { canDownloadReports } from "@/config/permissions";
-import { usePermission, usePermissions, useUserRole } from "@/hooks/use-permission";
-import { apiFetch, apiPost } from "@/hooks/use-api";
+import { usePermission, usePermissions, useUserId, useUserRole } from "@/hooks/use-permission";
+import { apiDelete, apiFetch, apiPatch, apiPost } from "@/hooks/use-api";
 import { inr, inrExact, inrPaise, inrRate, inrShort, inrText, priceBandText, qty, qtyDual, shortDate } from "@/lib/format";
 import { rowQty } from "@/lib/pieces";
 import { sumTexts } from "@/lib/exact-money";
@@ -70,7 +71,7 @@ interface Overview {
     supplyRate?: number;
     installRate?: number;
   }[];
-  costs: { _id: string; date: string; type: string; description: string; amount: number }[];
+  costs: { _id: string; date: string; type: string; description: string; amount: number; createdBy?: string }[];
   transactions: {
     _id: string;
     type: string;
@@ -278,7 +279,24 @@ function BoqVsActualPanel({
   );
 }
 
-function CostEntriesPanel({ costs, showAmounts }: { costs: Overview["costs"]; showAmounts: boolean }) {
+function CostEntriesPanel({
+  costs,
+  showAmounts,
+  viewerId,
+  canManage,
+  onEdit,
+  onDelete,
+}: {
+  costs: Overview["costs"];
+  showAmounts: boolean;
+  viewerId: string;
+  canManage: boolean;
+  onEdit: (cost: Overview["costs"][number]) => void;
+  onDelete: (cost: Overview["costs"][number]) => Promise<boolean>;
+}) {
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const own = (c: Overview["costs"][number]) => !!viewerId && String(c.createdBy ?? "") === viewerId;
   return (
     <div className="card overflow-hidden">
       <div className="overflow-x-auto">
@@ -288,27 +306,70 @@ function CostEntriesPanel({ costs, showAmounts }: { costs: Overview["costs"]; sh
               <th className="th">Date</th>
               <th className="th">Type</th>
               <th className="th">Description</th>
-              {showAmounts && <th className="th text-right">Amount</th>}
+              <th className="th text-right">Amount</th>
+              {canManage && <th className="th text-right">Action</th>}
             </tr>
           </thead>
           <tbody>
             {costs.length === 0 && (
               <tr>
-                <td colSpan={showAmounts ? 4 : 3} className="px-4 py-10 text-center text-[13px] text-ink-400">
+                <td colSpan={canManage ? 5 : 4} className="px-4 py-10 text-center text-[13px] text-ink-400">
                   No costs booked yet.
                 </td>
               </tr>
             )}
-            {costs.map((c) => (
-              <tr key={c._id} className="hover:bg-paper-100/80">
-                <td className="td whitespace-nowrap tnum text-ink-500">{shortDate(c.date)}</td>
-                <td className="td">
-                  <Chip tone={COST_TONE[c.type] ?? "slate"}>{c.type}</Chip>
-                </td>
-                <td className="td">{c.description}</td>
-                {showAmounts && <td className="tdn font-medium">{inr(c.amount)}</td>}
-              </tr>
-            ))}
+            {costs.map((c) => {
+              const mine = own(c);
+              const manageable = canManage && (showAmounts || mine);
+              return (
+                <tr key={c._id} className="hover:bg-paper-100/80">
+                  <td className="td whitespace-nowrap tnum text-ink-500">{shortDate(c.date)}</td>
+                  <td className="td">
+                    <Chip tone={COST_TONE[c.type] ?? "slate"}>{c.type}</Chip>
+                  </td>
+                  <td className="td">{c.description}</td>
+                  <td className="tdn font-medium">{showAmounts || mine ? (c.amount != null ? inr(c.amount) : "—") : "—"}</td>
+                  {canManage && (
+                    <td className="tdn whitespace-nowrap">
+                      {manageable ? (
+                        confirmingId === c._id ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="text-[11px] text-neg">Remove?</span>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              disabled={deletingId === c._id}
+                              onClick={async () => {
+                                setDeletingId(c._id);
+                                const ok = await onDelete(c);
+                                setDeletingId(null);
+                                if (ok) setConfirmingId(null);
+                              }}
+                            >
+                              {deletingId === c._id ? "…" : "Yes"}
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => setConfirmingId(null)}>
+                              No
+                            </Button>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <Button variant="ghost" size="sm" onClick={() => onEdit(c)}>
+                              <Pencil className="h-3.5 w-3.5" /> Edit
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => setConfirmingId(c._id)}>
+                              <Trash2 className="h-3.5 w-3.5" /> Delete
+                            </Button>
+                          </span>
+                        )
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -316,24 +377,49 @@ function CostEntriesPanel({ costs, showAmounts }: { costs: Overview["costs"]; sh
   );
 }
 
-function CostModal({ open, projectId, onClose, onSaved }: { open: boolean; projectId: string; onClose: () => void; onSaved: () => void }) {
+function CostModal({
+  open,
+  projectId,
+  entry,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  projectId: string;
+  entry: Overview["costs"][number] | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ type: "labour", description: "", amount: "", date: today });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  const openKey = open ? entry?._id ?? "new" : null;
+  if (openKey !== openedFor) {
+    setOpenedFor(openKey);
+    setError("");
+    setForm(
+      entry
+        ? { type: entry.type, description: entry.description, amount: entry.amount != null ? String(entry.amount) : "", date: String(entry.date).slice(0, 10) }
+        : { type: "labour", description: "", amount: "", date: today }
+    );
+  }
+
   async function save() {
     setSaving(true);
     setError("");
-    const res = await apiPost(`/api/projects/${projectId}/costs`, { ...form, amount: Number(form.amount) });
+    const res = entry
+      ? await apiPatch(`/api/projects/${projectId}/costs/${entry._id}`, { ...form, amount: Number(form.amount) })
+      : await apiPost(`/api/projects/${projectId}/costs`, { ...form, amount: Number(form.amount) });
     setSaving(false);
     if (res.success === false) return setError(res.error?.message ?? "Could not save");
-    setForm({ type: "labour", description: "", amount: "", date: today });
     onSaved();
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Record a cost">
+    <Modal open={open} onClose={onClose} title={entry ? "Edit cost entry" : "Record a cost"}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <FormSelect label="Type" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
           <option value="labour">Labour</option>
@@ -365,9 +451,91 @@ function CostModal({ open, projectId, onClose, onSaved }: { open: boolean; proje
           Cancel
         </Button>
         <Button onClick={save} disabled={saving}>
-          {saving ? "Saving…" : "Record cost"}
+          {saving ? "Saving…" : entry ? "Save changes" : "Record cost"}
         </Button>
       </div>
+    </Modal>
+  );
+}
+
+function ConsumeModal({
+  target,
+  projectId,
+  onClose,
+  onSaved,
+}: {
+  target: MaterialRow | null;
+  projectId: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [qty, setQty] = useState("");
+  const [date, setDate] = useState(today);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  const openKey = target ? `${target.productId}:${target.billingType}` : null;
+  if (openKey !== openedFor) {
+    setOpenedFor(openKey);
+    setQty("");
+    setDate(today);
+    setNote("");
+    setError("");
+  }
+
+  async function save() {
+    if (!target) return;
+    const quantity = Number(qty);
+    if (!(quantity > 0)) return setError("Enter a quantity above zero.");
+    if (quantity > target.balance) return setError(`Only ${target.balance} ${target.unit} is at site.`);
+    setSaving(true);
+    setError("");
+    const res = await apiPost(`/api/projects/${projectId}/materials/consume`, {
+      material: target.productId,
+      quantity,
+      billingType: target.billingType,
+      date,
+      note: note.trim() || undefined,
+    });
+    setSaving(false);
+    if (res.success === false) return setError(res.error?.message ?? "Could not mark consumed");
+    onSaved();
+  }
+
+  return (
+    <Modal open={!!target} onClose={onClose} title="Mark consumed at site">
+      {target && (
+        <>
+          <p className="text-[13px] font-medium text-ink-900">{target.name}</p>
+          <p className="mt-0.5 text-[11.5px] text-ink-400">
+            <span className="font-mono">{target.sku}</span>
+            {target.size && ` · ${target.size}`} · At site: {qtyDual(target.balance, target.unit, target.name, target.countedUnit, target.countedUnitSize)}
+          </p>
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormInput
+              label={`Quantity used (${target.unit})`}
+              required
+              type="number"
+              min={0}
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+            />
+            <FormInput label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <FormInput label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} className="sm:col-span-2" placeholder="e.g. Installed on 3rd floor" />
+          </div>
+          {error && <p className="mt-3 text-[13px] text-neg">{error}</p>}
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={save} disabled={saving}>
+              {saving ? "Saving…" : "Mark consumed"}
+            </Button>
+          </div>
+        </>
+      )}
     </Modal>
   );
 }
@@ -427,7 +595,10 @@ export default function ProjectDetailPage() {
   const canAddNonBillable = usePermission("inventory.issue");
   const canRaiseTicket = usePermission("service.create");
   const userRole = useUserRole();
+  const viewerId = useUserId();
   const isProjectManager = userRole === "PROJECT_MANAGER";
+  // Marking consumed at site: the assigned Project Manager, or stock users with inventory.issue.
+  const canConsume = isProjectManager || canAddNonBillable;
   // On a phone a Project Manager gets this same page with only the essentials showing; the rest is a tap away.
   const lean = isProjectManager;
   const leanHide = lean && "max-sm:hidden";
@@ -439,6 +610,8 @@ export default function ProjectDetailPage() {
   const [d, setD] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [modal, setModal] = useState<"edit" | "cost" | "boq" | "requirement" | null>(null);
+  const [editingCost, setEditingCost] = useState<Overview["costs"][number] | null>(null);
+  const [consumeTarget, setConsumeTarget] = useState<MaterialRow | null>(null);
   const [raisingTicket, setRaisingTicket] = useState(false);
   const [showMovements, setShowMovements] = useState(false);
   const [showBoq, setShowBoq] = useState(false);
@@ -493,6 +666,16 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  async function deleteCost(cost: Overview["costs"][number]): Promise<boolean> {
+    const res = await apiDelete(`/api/projects/${id}/costs/${cost._id}`);
+    if (res.success === false) {
+      setError(res.error?.message ?? "Could not remove the cost");
+      return false;
+    }
+    load();
+    return true;
+  }
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -691,7 +874,10 @@ export default function ProjectDetailPage() {
             )}
             {canEdit && (
               <>
-                <Button variant="secondary" className={lean ? "max-sm:!py-3" : undefined} onClick={() => setModal("cost")}>
+                <Button variant="secondary" className={lean ? "max-sm:!py-3" : undefined} onClick={() => {
+                  setEditingCost(null);
+                  setModal("cost");
+                }}>
                   <Receipt className="h-4 w-4" /> Record cost
                 </Button>
                 <Button className={clsx(leanHide)} onClick={() => setModal("edit")}>
@@ -900,6 +1086,11 @@ export default function ProjectDetailPage() {
                       <PriceBands bands={m.priceBreakdown} unit={m.unit} />
                     </div>
                   )}
+                  {canConsume && m.source === "material" && m.balance > 0 && (
+                    <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => setConsumeTarget(m)}>
+                      Mark consumed
+                    </Button>
+                  )}
                   {lean && (
                     <button
                       type="button"
@@ -938,12 +1129,13 @@ export default function ProjectDetailPage() {
                   <th className="th text-right">Balance at site</th>
                   {showMoney && <th className="th text-right">Balance value</th>}
                   <th className="th text-right">Arrived</th>
+                  {canConsume && <th className="th text-right">Action</th>}
                 </tr>
               </thead>
               <tbody>
                 {billableMaterials.length === 0 && (
                   <tr>
-                    <td colSpan={showMoney ? 9 : 7} className="px-4 py-12 text-center text-[13px] text-ink-400">
+                    <td colSpan={(showMoney ? 9 : 7) + (canConsume ? 1 : 0)} className="px-4 py-12 text-center text-[13px] text-ink-400">
                       No expected or billable materials yet.
                     </td>
                   </tr>
@@ -999,10 +1191,21 @@ export default function ProjectDetailPage() {
                         <td className="tdn text-ink-500">
                           {m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
                         </td>
+                        {canConsume && (
+                          <td className="tdn">
+                            {m.source === "material" && m.balance > 0 ? (
+                              <Button variant="ghost" size="sm" onClick={() => setConsumeTarget(m)}>
+                                Mark consumed
+                              </Button>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        )}
                       </tr>
                       {showMoney && open && m.priceBreakdown.length > 0 && (
                         <tr>
-                          <td colSpan={9} className="bg-paper-100/40 px-4 py-3">
+                          <td colSpan={(showMoney ? 9 : 7) + (canConsume ? 1 : 0)} className="bg-paper-100/40 px-4 py-3">
                             <PriceBands bands={m.priceBreakdown} unit={m.unit} />
                           </td>
                         </tr>
@@ -1026,6 +1229,7 @@ export default function ProjectDetailPage() {
                     <td className="tdn" />
                     <td className="tdn font-semibold">{inrPaise(e.atSite)}</td>
                     <td className="tdn" />
+                    {canConsume && <td className="tdn" />}
                   </tr>
                 </tfoot>
               )}
@@ -1064,6 +1268,11 @@ export default function ProjectDetailPage() {
                       className="col-span-2"
                     />
                   </div>
+                  {canConsume && m.source === "material" && m.balance > 0 && (
+                    <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => setConsumeTarget(m)}>
+                      Mark consumed
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>
@@ -1080,6 +1289,7 @@ export default function ProjectDetailPage() {
                       <th className="th">Source</th>
                       <th className="th">Reference</th>
                       <th className="th text-right">Arrived</th>
+                      {canConsume && <th className="th text-right">Action</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1105,6 +1315,17 @@ export default function ProjectDetailPage() {
                         <td className="tdn text-[11px] text-ink-500">
                           {m.arrivalDates.length ? m.arrivalDates.map((d) => shortDate(d)).join(", ") : "—"}
                         </td>
+                        {canConsume && (
+                          <td className="tdn">
+                            {m.source === "material" && m.balance > 0 ? (
+                              <Button variant="ghost" size="sm" onClick={() => setConsumeTarget(m)}>
+                                Mark consumed
+                              </Button>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -1118,6 +1339,7 @@ export default function ProjectDetailPage() {
                       <td className="td" />
                       <td className="td" />
                       <td className="tdn" />
+                      {canConsume && <td className="tdn" />}
                     </tr>
                   </tfoot>
                 </table>
@@ -1205,13 +1427,26 @@ export default function ProjectDetailPage() {
             description="Labour, transport and overhead booked against this project."
             actions={
               canEdit && (
-                <Button variant="secondary" size="sm" onClick={() => setModal("cost")}>
+                <Button variant="secondary" size="sm" onClick={() => {
+                  setEditingCost(null);
+                  setModal("cost");
+                }}>
                   <Plus className="h-3.5 w-3.5" /> Record
                 </Button>
               )
             }
           />
-          <CostEntriesPanel costs={d.costs} showAmounts={showMoney} />
+          <CostEntriesPanel
+            costs={d.costs}
+            showAmounts={showMoney}
+            viewerId={viewerId}
+            canManage={canEdit}
+            onEdit={(c) => {
+              setEditingCost(c);
+              setModal("cost");
+            }}
+            onDelete={deleteCost}
+          />
         </section>
 
         <section className={clsx(d.transactions.length === 0 && leanHide)}>
@@ -1395,11 +1630,39 @@ export default function ProjectDetailPage() {
         </Modal>
       )}
       <Modal open={mobileDialog === "cost"} onClose={() => setMobileDialog(null)} title="Cost entries" maxWidth="max-w-xl">
-        <CostEntriesPanel costs={d.costs} showAmounts={showMoney} />
+        <CostEntriesPanel
+            costs={d.costs}
+            showAmounts={showMoney}
+            viewerId={viewerId}
+            canManage={canEdit}
+            onEdit={(c) => {
+              setEditingCost(c);
+              setModal("cost");
+            }}
+            onDelete={deleteCost}
+          />
       </Modal>
 
       <ProjectFormModal open={modal === "edit"} project={p} onClose={() => setModal(null)} onSaved={closeAndReload} />
-      <CostModal open={modal === "cost"} projectId={id} onClose={() => setModal(null)} onSaved={closeAndReload} />
+      <CostModal
+        open={modal === "cost"}
+        projectId={id}
+        entry={editingCost}
+        onClose={() => {
+          setModal(null);
+          setEditingCost(null);
+        }}
+        onSaved={closeAndReload}
+      />
+      <ConsumeModal
+        target={consumeTarget}
+        projectId={id}
+        onClose={() => setConsumeTarget(null)}
+        onSaved={() => {
+          setConsumeTarget(null);
+          load();
+        }}
+      />
       <BoqModal open={modal === "boq"} projectId={id} onClose={() => setModal(null)} onSaved={closeAndReload} />
       <RequirementModal
         open={modal === "requirement"}

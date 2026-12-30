@@ -128,6 +128,7 @@ function summarise(rows: IProjectChange[]) {
     ...count(items((r) => r.kind === "received"), "received"),
     ...count(items((r) => (r.short ?? 0) > 0), "short"),
     ...count(items((r) => r.kind === "returned"), "returned"),
+    ...count(items((r) => r.kind === "consumed"), "consumed"),
     ...count(items((r) => r.kind === "moved"), "moved out"),
     ...has("transfer", "stock transfer changed"),
     ...has("boq", "BOQ changed"),
@@ -202,7 +203,7 @@ export interface RecentChange {
   isNew: boolean;
 }
 
-const VERBS: Record<MaterialChangeKind, string> = { sent: "sent", received: "received", returned: "returned", moved: "moved to another project" };
+const VERBS: Record<MaterialChangeKind, string> = { sent: "sent", received: "received", returned: "returned", moved: "moved to another project", consumed: "consumed" };
 
 function sentence(r: IProjectChange) {
   if (r.text) return r.text;
