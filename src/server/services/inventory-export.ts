@@ -127,7 +127,7 @@ export async function buildInventoryExport() {
   };
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "DIPL Hypercustomi software";
+  workbook.creator = "DIPL";
   workbook.created = new Date();
   const usedTabs = new Set<string>();
 

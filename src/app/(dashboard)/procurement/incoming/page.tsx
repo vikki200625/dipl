@@ -11,10 +11,11 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ReceiveDeliveryModal, type ReceiveOrder } from "@/components/procurement/receive-delivery-modal";
 import { ViewPoModal } from "@/components/procurement/view-po-modal";
+import { OrdersBreakdownModal } from "@/components/procurement/orders-breakdown-modal";
 import { VehicleDetailModal } from "@/components/challans/vehicle-detail-modal";
 import { apiFetch } from "@/hooks/use-api";
 import { usePermission } from "@/hooks/use-permission";
-import { inr, qtyDual, shortDate } from "@/lib/format";
+import { inr, inrPaise, qtyDual, shortDate } from "@/lib/format";
 
 interface OrderLine {
   lineId?: string;
@@ -144,6 +145,7 @@ export default function IncomingOrdersPage() {
   const [billOrder, setBillOrder] = useState<IncomingOrder | null>(null);
   const [pendingBills, setPendingBills] = useState<PendingBill[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [breakdown, setBreakdown] = useState<"all" | "overdue" | "customer" | "dipl" | null>(null);
 
   function load() {
     apiFetch("/api/primary-orders?status=open&sort=expectedDate&limit=200").then((j) => {
@@ -184,6 +186,46 @@ export default function IncomingOrdersPage() {
   const billableValue = orders.reduce((s, o) => s + splitValue(o).billable, 0);
   const nonBillableValue = orders.reduce((s, o) => s + splitValue(o).free, 0);
 
+  const breakdownViews = {
+    all: {
+      title: "Orders on the way",
+      intro: "Every order not fully delivered yet, at its item value before freight and GST.",
+      pick: orders,
+      value: (o: IncomingOrder) => o.totalAmount,
+    },
+    overdue: {
+      title: "Overdue",
+      intro: "Orders past their expected delivery date, at their item value before freight and GST.",
+      pick: orders.filter((o) => deliveryProgress(o).overdue),
+      value: (o: IncomingOrder) => o.totalAmount,
+    },
+    customer: {
+      title: "Customer value",
+      intro: "The billable items on each order, before freight and GST.",
+      pick: orders.filter((o) => splitValue(o).billable > 0),
+      value: (o: IncomingOrder) => splitValue(o).billable,
+    },
+    dipl: {
+      title: "DIPL cost",
+      intro: "The non-billable items on each order, which DIPL pays for, before freight and GST.",
+      pick: orders.filter((o) => splitValue(o).free > 0),
+      value: (o: IncomingOrder) => splitValue(o).free,
+    },
+  };
+  const shownBreakdown = breakdown && breakdownViews[breakdown];
+  const breakdownNote = (o: IncomingOrder, value: number) => {
+    if (breakdown === "customer" || breakdown === "dipl")
+      return value < o.totalAmount ? `Part of a ${inrPaise(o.totalAmount)} order` : "The whole order";
+    const { label, overdue } = deliveryProgress(o);
+    return (
+      <>
+        <span className={clsx(overdue && "font-medium text-neg")}>{label}</span>
+        {` · expected ${shortDate(o.balanceExpectedDate ?? o.expectedDate)}`}
+        {o.status === "partial" && " · partially delivered"}
+      </>
+    );
+  };
+
   // Vehicles table: 3 vehicle rows per page, paged client-side.
   const vehiclePagesCount = Math.max(1, Math.ceil(vehicles.length / VEHICLES_PAGE_SIZE));
   const pagedVehiclePage = Math.min(vehiclePage, vehiclePagesCount - 1);
@@ -197,141 +239,16 @@ export default function IncomingOrdersPage() {
       <PageHeader
         kicker="Procurement"
         title="Logistics"
-        description="Vehicle movements from challans, and every purchase order still on its way — confirm it the moment the vendor delivers."
+        description="Every purchase order still on its way — confirm it the moment the vendor delivers — and vehicle movements from challans."
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <KpiCard title="Orders on the way" value={orders.length} />
+        <KpiCard title="Orders on the way" value={orders.length} onClick={() => setBreakdown("all")} />
         <KpiCard title="Arriving today" value={todayCount} tone={todayCount > 0 ? "warn" : "default"} />
-        <KpiCard title="Overdue" value={overdueCount} tone={overdueCount > 0 ? "neg" : "default"} />
-        <KpiCard title="Customer value" value={inr(billableValue)} />
-        <KpiCard title="DIPL cost" value={inr(nonBillableValue)} />
+        <KpiCard title="Overdue" value={overdueCount} tone={overdueCount > 0 ? "neg" : "default"} onClick={() => setBreakdown("overdue")} />
+        <KpiCard title="Customer value" value={inr(billableValue)} onClick={() => setBreakdown("customer")} />
+        <KpiCard title="DIPL cost" value={inr(nonBillableValue)} onClick={() => setBreakdown("dipl")} />
       </div>
-
-      <section>
-        <SectionHeader
-          title="Vehicles"
-          description="Transport details recorded on challans — vehicle, cost, goods, day and route."
-        />
-        {vehicles.length === 0 ? (
-          <div className="card-pad text-[13px] text-ink-400">No vehicle movements recorded yet.</div>
-        ) : (
-          <div className="card overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px]">
-                <thead>
-                  <tr>
-                    <th className="th">Vehicle</th>
-                    <th className="th">Mode</th>
-                    <th className="th text-right">Delivery cost</th>
-                    <th className="th text-right">Material value</th>
-                    <th className="th">Items</th>
-                    <th className="th">Date</th>
-                    <th className="th">From → To</th>
-                    <th className="th">E-way bill</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedVehicles.map((v) => (
-                    <tr
-                      key={v.challanNo}
-                      className="hover:bg-paper-100/60 transition-colors cursor-pointer"
-                      title="Click to view details"
-                      onClick={() => setSelectedVehicle(v)}
-                    >
-                      <td className="td">
-                        <div className="font-medium text-ink-900">{v.vehicleNumber || "—"}</div>
-                        <div className="font-mono text-[11px] text-ink-400">{v.challanNo}</div>
-                      </td>
-                      <td className="td text-ink-500">{v.transportMode || "—"}</td>
-                      <td className="tdn font-medium">{v.deliveryCost == null ? "—" : inr(v.deliveryCost)}</td>
-                      <td className="tdn text-ink-500">{inr(v.materialValue)}</td>
-                      <td className="td">
-                        <div className="max-w-[280px] space-y-0.5">
-                          {(() => {
-                            const pages = Math.max(1, Math.ceil(v.items.length / VEHICLE_ITEMS_PAGE_SIZE));
-                            const page = Math.min(vehicleItemPages[v.challanNo] ?? 0, pages - 1);
-                            const start = page * VEHICLE_ITEMS_PAGE_SIZE;
-                            return (
-                              <>
-                                {v.items.slice(start, start + VEHICLE_ITEMS_PAGE_SIZE).map((it, i) => (
-                                  <div key={`${it.sku}-${start + i}`} className="text-[11.5px] text-ink-600 truncate">
-                                    {qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)} · {it.name}{it.size ? ` · ${it.size}` : ""}
-                                  </div>
-                                ))}
-                                {pages > 1 && (
-                                  <div className="flex items-center gap-1 pt-0.5 text-[11px] text-ink-500">
-                                    <button
-                                      type="button"
-                                      disabled={page === 0}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.max(0, page - 1) }));
-                                      }}
-                                      className="rounded border border-paper-300 px-1 py-0.5 leading-none disabled:opacity-40"
-                                      aria-label="Previous items"
-                                    >
-                                      <ChevronLeft className="h-3 w-3" />
-                                    </button>
-                                    <span className="tnum">
-                                      {page + 1}/{pages} · {v.items.length} items
-                                    </span>
-                                    <button
-                                      type="button"
-                                      disabled={page >= pages - 1}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.min(pages - 1, page + 1) }));
-                                      }}
-                                      className="rounded border border-paper-300 px-1 py-0.5 leading-none disabled:opacity-40"
-                                      aria-label="Next items"
-                                    >
-                                      <ChevronRight className="h-3 w-3" />
-                                    </button>
-                                  </div>
-                                )}
-                                {v.items.length === 0 && <span className="text-ink-400">—</span>}
-                              </>
-                            );
-                          })()}
-                        </div>
-                      </td>
-                      <td className="td whitespace-nowrap text-[12px] text-ink-500">{shortDate(v.dispatchDate)}</td>
-                      <td className="td text-[12px] text-ink-600">{v.route}</td>
-                      <td className="td font-mono text-[11px] text-ink-400">{v.ewayBillNo || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {vehiclePagesCount > 1 && (
-              <div className="flex items-center justify-between gap-2 border-t border-paper-200 px-3 py-2 text-[12px] text-ink-500">
-                <button
-                  type="button"
-                  disabled={pagedVehiclePage === 0}
-                  onClick={() => setVehiclePage(Math.max(0, pagedVehiclePage - 1))}
-                  className="rounded border border-paper-300 px-2 py-1 leading-none disabled:opacity-40"
-                  aria-label="Previous vehicles"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <span className="tnum">
-                  Page {pagedVehiclePage + 1} of {vehiclePagesCount} · {vehicles.length} vehicles
-                </span>
-                <button
-                  type="button"
-                  disabled={pagedVehiclePage >= vehiclePagesCount - 1}
-                  onClick={() => setVehiclePage(Math.min(vehiclePagesCount - 1, pagedVehiclePage + 1))}
-                  className="rounded border border-paper-300 px-2 py-1 leading-none disabled:opacity-40"
-                  aria-label="Next vehicles"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
 
       {selectedVehicle && (
         <VehicleDetailModal
@@ -488,6 +405,131 @@ export default function IncomingOrdersPage() {
         </div>
       )}
 
+      <section>
+        <SectionHeader
+          title="Vehicles"
+          description="Transport details recorded on challans — vehicle, cost, goods, day and route."
+        />
+        {vehicles.length === 0 ? (
+          <div className="card-pad text-[13px] text-ink-400">No vehicle movements recorded yet.</div>
+        ) : (
+          <div className="card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px]">
+                <thead>
+                  <tr>
+                    <th className="th">Vehicle</th>
+                    <th className="th">Mode</th>
+                    <th className="th text-right">Delivery cost</th>
+                    <th className="th text-right">Material value</th>
+                    <th className="th">Items</th>
+                    <th className="th">Date</th>
+                    <th className="th">From → To</th>
+                    <th className="th">E-way bill</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedVehicles.map((v) => (
+                    <tr
+                      key={v.challanNo}
+                      className="hover:bg-paper-100/60 transition-colors cursor-pointer"
+                      title="Click to view details"
+                      onClick={() => setSelectedVehicle(v)}
+                    >
+                      <td className="td">
+                        <div className="font-medium text-ink-900">{v.vehicleNumber || "—"}</div>
+                        <div className="font-mono text-[11px] text-ink-400">{v.challanNo}</div>
+                      </td>
+                      <td className="td text-ink-500">{v.transportMode || "—"}</td>
+                      <td className="tdn font-medium">{v.deliveryCost == null ? "—" : inr(v.deliveryCost)}</td>
+                      <td className="tdn text-ink-500">{inr(v.materialValue)}</td>
+                      <td className="td">
+                        <div className="max-w-[280px] space-y-0.5">
+                          {(() => {
+                            const pages = Math.max(1, Math.ceil(v.items.length / VEHICLE_ITEMS_PAGE_SIZE));
+                            const page = Math.min(vehicleItemPages[v.challanNo] ?? 0, pages - 1);
+                            const start = page * VEHICLE_ITEMS_PAGE_SIZE;
+                            return (
+                              <>
+                                {v.items.slice(start, start + VEHICLE_ITEMS_PAGE_SIZE).map((it, i) => (
+                                  <div key={`${it.sku}-${start + i}`} className="text-[11.5px] text-ink-600 truncate">
+                                    {qtyDual(it.quantity, it.unit, it.name, it.countedUnit, it.countedUnitSize)} · {it.name}{it.size ? ` · ${it.size}` : ""}
+                                  </div>
+                                ))}
+                                {pages > 1 && (
+                                  <div className="flex items-center gap-1 pt-0.5 text-[11px] text-ink-500">
+                                    <button
+                                      type="button"
+                                      disabled={page === 0}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.max(0, page - 1) }));
+                                      }}
+                                      className="rounded border border-paper-300 px-1 py-0.5 leading-none disabled:opacity-40"
+                                      aria-label="Previous items"
+                                    >
+                                      <ChevronLeft className="h-3 w-3" />
+                                    </button>
+                                    <span className="tnum">
+                                      {page + 1}/{pages} · {v.items.length} items
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={page >= pages - 1}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setVehicleItemPages((m) => ({ ...m, [v.challanNo]: Math.min(pages - 1, page + 1) }));
+                                      }}
+                                      className="rounded border border-paper-300 px-1 py-0.5 leading-none disabled:opacity-40"
+                                      aria-label="Next items"
+                                    >
+                                      <ChevronRight className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                )}
+                                {v.items.length === 0 && <span className="text-ink-400">—</span>}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </td>
+                      <td className="td whitespace-nowrap text-[12px] text-ink-500">{shortDate(v.dispatchDate)}</td>
+                      <td className="td text-[12px] text-ink-600">{v.route}</td>
+                      <td className="td font-mono text-[11px] text-ink-400">{v.ewayBillNo || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {vehiclePagesCount > 1 && (
+              <div className="flex items-center justify-between gap-2 border-t border-paper-200 px-3 py-2 text-[12px] text-ink-500">
+                <button
+                  type="button"
+                  disabled={pagedVehiclePage === 0}
+                  onClick={() => setVehiclePage(Math.max(0, pagedVehiclePage - 1))}
+                  className="rounded border border-paper-300 px-2 py-1 leading-none disabled:opacity-40"
+                  aria-label="Previous vehicles"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="tnum">
+                  Page {pagedVehiclePage + 1} of {vehiclePagesCount} · {vehicles.length} vehicles
+                </span>
+                <button
+                  type="button"
+                  disabled={pagedVehiclePage >= vehiclePagesCount - 1}
+                  onClick={() => setVehiclePage(Math.min(vehiclePagesCount - 1, pagedVehiclePage + 1))}
+                  className="rounded border border-paper-300 px-2 py-1 leading-none disabled:opacity-40"
+                  aria-label="Next vehicles"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* ── Confirm delivery modal ── */}
       <ReceiveDeliveryModal
         order={receiveOrder as ReceiveOrder | null}
@@ -503,6 +545,25 @@ export default function IncomingOrdersPage() {
         onClose={() => setBillOrder(null)}
         onDone={load}
       />
+
+      {shownBreakdown && (
+        <OrdersBreakdownModal
+          title={shownBreakdown.title}
+          intro={shownBreakdown.intro}
+          rows={shownBreakdown.pick.map((o) => {
+            const value = shownBreakdown.value(o);
+            return {
+              id: o._id,
+              orderNo: o.orderNo,
+              vendor: o.vendor?.vendorName ?? "Vendor",
+              destination: o.destination === "project" ? o.project?.name ?? "Project" : "DIPL Godown",
+              value,
+              note: breakdownNote(o, value),
+            };
+          })}
+          onClose={() => setBreakdown(null)}
+        />
+      )}
 
       <ViewPoModal orderId={previewId} onClose={() => setPreviewId(null)} />
     </div>

@@ -166,7 +166,7 @@ function styleHeader(row: ExcelJS.Row, sheet: ExcelJS.Worksheet) {
 
 export async function buildSupplyRegisterExcel(reg: SupplyRegister) {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "DIPL Hypercustomi software";
+  wb.creator = "DIPL";
   wb.created = new Date();
 
   const summary = wb.addWorksheet("Summary");

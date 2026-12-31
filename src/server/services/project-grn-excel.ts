@@ -800,7 +800,7 @@ export async function buildGrnExcel(
   filter?: BillingFilter,
 ) {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "DIPL Hypercustomi software";
+  workbook.creator = "DIPL";
   workbook.created = new Date();
 
   if (filter && filter !== "all") {

@@ -197,7 +197,9 @@ export function ProjectFormModal({
     delete payload.projectId; // always server-generated — never sent from the client
     delete payload.customerName;
     payload.customer = customerId;
-    payload.progress = progress;
+    // On an existing project, completion is updated from its own bar on the project page.
+    if (editing) delete payload.progress;
+    else payload.progress = progress;
     delete payload.customerGst;
     if (gstin) payload.customerGst = gstin;
     if (form.budget) payload.budget = Number(form.budget.replace(/,/g, ""));
@@ -297,7 +299,9 @@ export function ProjectFormModal({
             inputMode="numeric"
           />
         )}
-        <FormInput label="Completion (%)" type="number" min={0} max={100} value={form.progress} onChange={set("progress")} />
+        {!editing && (
+          <FormInput label="Completion (%)" type="number" min={0} max={100} value={form.progress} onChange={set("progress")} />
+        )}
         {officeFields && (
           <FormSelect label="Project manager" value={form.projectManager} onChange={set("projectManager")}>
             <option value="">—</option>

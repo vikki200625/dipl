@@ -187,6 +187,7 @@ export const navigation: NavGroup[] = [
       { label: "DIPL Godown", href: "/inventory", icon: Package, permission: "inventory.view" },
       { label: "SKU master", href: "/inventory/products", icon: Boxes, permission: "product.view" },
       { label: "Logistics", href: "/procurement/incoming", icon: Truck, permission: "purchase_order.view" },
+      { label: "Challans", href: "/challans", icon: FileText, permission: "inventory.view" },
       { label: "Vendor master", href: "/vendors", icon: Store, permission: "vendor.view" },
     ],
   },
@@ -205,7 +206,6 @@ export const navigation: NavGroup[] = [
     items: [
       { label: "Low stock", href: "/inventory/low-stock", icon: AlertTriangle, permission: "product.view" },
       { label: "Stock ledger", href: "/inventory/stock-movements", icon: ArrowLeftRight, permission: "inventory.view" },
-      { label: "Challans", href: "/challans", icon: FileText, permission: "inventory.view" },
       { label: "Stock transfers", href: "/transfers", icon: Shuffle, permission: "inventory.view" },
       // { label: "Bundles", href: "/bundles", icon: PackageOpen, permission: "inventory.view" },
       { label: "Categories", href: "/inventory/categories", icon: Tags, permission: "product.view" },

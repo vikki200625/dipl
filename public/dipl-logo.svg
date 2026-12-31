@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 320" width="220" height="320">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 10 224 284" width="224" height="284">
+  <!-- drawing widened 1.25x; empty margin trimmed so it fills its box -->
+  <g transform="scale(1.25 1)">
   <!-- wall pipe -->
   <path d="M120 40 H160 V60 H180 V74 H160 V260 H182 V290 H150 V90 H120 Z" fill="#fbd9c8"/>
   <rect x="164" y="52" width="14" height="26" fill="#fbd9c8"/>
@@ -19,4 +21,5 @@
   <!-- water drops -->
   <path d="M70 212 q-8 14 0 20 q8 -6 0 -20z" fill="#1d9bd8"/>
   <path d="M62 242 q-4 8 0 12 q4 -4 0 -12z" fill="#1d9bd8"/>
+  </g>
 </svg>

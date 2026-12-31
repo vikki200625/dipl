@@ -9,6 +9,7 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { Meter, StatusBadge, Chip } from "@/components/ui/status-badge";
+import { PoStatModal, type PoStatView } from "@/components/procurement/po-stat-modal";
 import { ViewPoModal } from "@/components/procurement/view-po-modal";
 import { purchaseOrderTotals, type PurchaseOrder } from "@/components/procurement/purchase-order-paper";
 import { LowStockAlertBell } from "@/components/inventory/low-stock-alert-bell";
@@ -82,6 +83,7 @@ export default function ProcurementPage() {
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [shortages, setShortages] = useState<ShortageRow[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [statView, setStatView] = useState<PoStatView | null>(null);
   const [shortageError, setShortageError] = useState("");
 
   const extra = useMemo(() => ({ status, sort: "orderDate" }), [status]);
@@ -208,9 +210,9 @@ export default function ProcurementPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard title="POs issued" value={stats?.count ?? "—"} subtitle="Excludes deleted and drafts" />
-        <KpiCard title="Issued value" value={stats ? inrShort(stats.value) : "—"} subtitle="Incl. freight and GST" />
-        <KpiCard title="Awaiting delivery" value={stats?.placed ?? "—"} tone="warn" subtitle="Placed, not yet delivered" />
-        <KpiCard title="Delivered" value={stats?.delivered ?? "—"} tone="pos" subtitle="Received and closed" />
+        <KpiCard title="Issued value" value={stats ? inrShort(stats.value) : "—"} subtitle="Incl. freight and GST" onClick={() => setStatView("issued")} />
+        <KpiCard title="Awaiting delivery" value={stats?.placed ?? "—"} tone="warn" subtitle="Placed, not yet delivered" onClick={() => setStatView("open")} />
+        <KpiCard title="Delivered" value={stats?.delivered ?? "—"} tone="pos" subtitle="Received and closed" onClick={() => setStatView("delivered")} />
       </div>
 
       <section id="purchase-orders" className="scroll-mt-6">
@@ -423,6 +425,7 @@ export default function ProcurementPage() {
         </section>
       </div>
 
+      {statView && <PoStatModal view={statView} onClose={() => setStatView(null)} />}
       <ViewPoModal orderId={previewId} onClose={() => setPreviewId(null)} />
     </div>
   );

@@ -11,6 +11,7 @@ import { StatusBadge, Meter } from "@/components/ui/status-badge";
 import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BoqApprovals } from "@/components/projects/boq-approvals";
+import { KpiBreakdownModal, type BreakdownKey } from "@/components/projects/kpi-breakdown-modal";
 import { ReceivedMaterialButton } from "@/components/projects/received-material-button";
 import { canApproveOverBoq } from "@/config/permissions";
 import { usePermission, useUserRole } from "@/hooks/use-permission";
@@ -99,6 +100,7 @@ export default function ProjectsPage() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
   const [materialProject, setMaterialProject] = useState("all");
+  const [breakdown, setBreakdown] = useState<BreakdownKey | null>(null);
 
   const load = useCallback(() => {
     apiFetch("/api/projects/economics").then((j) => {
@@ -161,19 +163,38 @@ export default function ProjectsPage() {
         <KpiCard title="Active projects" value={s.active} subtitle={`of ${s.total} total · ${s.onHold} on hold or delayed`} />
         {showMoney && (
           <>
-            <KpiCard title="Total contract value" value={inrShort(s.contractValue ?? 0)} subtitle="BOQ total where a BOQ exists" />
+            <KpiCard
+              title="Total contract value"
+              value={inrShort(s.contractValue ?? 0)}
+              subtitle="BOQ total where a BOQ exists"
+              onClick={() => setBreakdown("contractValue")}
+            />
             <KpiCard
               title="Revenue earned to date"
               value={inrShort(s.earned ?? 0)}
               tone="pos"
               subtitle={`${earnedPct.toFixed(1)}% of contract value`}
+              onClick={() => setBreakdown("earned")}
             />
           </>
         )}
         {showMoney && (
-          <KpiCard title="Material at site" value={inrShort(s.atSite ?? 0)} subtitle="allocated, not yet consumed or returned" />
+          <KpiCard
+            title="Material at site"
+            value={inrShort(s.atSite ?? 0)}
+            subtitle="allocated, not yet consumed or returned"
+            onClick={() => setBreakdown("atSite")}
+          />
         )}
       </div>
+      {showMoney && (
+        <KpiBreakdownModal
+          view={breakdown}
+          projects={data.projects}
+          total={breakdown ? s[breakdown] ?? 0 : 0}
+          onClose={() => setBreakdown(null)}
+        />
+      )}
 
       <section>
         <SectionHeader

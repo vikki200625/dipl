@@ -39,6 +39,11 @@ interface Pending {
 
 const sourceLabel = (s?: "vendor" | "inventory") => (s === "vendor" ? "Vendor delivery" : "From DIPL Godown");
 
+function scrollToSection(id: string) {
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.getElementById(id)?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+}
+
 export default function ChallansPage() {
   const router = useRouter();
   const canGenerate = usePermission("inventory.issue");
@@ -83,19 +88,21 @@ export default function ChallansPage() {
           icon={Send}
           subtitle={data ? (data.pending.length > 0 ? `${inrShort(pendingValue)} not yet on a challan` : "Nothing waiting") : "Loading…"}
           tone={data && data.pending.length > 0 ? "warn" : "default"}
+          onClick={() => scrollToSection("ready-to-generate")}
         />
         <KpiCard
           title="Challans generated"
           value={data ? data.challans.length : "—"}
           icon={FileStack}
           subtitle={data ? `${inrShort(totalValue)} total` : "Loading…"}
+          onClick={() => scrollToSection("generated-challans")}
         />
         <KpiCard title="Transport modes" value="Road · Rail · Air" icon={Truck} subtitle="Set per challan" />
       </div>
 
       {error && <p className="text-[13px] text-neg">{error}</p>}
 
-      <section>
+      <section id="ready-to-generate" className="scroll-mt-16 lg:scroll-mt-6">
         <SectionHeader
           title="Ready to generate"
           description={
@@ -154,7 +161,7 @@ export default function ChallansPage() {
         </div>
       </section>
 
-      <section>
+      <section id="generated-challans" className="scroll-mt-16 lg:scroll-mt-6">
         <SectionHeader
           title="Generated challans"
           description={data ? (data.challans.length ? `${data.challans.length} challan${data.challans.length === 1 ? "" : "s"}` : "No challans generated yet.") : "Loading…"}

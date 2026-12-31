@@ -64,7 +64,7 @@ export async function buildProjectReportExcel(data: ProjectOverviewData): Promis
   };
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "DIPL Hypercustomi software";
+  workbook.creator = "DIPL";
   workbook.created = new Date();
 
   // ── Summary sheet ──

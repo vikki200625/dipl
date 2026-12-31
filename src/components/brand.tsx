@@ -6,13 +6,11 @@ import { Moon, Sun } from "lucide-react";
 
 export function LogoMark({ size = "md" }: { size?: "sm" | "md" }) {
   return (
-    <span
-      className={clsx(
-        "grid place-items-center bg-ink-900 text-paper-50 font-serif leading-none shrink-0",
-        size === "sm" ? "h-8 w-8 text-[15px]" : "h-9 w-9 text-[17px]"
-      )}
-    >
-      D
+    // Always on white: the reel's black hose would disappear on the dark theme.
+    <span className={clsx("grid place-items-center bg-white shrink-0", size === "sm" ? "h-9 w-9 p-0.5" : "h-11 w-11 p-0.5")}>
+      {/* The brand name is always written next to it, so the picture itself stays silent. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/dipl-mark.svg" alt="" className="h-full w-full" />
     </span>
   );
 }

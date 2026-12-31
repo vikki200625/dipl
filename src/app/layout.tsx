@@ -12,7 +12,7 @@ const instrument = Instrument_Serif({
 const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
 
 export const metadata: Metadata = {
-  title: "DIPL Hypercustomi software — Fire Safety Operations",
+  title: "DIPL — Fire Safety Operations",
   description:
     "Projects, sites, inventory and service for fire-safety installation — one ledger from warehouse to tower.",
 };

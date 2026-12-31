@@ -37,6 +37,7 @@ import { sumTexts } from "@/lib/exact-money";
 import type { MaterialRow, ProjectEconomics } from "@/server/services/project-economics";
 import { ProjectFormModal, type ProjectInput } from "../project-form";
 import { BoqApprovals } from "@/components/projects/boq-approvals";
+import { CompletionBar } from "@/components/projects/completion-bar";
 import { RecentChanges } from "@/components/projects/recent-changes";
 import { PendingMaterials } from "@/components/projects/pending-materials";
 import { RequirementModal, type RequirementMaterial } from "@/components/projects/requirement-modal";
@@ -890,11 +891,7 @@ export default function ProjectDetailPage() {
             )}
           </div>
         </div>
-        <div className="mt-5 card-pad flex items-center gap-4">
-          <span className="label shrink-0">Completion</span>
-          <Meter pct={e.progress} tone={e.progress >= 100 ? "pos" : "brand"} />
-          <span className="tnum font-serif text-[22px] leading-none text-ink-900 w-14 text-right">{e.progress}%</span>
-        </div>
+        <CompletionBar key={id} projectId={id} progress={e.progress} canUpdate={isProjectManager || canEdit} onSaved={load} />
       </div>
 
       <RecentChanges key={id} projectId={id} refreshKey={requestsKey} />

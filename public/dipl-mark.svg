@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144" width="144" height="144">
+  <!-- hose reel only, from dipl-logo.svg: label enlarged so it reads at menu size -->
+  <rect x="12" y="4" width="22" height="136" rx="11" fill="#e11d2e"/>
+  <rect x="110" y="4" width="22" height="136" rx="11" fill="#e11d2e"/>
+  <rect x="37" y="12" width="16" height="120" rx="8" fill="#161616"/>
+  <rect x="55" y="12" width="16" height="120" rx="8" fill="#161616"/>
+  <rect x="73" y="12" width="16" height="120" rx="8" fill="#161616"/>
+  <rect x="91" y="12" width="16" height="120" rx="8" fill="#161616"/>
+  <rect x="0" y="44" width="144" height="56" fill="#161616"/>
+  <text x="72" y="88" text-anchor="middle" textLength="126" lengthAdjust="spacingAndGlyphs" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="45" fill="#e11d2e" stroke="#ffffff" stroke-width="1.6">DIPL</text>
+</svg>

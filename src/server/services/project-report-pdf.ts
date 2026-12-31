@@ -502,7 +502,7 @@ export async function buildProjectReportPdf(data: ProjectOverviewData): Promise<
       .font("Helvetica")
       .fontSize(7.5)
       .fillColor(FAINT)
-      .text(`DIPL Hypercustomi software · Page ${i + 1} of ${range.count}`, PAGE_MARGIN, 812, { width: CONTENT_WIDTH, align: "center" });
+      .text(`DIPL · Page ${i + 1} of ${range.count}`, PAGE_MARGIN, 812, { width: CONTENT_WIDTH, align: "center" });
   }
 
   doc.end();
