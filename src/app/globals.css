@@ -442,8 +442,8 @@
    (warn by default, add .attention-neg for the more urgent red). Skipped
    entirely for people who ask the OS for reduced motion. */
 @keyframes attention-glow {
-  0%, 100% { box-shadow: var(--elev-card), 0 0 0 0 rgb(var(--attention) / 0.55); border-color: rgb(var(--attention) / 0.4); }
-  50% { box-shadow: var(--elev-card), 0 0 22px 3px rgb(var(--attention) / 0.65), 0 0 0 5px rgb(var(--attention) / 0.12); border-color: rgb(var(--attention) / 1); }
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
 }
 @keyframes attention-blink {
   0%, 50% { opacity: 1; }
@@ -459,12 +459,24 @@
   border: 1px solid rgb(var(--attention) / 0.4);
 }
 .attention-card.attention-neg { --attention: var(--neg); }
+/* The glow is drawn once and only its opacity animates: animating box-shadow
+   itself repaints every frame, which freezes PCs without GPU acceleration. */
+.attention-card::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid rgb(var(--attention));
+  border-radius: inherit;
+  box-shadow: 0 0 22px 3px rgb(var(--attention) / 0.65), 0 0 0 5px rgb(var(--attention) / 0.12);
+  opacity: 0;
+  pointer-events: none;
+}
 /* Dot markup: a relatively-positioned wrapper around one absolute "ping" span
    (expanding ring) and one static span (the solid, blinking dot). */
 .attention-ping { background: rgb(var(--attention)); }
 .attention-blink { background: rgb(var(--attention)); }
 @media (prefers-reduced-motion: no-preference) {
-  .attention-card { animation: attention-glow 1.1s ease-in-out infinite; }
+  .attention-card::after { animation: attention-glow 1.1s ease-in-out infinite; }
   .attention-ping { animation: attention-ping 1.1s cubic-bezier(0, 0, 0.2, 1) infinite; }
   .attention-blink { animation: attention-blink 0.9s step-end infinite; }
 }

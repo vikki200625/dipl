@@ -41,7 +41,7 @@ export function Modal({ open, onClose, title, children, maxWidth = "max-w-lg" }:
 
   const dialog = (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="fixed inset-0 bg-[#0e0c0a]/50 backdrop-blur-[1px]" onClick={onClose} />
+      <div className="fixed inset-0 bg-[#0e0c0a]/50" onClick={onClose} />
       <div className={`relative w-full ${maxWidth} card shadow-lift max-h-[92dvh] flex flex-col`}>
         <div className="flex items-center justify-between border-b border-paper-200 px-5 py-4">
           <h2 className="font-serif text-[22px] leading-none text-ink-900">{title}</h2>
